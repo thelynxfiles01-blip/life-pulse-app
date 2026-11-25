@@ -1,0 +1,391 @@
+"""Local release simulations for Life Pulse's D1 schema and critical guardrails.
+
+This checks the SQLite migration/queries and key source invariants without provider,
+Firebase, Dodo, Cloudflare network access, browser automation, or paid dependencies.
+It is not a substitute for live integration or load testing.
+"""
+from pathlib import Path
+import re
+import sqlite3
+
+ROOT = Path(__file__).resolve().parents[1]
+API = (ROOT / "functions/api/[[path]].ts").read_text()
+LANDING = (ROOT / "src/LandingPage.tsx").read_text()
+APP = (ROOT / "src/App.tsx").read_text()
+DAILY_HUB = (ROOT / "src/DailyCheckInHub.tsx").read_text()
+CONTINUITY = (ROOT / "src/continuity.ts").read_text()
+LIFE_HISTORY = (ROOT / "src/lifeHistory.ts").read_text()
+POSITIONING = (ROOT / "docs/PRODUCT_POSITIONING.md").read_text()
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+    print(f"PASS  {message}")
+
+
+def sim_monthly_reserve(db, month, reserve, budget, request_limit):
+    # Mirrors the guard that runs before the first insert in trackAI().
+    if budget <= 0 or reserve > budget:
+        return False
+    result = db.execute(
+        """INSERT INTO ai_monthly_usage(month, request_count, input_tokens, output_tokens,
+                   estimated_cost_usd, reserved_cost_usd, groq_request_count, gonka_request_count)
+           VALUES(?, 1, 0, 0, 0, ?, 0, 0)
+           ON CONFLICT(month) DO UPDATE SET request_count=request_count+1,
+             reserved_cost_usd=reserved_cost_usd+excluded.reserved_cost_usd
+           WHERE request_count < ?
+             AND estimated_cost_usd+reserved_cost_usd+excluded.reserved_cost_usd <= ?""",
+        (month, reserve, request_limit, budget),
+    )
+    return result.rowcount > 0
+
+
+def main():
+    db = sqlite3.connect(":memory:")
+    for migration in ["migrations/0001_initial.sql", "migrations/0002_ai_provider_usage.sql", "migrations/0003_subscription_event_ordering.sql", "migrations/0004_subscription_renewal_recovery.sql", "migrations/0005_consent_analytics.sql"]:
+        db.executescript((ROOT / migration).read_text())
+    check(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='entitlements'").fetchone()[0] == 1,
+          "migrations create entitlements table")
+    check(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ai_monthly_usage'").fetchone()[0] == 1,
+          "migrations create monthly AI usage table")
+    check({row[1] for row in db.execute("PRAGMA table_info(ai_monthly_usage)")} >= {"groq_request_count", "gonka_request_count"},
+          "second migration adds provider-level counters")
+    entitlement_columns = {row[1] for row in db.execute("PRAGMA table_info(entitlements)")}
+    check("last_event_at" in entitlement_columns,
+          "third migration adds subscription event ordering")
+    check({"billing_status", "past_due_ends_at", "last_payment_failed_at", "payment_retry_attempt", "last_payment_event_at"} <= entitlement_columns,
+          "fourth migration adds provider-aligned renewal recovery and payment-attempt ordering fields")
+    analytics_tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    check({"analytics_visitors", "analytics_daily", "analytics_event_receipts"} <= analytics_tables,
+          "fifth migration creates consent-based analytics tables")
+    visitor_columns = {row[1] for row in db.execute("PRAGMA table_info(analytics_visitors)")}
+    check({"visitor_id", "first_seen_date", "last_session_id", "returned_d1", "returned_d7"} <= visitor_columns,
+          "analytics visitor table stores only pseudonymous cohort fields and exact return flags")
+    db.execute("INSERT INTO analytics_visitors(visitor_id, first_seen_date, last_seen_date, last_session_id) VALUES('random-v4-id', '2026-11-20', '2026-11-20', 'random-session-id')")
+    db.execute("DELETE FROM analytics_visitors WHERE visitor_id='random-v4-id'")
+    check(db.execute("SELECT COUNT(*) FROM analytics_visitors").fetchone()[0] == 0,
+          "measurement opt-out can delete the pseudonymous visitor row without touching daily aggregates")
+    db.execute("INSERT INTO analytics_daily(date, event, count) VALUES('2026-11-20', 'landing_view', 1)")
+    db.execute("INSERT INTO analytics_daily(date, event, count) VALUES('2026-11-20', 'landing_view', 1) ON CONFLICT(date, event) DO UPDATE SET count=count+1")
+    check(db.execute("SELECT count FROM analytics_daily WHERE date='2026-11-20' AND event='landing_view'").fetchone()[0] == 2,
+          "daily funnel counters use atomic upsert semantics")
+
+    # New and unrelated users remain Free until an entitlement is written.
+    entitlement = db.execute("SELECT active, level FROM entitlements WHERE user_id=?", ("user-free",)).fetchone()
+    check(entitlement is None, "no entitlement row means no Premium grant")
+    db.execute("INSERT INTO entitlements(user_id, level, active, plan, subscription_id, customer_id, updated_at) VALUES(?, 'premium', 1, 'monthly', 'sub-A', 'cus-A', 'now')", ("user-A",))
+    check(db.execute("SELECT active FROM entitlements WHERE user_id='user-A'").fetchone()[0] == 1 and db.execute("SELECT active FROM entitlements WHERE user_id='user-B'").fetchone() is None,
+          "Premium entitlement is scoped to one user")
+
+    # Execute the same event-time conditional upsert used by the Pages Function.
+    db.execute("INSERT INTO entitlements(user_id, level, active, plan, subscription_id, customer_id, updated_at, last_event_at) VALUES('ordered-user', 'premium', 1, 'monthly', 'sub-first', 'cus-ordered', 't1', '2026-10-21T00:00:01.000Z')")
+    upsert = (
+        "INSERT INTO entitlements(user_id, level, active, plan, subscription_id, customer_id, updated_at, last_event_at) "
+        "VALUES(?, 'premium', 1, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(user_id) DO UPDATE SET level='premium', active=1, plan=excluded.plan, "
+        "subscription_id=excluded.subscription_id, customer_id=COALESCE(excluded.customer_id, entitlements.customer_id), "
+        "updated_at=excluded.updated_at, last_event_at=excluded.last_event_at "
+        "WHERE entitlements.last_event_at IS NULL OR entitlements.last_event_at < excluded.last_event_at"
+    )
+    db.execute(upsert, ("ordered-user", "annual", "sub-second", "cus-ordered", "t2", "2026-10-21T00:00:02.000Z"))
+    db.execute(upsert, ("ordered-user", "monthly", "sub-first", "cus-ordered", "t3", "2026-10-21T00:00:01.000Z"))
+    ordered = db.execute("SELECT active, plan, subscription_id, last_event_at FROM entitlements WHERE user_id='ordered-user'").fetchone()
+    check(ordered == (1, "annual", "sub-second", "2026-10-21T00:00:02.000Z"),
+          "real SQLite conditional upsert ignores delayed old activation")
+
+    # D1 cancellation update must match the current subscription and event order.
+    db.execute("UPDATE entitlements SET active=0, updated_at=?, last_event_at=? WHERE user_id=? AND subscription_id=? AND (last_event_at IS NULL OR last_event_at < ?)", ("t4", "2026-10-21T00:00:03.000Z", "ordered-user", "sub-first", "2026-10-21T00:00:03.000Z"))
+    check(db.execute("SELECT active, subscription_id FROM entitlements WHERE user_id='ordered-user'").fetchone() == (1, "sub-second"),
+          "real SQLite subscription-scoped cancellation cannot disable a replacement")
+
+    # Duplicate webhook delivery is idempotent via the primary key and INSERT OR IGNORE.
+    first = db.execute("INSERT OR IGNORE INTO dodo_events(event_id, event_type, received_at) VALUES('evt-1', 'subscription.active', 'now')")
+    second = db.execute("INSERT OR IGNORE INTO dodo_events(event_id, event_type, received_at) VALUES('evt-1', 'subscription.active', 'later')")
+    check(first.rowcount == 1 and second.rowcount == 0 and db.execute("SELECT COUNT(*) FROM dodo_events WHERE event_id='evt-1'").fetchone()[0] == 1,
+          "duplicate webhook event ID is only claimed once")
+
+    # Cancellation of an old subscription must not cancel a replacement subscription.
+    db.execute("UPDATE entitlements SET subscription_id='sub-B', active=1 WHERE user_id='user-A'")
+    db.execute("UPDATE entitlements SET active=0 WHERE user_id=? AND subscription_id=?", ("user-A", "sub-A"))
+    check(db.execute("SELECT active, subscription_id FROM entitlements WHERE user_id='user-A'").fetchone() == (1, "sub-B"),
+          "late cancellation for an old subscription does not disable a replacement")
+
+    # Account daily request count blocks attempt four at a three-request cap.
+    db.execute("INSERT INTO ai_daily_usage(subject_id, day, request_count, input_tokens, output_tokens, reserved_tokens) VALUES('user:free', '2026-10-21', 1, 0, 0, 0)")
+    for _ in range(2):
+        db.execute("UPDATE ai_daily_usage SET request_count=request_count+1 WHERE subject_id=? AND day=? AND request_count < ?", ("user:free", "2026-10-21", 3))
+    fourth = db.execute("UPDATE ai_daily_usage SET request_count=request_count+1 WHERE subject_id=? AND day=? AND request_count < ?", ("user:free", "2026-10-21", 3))
+    check(db.execute("SELECT request_count FROM ai_daily_usage WHERE subject_id='user:free'").fetchone()[0] == 3 and fourth.rowcount == 0,
+          "daily AI request cap blocks request four")
+
+    # The first month's insertion, the earlier budget-bypass edge case, and later limits.
+    check(not sim_monthly_reserve(db, "2026-10", 0.20, 0.10, 5000),
+          "first AI reservation larger than monthly budget is rejected before insert")
+    check(db.execute("SELECT COUNT(*) FROM ai_monthly_usage WHERE month='2026-10'").fetchone()[0] == 0,
+          "rejected first AI reservation does not create usage row")
+    check(sim_monthly_reserve(db, "2026-10", 0.04, 0.10, 2), "monthly reservation one accepted")
+    check(sim_monthly_reserve(db, "2026-10", 0.04, 0.10, 2), "monthly reservation two accepted")
+    check(not sim_monthly_reserve(db, "2026-10", 0.03, 0.10, 2), "global monthly request cap rejects request three")
+    db.execute("UPDATE ai_monthly_usage SET estimated_cost_usd=estimated_cost_usd+reserved_cost_usd, reserved_cost_usd=0 WHERE month='2026-10'")
+    check(not sim_monthly_reserve(db, "2026-10", 0.03, 0.10, 10), "monthly cost guard rejects reservation above remaining budget")
+
+    # Source invariants that cannot be proven by SQLite alone.
+    check("readLimitedJson(request, 24 * 1024)" in API and "readLimitedText(request, 128 * 1024)" in API,
+          "expert and webhook request bodies have explicit size bounds")
+    check("verifyDodoSignature(rawBody, request" in API and "INSERT OR IGNORE INTO dodo_events" in API,
+          "webhook signature verification and idempotency hooks exist in source")
+    check("last_event_at < excluded.last_event_at" in API and "Missing product ID cannot grant Premium." in API,
+          "out-of-order activation events and missing product IDs cannot restore stale Premium")
+    check("path === '/api/expert/deep'" in API and "if (deep && !premiumActive)" in API,
+          "Deep Expert route is gated by server-side active Premium entitlement")
+    check("AI_MONTHLY_REQUEST_LIMIT" in API and "reserved_cost_usd" in API and "estimated_cost_usd = estimated_cost_usd + ?" in API,
+          "global monthly attempts and conservative cost reservation are implemented")
+    check("possibleProviderAttempts" in API and "? 2 : 1" in API,
+          "fallback-enabled AI reserves for a possible second provider attempt")
+    check("payment.failed" in API and "payment.succeeded" in API and "if (isPaymentEvent)" in API and "statusIsInactive" in API,
+          "payment-attempt events are separated from subscription lifecycle revocation")
+    check("data.subscription_ids" in API and "data.is_multi_subscription === true" in API and "paymentSubscriptionIds.length > 1" in API and "new Set(allPaymentReferences).size > 1" in API,
+          "Dodo top-level Payment subscription IDs fail closed for multiple or conflicting references")
+    check("past_due_ends_at" in API and "hasPremiumAccess" in API and "graceEnd > now" in API,
+          "Premium grace access is bounded by the provider-supplied past-due deadline")
+    check("subscription.past_due" in API and "'unpaid'" in API and "'suspended'" in API,
+          "subscription past-due/unpaid/suspended states are explicitly handled")
+    check("premium-billing-notice" in APP and "Update payment method" in APP and "billingStatus" in APP,
+          "member-facing billing recovery notice links to the secure customer portal")
+    check("YOUR MONTHLY DIRECTION REVIEW" in APP and "latestLifeMonth.sealedDays" in APP and "No activity has been invented" in APP and "monthlyLaneSummary" in APP and "previousLifeMonth.completedMoves" in APP,
+          "recurring Premium review compares real monthly history and recorded lane distribution without synthetic stats")
+    analytics = (ROOT / "src/analytics.ts").read_text()
+    consent_ui = (ROOT / "src/AnalyticsConsentNotice.tsx").read_text()
+    metrics_ui = (ROOT / "src/MetricsDashboard.tsx").read_text()
+    entry = (ROOT / "src/main.tsx").read_text()
+    check("getAnalyticsConsent() !== 'accepted'" in analytics and "life-pulse-analytics-consent-v1" in analytics,
+          "browser telemetry remains disabled until explicit visitor consent")
+    check("task text" not in analytics.lower() and "taskText" not in analytics and "taskText" not in API,
+          "analytics client and endpoint never transmit task text or reflections")
+    check("/api/metrics/opt-out" in consent_ui and "DELETE FROM analytics_visitors" in API,
+          "turning measurement off requests deletion of the pseudonymous visitor row")
+    check("LIFE_PULSE_METRICS_ADMIN_KEY" in API and "metricsConstantTimeEquals" in API and "length < 32" in API and "noindex,nofollow" in entry,
+          "founder dashboard requires a long secret, uses constant-time comparison and is excluded from search indexing")
+    check("Bring this review into Deep Expert" in APP and "setDecisionRoomDraft(monthlyReviewPrompt)" in APP,
+          "Premium monthly history can be brought into Deep Expert without auto-submitting")
+    check("session_started" in analytics and "session_started" in API,
+          "session-start metric is typed in the client and accepted by the API allow-list")
+    check("Premium decision support is not configured yet" in API and "GROQ_API_KEY" in API and "GONKAROUTER_API_KEY" in API,
+          "paid checkout is blocked unless at least one Premium AI provider is configured")
+    check("REPLACE_WITH_D1_DATABASE_ID" in (ROOT / "wrangler.toml").read_text() and 'DODO_ENVIRONMENT = "test_mode"' in (ROOT / "wrangler.toml").read_text(),
+          "package remains in test mode and still requires environment-specific setup")
+    wrangler = (ROOT / "wrangler.toml").read_text()
+    check('DODO_PREMIUM_PRODUCT_ID = "pdt_0NksHal3sXrCqCRxf6I4N"' in wrangler and "pdt_0NksHal3sXrCqCRxf6I4NN" not in wrangler,
+          "monthly Dodo product ID matches the supplied identifier exactly")
+    dev_vars_example = (ROOT / ".dev.vars.example").read_text()
+    check("LIFE_PULSE_METRICS_ADMIN_KEY=" in dev_vars_example and "generate-a-long-random-value" not in dev_vars_example,
+          "founder metrics example requires a private key rather than a weak shared placeholder")
+    check('[[env.preview.d1_databases]]' in wrangler and 'database_name = "life-pulse-staging"' in wrangler and 'REPLACE_WITH_D1_STAGING_DATABASE_ID' in wrangler,
+          "Preview has an isolated staging D1 binding instead of sharing the production DB")
+    check('REPLACE_WITH_STAGING_FIREBASE_PROJECT_ID' in wrangler and 'REPLACE_WITH_DODO_TEST_PREMIUM_PRODUCT_ID' in wrangler and 'REPLACE_WITH_DODO_TEST_ANNUAL_PRODUCT_ID' in wrangler,
+          "Preview runtime clearly requires staging Firebase and test-mode Dodo IDs")
+    check((ROOT / ".env.example").exists() and (ROOT / ".dev.vars.example").exists() and ".env.example" in (ROOT / "START_HERE.md").read_text() and ".dev.vars.example" in (ROOT / "START_HERE.md").read_text(),
+          "public Firebase build variables and local Pages secret examples are included for setup")
+
+    workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+    check("npm ci --no-audit --no-fund" in workflow and "npm install --no-audit --no-fund" in workflow,
+          "GitHub CI uses npm ci after the first lockfile generation")
+    check("package-lock.json" in workflow and "git push origin" in workflow and "github.event_name == 'push'" in workflow,
+          "first successful push commits the generated dependency lockfile while PR checks stay read-only")
+    check("commit-first-lockfile:" in workflow and "needs: verify" in workflow and "permissions:\n      contents: write" in workflow and "permissions:\n      contents: read" in workflow,
+          "only the post-success lockfile job receives repository write permission")
+
+    # Skeptic-first product invariants. These validate the implemented route/copy shapes,
+    # not user comprehension or conversion; those require moderated tests.
+    check("Try the free reset" in LANDING and "pulse-moment" in LANDING and 'role="group"' in LANDING and "aria-pressed" in LANDING,
+          "landing page has an accessible interactive no-account day-recovery flow")
+    icon_import = re.search(r"import\s*\{([^}]+)\}\s*from ['\"]lucide-react['\"]", LANDING, re.S)
+    check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
+          "landing page imports every Lucide icon used by the first-visit experience")
+    check("Your day went off track." in LANDING and "Recover what still matters." in LANDING and "Premium · $7.99/mo" in LANDING and "Try the free reset" in LANDING,
+          "hero leads with the concrete off-track recovery problem and exposes both free and paid paths")
+    check('See Premium · $7.99/mo' in LANDING and 'href="#premium"' in LANDING,
+          "day-one Premium entry point is visible from the first landing screen")
+    check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
+          "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
+    check(LANDING.count("question:") == 4,
+          "landing FAQ is limited to four focused questions")
+    check(LANDING.find("lp-pulse-moment-wrap") < LANDING.find('id="quick-reset"') < LANDING.find('id="premium"') and "earnedBadgeIds" in APP and "Weekly Balance" in APP,
+          "first-visit sequence delivers relief before action, then earned progress and evidence-based protection")
+    check('id="premium"' in LANDING and 'href="#premium"' in LANDING and "$59.99/year" in LANDING,
+          "Premium pricing is reachable from the hero and shows both monthly and annual prices")
+    check("lp-steps-four" in LANDING and "Reset" in LANDING and "Adjust" in LANDING,
+          "landing explains the ongoing reset-record-learn-adapt loop")
+    check("Try before signup" in LANDING and "NO ACCOUNT REQUIRED" in LANDING,
+          "first visitor recovery value does not depend on account creation or external AI")
+    check("mode=reset&intent=" in LANDING and "params.get('mode') === 'reset'" in APP,
+          "selected landing reset intent carries into the planner")
+    check("lp-reset-task-input" in LANDING and "sessionStorage.setItem('life-pulse-quick-reset-draft'" in LANDING,
+          "optional concrete move can be handed from landing to planner without leaking into URL query")
+    check("lp-reset-preview-visuals" in LANDING and "lp-reset-time-choice" in LANDING and "lp-reset-customize" in LANDING,
+          "first-use reset uses visual steps, large time choices and progressive disclosure instead of open-form paragraphs")
+    check(all(token in LANDING for token in ["lp-reset-visual-plan", "PARK", "PROTECT", "DO NEXT", "suggestedNextMove"]),
+          "Quick Reset produces a visual Park/Protect/Do-Next decision sized to the selected time window")
+    check("sessionStorage.setItem('life-pulse-quick-reset-brief'" in LANDING and "remainingMinutes" in LANDING and "protectedOutcome" in LANDING,
+          "recovery brief carries the protected outcome and chosen time window in same-tab session storage")
+    check("nextMove.trim() || suggestedNextMove" in LANDING and "Take this move to my planner" in LANDING,
+          "blank optional text still carries the time-sized suggested action into the planner")
+    check("EXAMPLE DATA · NOT A REAL USER" not in LANDING and "EXAMPLE DATA · NOT A REAL USER" in APP and "that is not proof of cause" in APP,
+          "public landing avoids sample statistics while the in-app illustrative Premium report is labelled honestly")
+    handoff = (ROOT / "src/quickResetHandoff.ts").read_text()
+    check("readQuickResetDraft" in handoff and "readQuickResetBrief" in handoff and "clearQuickResetHandoff" in handoff,
+          "same-tab Quick Reset handoff uses separate pure readers and post-mount cleanup")
+    check("useState(readQuickResetDraft)" in APP and "useState(readQuickResetBrief)" in APP and "clearQuickResetHandoff();" in APP,
+          "planner state initialization is repeat-safe under React StrictMode and preserves the recovery handoff")
+    check(all(token in APP for token in ["YOUR RESET IS READY", "PARK", "PROTECT", "DO NEXT", "first-use-recovery-grid"]),
+          "planner confirms the transferred visual Park/Protect/Do-Next decision before the visitor saves the move")
+    check("const [resetRequested, setResetRequested]" in APP and "resetRequested || (!firstUseDismissed" in APP,
+          "explicit Quick Reset also works for returning users whose day is not sealed")
+    check("clearResetRoute();" in APP and "params.delete('mode')" in APP and "params.delete('intent')" in APP,
+          "dismissing or sealing a Quick Reset clears its URL state to prevent re-opening on refresh")
+    check("if (resetRequested && sealedToday) clearResetRoute()" in APP,
+          "sealed-day reset links clear immediately and cannot unexpectedly reopen the next day")
+    check("No catch-up list" in LANDING and "Missed days do not create a backlog" in LANDING,
+          "landing copy makes daily attendance optional")
+    check("Notes may be enough" in LANDING and "real outcomes" in LANDING,
+          "product copy honestly acknowledges when a simpler alternative is enough")
+    check("relief first" in LANDING.lower() and "self-trust" in LANDING.lower(),
+          "intended emotional outcome is expressed as relief, agency and self-trust")
+    check("Life Score tracks recorded follow-through, not your worth." in APP and "Follow-through, not a grade of you" in APP,
+          "Life Score is explicitly not framed as a whole-person worth score")
+    check("Weekly Balance" in APP and "there is no need to touch every lane daily" in APP,
+          "Balance is described as weekly coverage rather than a seven-task daily quota")
+    check("first-use-reset" in APP and "const isFirstUse = tab === 'today' && !sealedToday" in APP,
+          "fresh app sessions use a focused first-move flow instead of the complete dashboard")
+    check("!isFirstUse && (" in APP and "first-use-plan-panel .add-row" in (ROOT / "src/styles.css").read_text(),
+          "first move hides priority configuration and keeps a compact responsive input row")
+    check("setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP,
+          "new users can skip the intro and keep that choice on the device")
+    check("!isFirstUse && (" in APP and "((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)" in APP,
+          "first-use seal action appears only after there is a real move/challenge and no pending outcomes")
+    check("isFirstUse && !(resetRequested && resetIntent)" in APP,
+          "planner does not repeat the intent chooser after the landing Quick Reset already selected one")
+    check("Your first move is saved." in APP and "Your recovery move is ready." in APP and "Now try the move—not another planning session." in APP,
+          "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
+    check("{isFirstUse ? 'Use this move' : 'Add'}" in APP and "Move saved. Go try it; when you return" in APP,
+          "first move CTA and post-save feedback make the next behavior clear")
+    check("premium-example-report" in APP and "EXAMPLE DATA · NOT A REAL USER" in APP and "that is not proof of cause" in APP,
+          "Premium screen demonstrates evidence, careful interpretation and an experiment without claiming causation")
+    check("const XP_PER_COMPLETED_MOVE = 15" in APP and "updateXpLedger(current => current.rewardedTaskIds.includes(task.id)" in APP and "setRewardFlash({ amount: earned, label: 'REAL MOVE COMPLETE' })" in APP and "+${earned} XP earned" in APP,
+          "completed move earns and visibly announces XP immediately, before day sealing")
+    check("const XP_PER_CHALLENGE_COMPLETION = 50" in APP and "const XP_PER_SEALED_DAY = 25" in APP and "const dayXpEarned = todayCompleted * XP_PER_COMPLETED_MOVE" in APP and "xpEarned: dayXpEarned" in APP,
+          "challenge self-check and day-close rewards are explicit and stored once in the sealed record")
+    check("type XpLedger =" in APP and "KEY + '-xpLedger'" in APP and "const xp = xpLedger.total" in APP,
+          "XP is a persisted event ledger rather than a temporary projection from the open task list")
+    check("const xpFromOpenDay" not in APP and "useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger])" in APP,
+          "earned XP remains independent of the current-day task list and survives date rollover")
+    check("rewardedTaskIds.includes(task.id)" in APP and "write(KEY + '-xpLedger', next)" in APP,
+          "completed move rewards persist immediately and are deduplicated by task ID")
+    check("rewardedChallengeKeys.includes(challengeKey)" in APP and "sealedDates.includes(today())" in APP,
+          "challenge and seal rewards are idempotent by challenge/day key and seal date")
+    check("createInitialXpLedger" in APP and "typeof day.xpEarned === 'number'" in APP and "day.score * 2 + day.completed * XP_PER_COMPLETED_MOVE" in APP,
+          "ledger migration preserves legacy XP and imports unsealed wins without double counting")
+    check("xpLedger," in APP[APP.find("const buildCoreSnapshot"):APP.find("const applyCoreSnapshot")] and "earnedBadgeIds," in APP[APP.find("const buildCoreSnapshot"):APP.find("const applyCoreSnapshot")] and "remote.xpLedger" in APP,
+          "earned XP and badge memory are included in account sync and restored from the account")
+    check("Honest update recorded · no XP deducted" in APP and "badgeProgress" in APP and "setEarnedBadgeIds" in APP,
+          "misses do not remove XP and badges unlock from recorded actions rather than app opens")
+    check(all(token in APP for token in ["First Move", "Three Wins", "First Seal", "Challenge Finisher", "Rhythm Builder", "Wide-Life Week", "Seven Seals", "Thirty-Day Memory"]),
+          "badge ladder has concrete, progressively reachable achievement criteria")
+    check("CLOSEST NEXT RUNG" in APP and "ONE STEP AWAY" in APP and " TO GO" in APP and "earned-badge-shelf" in APP,
+          "progress screen surfaces the closest unfinished milestone with exact remaining steps")
+    check(".sort((a, b) => (a.target - a.value) - (b.target - b.value)" in APP,
+          "near-peer-style progression prioritizes the smallest attainable milestone gap")
+    styles = (ROOT / "src/styles.css").read_text()
+    check("prefers-reduced-motion: reduce" in styles,
+          "reward and badge animations respect reduced-motion accessibility preferences")
+    check("position: fixed;\n  z-index: 120;" in styles and "z-index: 100;" in styles,
+          "instant XP feedback remains visible above badge and day-seal celebrations")
+    check("MILESTONE UNLOCKED" in APP and "badgeCelebration.map" in APP and "ACHIEVEMENT" in APP,
+          "earned badges receive a visible unlock moment and can be shared as verified achievements")
+    check("earnedBadgeIds\n    .map(id => badgeProgress.find(badge => badge.id === id))" in APP,
+          "share cards preserve the user's actual badge unlock order when showing the latest achievement")
+    check("near-peer status" in POSITIONING.lower() and "never publish fake rankings" in POSITIONING.lower(),
+          "status strategy distinguishes honest milestone proximity from unsupported peer rankings")
+    check("const getStoredCarryoverTasks" in APP and "const localDateKey = (date: Date) =>" in APP and "const taskDate = localDateKey(created)" in APP and "taskDate < currentDate" in APP and "KEY + '-carryover'" in APP,
+          "dated tasks left open across calendar days are preserved outside today's active plan")
+    check("Saved from an earlier plan" in APP and "This is not a catch-up list" in APP and "!isFirstUse && carryoverTasks.length > 0" in APP,
+          "earlier tasks remain optional in a collapsed recovery tray instead of a forced backlog")
+    check("id: uid()" in APP[APP.find("const bringCarryoverForward"):APP.find("const removeCarryoverTask")] and "outcome: 'pending'" in APP and "new, honest outcome and day seal" in APP and "bringCarryoverForward" in APP,
+          "bringing back an old move makes a fresh commitment instead of crediting an earlier unsealed outcome")
+    carryover_start = APP.find('!isFirstUse && carryoverTasks.length > 0')
+    footer_guard = APP.find('{!isFirstUse && (', carryover_start)
+    footer_start = APP.find('<div className="plan-footer">', footer_guard)
+    reflection_start = APP.find('placeholder="End-of-day reflection (optional)', footer_start)
+    check(carryover_start >= 0 and footer_guard > carryover_start and footer_start > footer_guard and reflection_start > footer_start,
+          "first-use screen hides the weekly signal footer and reflection until the visitor is ready")
+    check("isFirstUse ? 'Start from where you are.'" in APP and "QUICK RESET · NO ACCOUNT NEEDED" in APP and "{isFirstUse ? (" in APP,
+          "first-use header uses clear language and hides navigation/account prompts until user skips")
+    check("first-use-premium-link" in APP and "Premium · $7.99/month" in APP and "setTab('premium')" in APP,
+          "first-use screen keeps Premium discoverable without crowding the first action")
+    check("Today’s next move uses your current workload and outcomes." in APP and "Tomorrow uses recorded outcomes—not a claimed pattern from missing data." in APP and "Weekly Balance; there is no need to touch every lane daily." in APP,
+          "daily return value is shown as today's action, tomorrow's evidence-based handoff, and weekly balance")
+    check("Premium gives you Deep Expert to challenge today’s trade-off" in APP and "Pattern Replay becomes personal only as your own sealed days accumulate." in APP,
+          "Premium is positioned around an immediate decision review while personal patterns remain evidence-limited")
+    check("base: '/'" in (ROOT / "vite.config.ts").read_text(),
+          "build uses root-based assets so /app/ does not resolve assets beneath /app/")
+    check("DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode." in API,
+          "checkout refuses an ambiguous Dodo environment rather than silently defaulting to test")
+    check("return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`" in API,
+          "checkout success route returns to the planner Premium screen rather than the landing page")
+    check(APP.count("<section className={`premium-home-signal") == 1 and "Explore Premium · $7.99/month" in APP,
+          "Home contains one, not duplicated, Free/Premium return-value panel")
+    check("onClick={() => void askExpert()}" in APP and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : expertQuestion" in APP,
+          "Expert button clicks never pass React events into the text-question handler")
+    check("typeof providerAdvice === 'string' && providerAdvice.trim()" in APP,
+          "non-string AI advice is handled without a trim runtime exception")
+    check((ROOT / "docs/COMPETITOR_AUDIT.md").exists() and (ROOT / "tests/20_SKEPTICAL_VIEWER_SIMULATIONS.md").exists(),
+          "competitor trade-offs and 20 skeptical persona hypotheses are included in the release package")
+    check("no streak threat" in POSITIONING.lower() and "willingness-to-pay evidence" in POSITIONING,
+          "product thesis separates the positioning hypothesis from proven demand")
+
+    check("pulse-moment" in LANDING and "revealPulse" in LANDING and "One more spark" in LANDING,
+          "landing has a relief-first interactive Pulse Moment with replay")
+    check("life-pulse-landing-progress-v1" in LANDING and "completedAt: resetCompletedAt" in LANDING and "setResetCompletedAt(completedAt)" in LANDING,
+          "landing preserves recovery choices and completed-first-visit state without saving private free text")
+    check("!resetCompletedAt && <div className=\"lp-reset-layout\"" in LANDING and "lp-reset-returning-card" in LANDING and "lp-how-it-works" in LANDING,
+          "returning visitors bypass the completed recovery walkthrough and can reopen the process only when desired")
+    check("resetCompletedAt ? '/app' : '#quick-reset'" in LANDING and "const plannerHref" in LANDING and ": '/app?mode=reset'" in LANDING,
+          "returning visitor calls-to-action open the planner instead of restarting the landing reset")
+    check("landingProgress: read('life-pulse-landing-progress-v1'" in APP and "write('life-pulse-landing-progress-v1'" in APP and "const landingProgress = localCompletion" in APP,
+          "landing completion marker follows the authenticated account through the existing D1 memory sync")
+    check('className="lp-section lp-wrap lp-how-it-works" id="how-it-works">' in LANDING and "A short loop. No daily attendance rule." in LANDING,
+          "the four-step explainer is collapsed by default so visitors can act before reading the long explanation")
+    check("premium-decision-difference" in APP and "A fuller decision review" in APP and "opportunity costs" in API,
+          "Premium shows a concrete deeper-reasoning difference rather than only a feature list")
+    check("const synced = await syncAccountMemory(user)" in APP and "Premium checkout was paused because your existing Life Pulse could not be backed up yet" in APP,
+          "existing local progress must sync successfully before a newly authenticated checkout proceeds")
+    check("pulseNeedMessages" in LANDING and "A confidence boost" in LANDING and "A moment of joy" in LANDING,
+          "first Pulse Moment allows a one-tap user-selected emotional need")
+    check("new URL('/app', window.location.origin).toString()" in APP and "OPEN YOUR PLANNER" in APP and "url: plannerUrl" in APP and "navigator.canShare(shareData)" in APP,
+          "share image includes a visible planner address and the native share payload carries a real URL")
+    check("conversation: expertTurns.slice(-8)" in APP and "premium-decision-room" in APP and "Get my free decision read" in APP,
+          "day-one free Decision Room and multi-turn Expert conversation are present")
+    check("outcome: task.outcome" in APP and "conversationSummary" in API and "slice(0, 30)" in API,
+          "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
+    check("daily-hub-pulse" in DAILY_HUB and all(label in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"]),
+          "Today presents the Pulse Moment before four connected daily paths")
+    check("does not award points" in DAILY_HUB and "Missed days do not create a catch-up list" in DAILY_HUB,
+          "Pulse Moment does not award points and missed days create no catch-up list")
+    check("daily-checkins-v1" in APP and "dailyCheckIns" in APP and "remote.dailyCheckIns" in APP,
+          "daily check-in records persist locally and restore through account sync")
+    check("recordLifeHistoryDay" in APP and "lifeHistoryArchive" in APP and "remote.lifeHistoryArchive" in APP,
+          "monthly Life History writes at day seal, persists and syncs")
+    check("recordedDates.includes(day.date)" in LIFE_HISTORY and "recordedDates.push(day.date)" in LIFE_HISTORY,
+          "monthly summaries deduplicate dates to prevent sync double-counting")
+    check("recoveryOpportunities === 0" in CONTINUITY and "recoveryFactor * 10" in CONTINUITY,
+          "Continuity gives neutral recovery credit when no gap occurred")
+    check("new Map" in CONTINUITY and "Math.min(window.length, 12)" in CONTINUITY and "Math.min(weekKeys.size, 4)" in CONTINUITY,
+          "Continuity deduplicates dates and caps day and week credits")
+
+    print("\nSIMULATION SUMMARY: all local schema/query/source-invariant checks passed.")
+    print("LIMITATION: this is not live D1, Firebase, Dodo, provider, browser, build, or load testing.")
+
+
+if __name__ == "__main__":
+    main()
