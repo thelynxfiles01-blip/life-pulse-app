@@ -1,0 +1,9 @@
+# Local Cloudflare Pages Function secrets. Copy to .dev.vars and fill locally.
+# Never commit .dev.vars or paste these values into source code.
+DODO_PAYMENTS_API_KEY=
+DODO_PAYMENTS_WEBHOOK_KEY=
+GROQ_API_KEY=
+# Optional private founder metrics access key; set the same secret in Cloudflare.
+LIFE_PULSE_METRICS_ADMIN_KEY=
+# Optional fallback; omit unless its usage and credits are enabled intentionally.
+GONKAROUTER_API_KEY=

@@ -41,11 +41,12 @@ type FirebaseClaims = {
 };
 
 type UserContext = { uid: string; email?: string; name?: string; emailVerified: boolean };
+type TaskOutcome = 'pending' | 'did' | 'missed';
 type ExpertInput = {
   question?: string; mode?: string; mood?: string | null; score?: number; balance?: number;
   load?: number; completedToday?: number; todayLanes?: string[]; reflection?: string;
   strategyIntent?: string | null; selectedScenario?: string; depth?: string;
-  tasks?: Array<{ text?: string; area?: string; priority?: string; done?: boolean; outcome?: 'pending' | 'did' | 'missed' }>;
+  tasks?: Array<{ text?: string; area?: string; priority?: string; done?: boolean; outcome?: TaskOutcome }>;
   conversation?: Array<{ role: 'user' | 'assistant'; content: string }>;
   recentDays?: Array<{ score?: number; scoreDelta?: number; completed?: number; total?: number; mode?: string; mood?: string | null; areas?: string[] }>;
 };
@@ -67,6 +68,12 @@ const inactiveSubscriptionStatuses = new Set(['cancelled', 'canceled', 'expired'
 const encoder = new TextEncoder();
 type FirebaseJsonWebKey = JsonWebKey & { kid?: string; kty?: string };
 let jwksCache: { expiresAt: number; keys: FirebaseJsonWebKey[] } | null = null;
+
+function copyToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
@@ -139,7 +146,7 @@ async function verifyFirebaseToken(request: Request, env: Env): Promise<UserCont
     const jwk = (await getFirebaseKeys()).find(key => key.kid === header.kid && key.kty === 'RSA');
     if (!jwk) return null;
     const publicKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, base64UrlToBytes(parts[2]), encoder.encode(`${parts[0]}.${parts[1]}`));
+    const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, copyToArrayBuffer(base64UrlToBytes(parts[2])), encoder.encode(`${parts[0]}.${parts[1]}`));
     if (!valid) return null;
     return { uid: claims.sub, email: claims.email, name: claims.name, emailVerified: claims.email_verified === true };
   } catch {
@@ -227,7 +234,7 @@ function normalizeExpertInput(value: unknown): ExpertInput {
     const item = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
     const priority = item.priority === 'low' || item.priority === 'high' ? item.priority : 'medium';
     const area = typeof item.area === 'string' && validAreas.has(item.area) ? item.area : 'Work';
-    const outcome = item.outcome === 'did' || item.outcome === 'missed' || item.outcome === 'pending'
+    const outcome: TaskOutcome = item.outcome === 'did' || item.outcome === 'missed' || item.outcome === 'pending'
       ? item.outcome
       : item.done === true ? 'did' : 'pending';
     return { text: boundedText(item.text, 180, 'unnamed'), area, priority, done: item.done === true, outcome };
@@ -423,14 +430,14 @@ async function verifyDodoSignature(rawBody: string, request: Request, webhookSec
   try { secretBytes = webhookSecret.startsWith('whsec_') ? base64ToBytes(webhookSecret.slice(6)) : encoder.encode(webhookSecret); }
   catch { return false; }
   let key: CryptoKey;
-  try { key = await crypto.subtle.importKey('raw', secretBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']); }
+  try { key = await crypto.subtle.importKey('raw', copyToArrayBuffer(secretBytes), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']); }
   catch { return false; }
   const signed = encoder.encode(`${id}.${timestamp}.${rawBody}`);
   for (const candidate of signatureHeader.split(' ')) {
     const parts = candidate.split(',');
     if (parts.length !== 2 || parts[0] !== 'v1') continue;
     try {
-      if (await crypto.subtle.verify('HMAC', key, base64ToBytes(parts[1]), signed)) return true;
+      if (await crypto.subtle.verify('HMAC', key, copyToArrayBuffer(base64ToBytes(parts[1])), signed)) return true;
     } catch {
       // Ignore malformed candidate signatures and fail closed if none verifies.
     }

@@ -1,0 +1,63 @@
+# Replace the D1 database_id after creating the database in Cloudflare.
+name = "life-pulse"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-10-11"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "life-pulse-prod"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+# Must match the projectId used in the VITE_FIREBASE_* web configuration.
+FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+DODO_ENVIRONMENT = "test_mode"
+# Replace these with Dodo test-mode product IDs; use live-mode IDs before going live.
+DODO_PREMIUM_PRODUCT_ID = "pdt_0NksHal3sXrCqCRxf6I4N"
+DODO_ANNUAL_PRODUCT_ID = "pdt_0NkuPkdN95tA8tTDURZEA"
+GROQ_MODEL = "openai/gpt-oss-20b"
+GROQ_INPUT_PRICE_PER_MILLION = "0.075"
+GROQ_OUTPUT_PRICE_PER_MILLION = "0.30"
+GONKAROUTER_MODEL = "MiniMaxAI/MiniMax-M2.7"
+# Budget at 2x the currently observed $0.006/1M price; actual broker pricing changes. Verify before enabling.
+GONKAROUTER_PRICE_PER_MILLION = "0.012"
+AI_USER_DAILY_FREE_REQUESTS = "3"
+AI_USER_DAILY_PREMIUM_REQUESTS = "12"
+AI_GUEST_DAILY_REQUESTS = "2"
+AI_USER_DAILY_FREE_TOKENS = "5000"
+AI_USER_DAILY_PREMIUM_TOKENS = "15000"
+AI_GUEST_DAILY_TOKENS = "2500"
+AI_MONTHLY_BUDGET_USD = "1"
+AI_MONTHLY_REQUEST_LIMIT = "5000"
+# Budget guard reserves conservative paid-rate estimates even while Groq free-tier access is selected.
+AI_MAX_OUTPUT_TOKENS_FREE = "250"
+AI_MAX_OUTPUT_TOKENS_PREMIUM = "500"
+
+# Cloudflare Pages preview deployments are isolated from production.
+# Replace BOTH preview placeholders before testing preview deployments. Keep the
+# test Dodo product IDs and keys only in the Preview environment.
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "life-pulse-staging"
+database_id = "REPLACE_WITH_D1_STAGING_DATABASE_ID"
+
+[env.preview.vars]
+FIREBASE_PROJECT_ID = "REPLACE_WITH_STAGING_FIREBASE_PROJECT_ID"
+DODO_ENVIRONMENT = "test_mode"
+DODO_PREMIUM_PRODUCT_ID = "REPLACE_WITH_DODO_TEST_PREMIUM_PRODUCT_ID"
+DODO_ANNUAL_PRODUCT_ID = "REPLACE_WITH_DODO_TEST_ANNUAL_PRODUCT_ID"
+GROQ_MODEL = "openai/gpt-oss-20b"
+GROQ_INPUT_PRICE_PER_MILLION = "0.075"
+GROQ_OUTPUT_PRICE_PER_MILLION = "0.30"
+GONKAROUTER_MODEL = "MiniMaxAI/MiniMax-M2.7"
+GONKAROUTER_PRICE_PER_MILLION = "0.012"
+AI_USER_DAILY_FREE_REQUESTS = "3"
+AI_USER_DAILY_PREMIUM_REQUESTS = "12"
+AI_GUEST_DAILY_REQUESTS = "2"
+AI_USER_DAILY_FREE_TOKENS = "5000"
+AI_USER_DAILY_PREMIUM_TOKENS = "15000"
+AI_GUEST_DAILY_TOKENS = "2500"
+AI_MONTHLY_BUDGET_USD = "1"
+AI_MONTHLY_REQUEST_LIMIT = "5000"
+AI_MAX_OUTPUT_TOKENS_FREE = "250"
+AI_MAX_OUTPUT_TOKENS_PREMIUM = "500"

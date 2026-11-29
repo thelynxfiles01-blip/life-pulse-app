@@ -1,0 +1,4052 @@
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { api } from './lib/api';
+import AnalyticsConsentNotice from './AnalyticsConsentNotice';
+import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
+import { calculateContinuity } from './continuity';
+import { clearQuickResetHandoff, readQuickResetBrief, readQuickResetDraft } from './quickResetHandoff';
+import DailyCheckInHub, { type DailyCheckInMode, type DailyCheckInRecord } from './DailyCheckInHub';
+import { buildLifeHistoryArchive, recordLifeHistoryDay, summarizeLifeHistory, type LifeHistoryMonth } from './lifeHistory';
+import { auth, createAccount, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
+import {
+  ArrowRight,
+  BarChart3,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+
+  Clock3,
+  Flame,
+  HeartPulse,
+  RotateCcw,
+  Waves,
+
+  Plus,
+  Rocket,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  Trash2,
+  Trophy,
+  X,
+} from 'lucide-react';
+
+type Area =
+  | 'Learning'
+  | 'Health'
+  | 'Work'
+  | 'Relationships'
+  | 'Finance'
+  | 'Home'
+  | 'Creativity';
+
+type Priority = 'low' | 'medium' | 'high';
+type Mood = 'energised' | 'focused' | 'calm' | 'stuck';
+type Mode =
+  | 'PUSH'
+  | 'FOCUS'
+  | 'RECOVER'
+  | 'BALANCE'
+  | 'GROW'
+  | 'PROTECT'
+  | 'RESET'
+  | 'STEADY';
+type Tab = 'today' | 'journey' | 'premium';
+type StrategyIntent = 'Stabilize' | 'Accelerate' | 'Rebalance' | null;
+type PremiumLevel = 'free' | 'premium';
+type PremiumBillingState = { billingStatus: string; pastDueEndsAt: string | null; lastPaymentFailedAt: string | null; paymentRetryAttempt: number };
+type ResetIntent = 'overloaded' | 'stuck' | 'off-track' | 'balance' | null;
+
+const resetGuidance: Record<Exclude<ResetIntent, null>, { title: string; detail: string; next: string }> = {
+  overloaded: {
+    title: 'Reduce the field before adding a plan.',
+    detail: 'Name the one thing that would matter most if it were handled. Everything else can wait while you decide.',
+    next: 'Choose one real priority',
+  },
+  stuck: {
+    title: 'Make the start smaller, not your goal.',
+    detail: 'Choose an opening action you could begin in about five minutes. You are choosing an entry point, not promising to finish everything.',
+    next: 'Write the first physical action',
+  },
+  'off-track': {
+    title: 'Start from what is true now.',
+    detail: 'Do not rebuild the whole day or catch up on a streak. Choose one thing that still matters with the time and energy you have left.',
+    next: 'Choose one realistic move',
+  },
+  balance: {
+    title: 'Notice what is getting crowded out.',
+    detail: 'Choose one area that has received little attention lately. You do not need to fix all seven parts of life today.',
+    next: 'Pick one quieter life area',
+  },
+};
+
+const isResetIntent = (value: string | null): value is Exclude<ResetIntent, null> =>
+  value === 'overloaded' || value === 'stuck' || value === 'off-track' || value === 'balance';
+
+type UserProfile = { userId: string; email?: string; name?: string };
+type AIUsageSummary = { daily: { used: number; limit: number; remaining: number; tokens: number; tokenLimit: number; remainingTokens: number }; premiumActive?: boolean };
+
+type PatternIntelligence = {
+  confidence: 'early' | 'forming' | 'strong';
+  evidence: number;
+  trend: number | null;
+  strongestLane: string | null;
+  quietestLane: string | null;
+  bestMode: string | null;
+  bestWeekday: string | null;
+  volatility: number | null;
+  headline: string;
+  nextMove: string;
+};
+
+type TaskOutcome = 'pending' | 'did' | 'missed';
+
+type Task = {
+  id: string;
+  text: string;
+  area: Area;
+  priority: Priority;
+  done: boolean;
+  outcome: TaskOutcome;
+  protected?: boolean;
+  createdAt?: string;
+  completedAt?: string;
+};
+
+type Day = {
+  id: string;
+  date: string;
+  score: number;
+  balance: number;
+  scoreDelta: number;
+  balanceDelta: number;
+  completed: number;
+  total: number;
+  mood: Mood | null;
+  mode: Mode;
+  areas: string[];
+  challengeId: string;
+  challengeCompleted: boolean;
+  reflection: string;
+  protectedCount: number;
+  /** XP earned from this sealed day under the transparent reward schedule. */
+  xpEarned?: number;
+};
+
+type Challenge = {
+  id: string;
+  title: string;
+  detail: string;
+  area: Area | 'Balance';
+  minutes: number;
+  date?: string;
+};
+
+type ChallengeProgress = {
+  date: string;
+  challengeId: string;
+  joined: boolean;
+  start: number | null;
+  proof: string;
+  completed: boolean;
+};
+
+type BadgeDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+};
+
+type BadgeProgress = BadgeDefinition & {
+  value: number;
+  target: number;
+  unlocked: boolean;
+};
+
+type XpLedger = {
+  total: number;
+  rewardedTaskIds: string[];
+  rewardedChallengeKeys: string[];
+  sealedDates: string[];
+};
+
+const isXpLedger = (value: unknown): value is XpLedger => {
+  if (!value || typeof value !== 'object') return false;
+  const ledger = value as Partial<XpLedger>;
+  return typeof ledger.total === 'number' && Number.isFinite(ledger.total) && ledger.total >= 0 &&
+    Array.isArray(ledger.rewardedTaskIds) && ledger.rewardedTaskIds.every(id => typeof id === 'string') &&
+    Array.isArray(ledger.rewardedChallengeKeys) && ledger.rewardedChallengeKeys.every(id => typeof id === 'string') &&
+    Array.isArray(ledger.sealedDates) && ledger.sealedDates.every(id => typeof id === 'string');
+};
+
+const createInitialXpLedger = (history: Day[], tasks: Task[], currentChallengeDone: boolean, currentChallengeId: string): XpLedger => {
+  const historyXp = history.reduce((sum, day) => sum + (typeof day.xpEarned === 'number'
+    ? day.xpEarned
+    : day.score * 2 + day.completed * XP_PER_COMPLETED_MOVE + (day.challengeCompleted ? XP_PER_CHALLENGE_COMPLETION : 0)), 0);
+  const currentWins = tasks.filter(isDidTask);
+  const rewardedChallengeKeys = history.filter(day => day.challengeCompleted).map(day => `${day.date}:${day.challengeId}`);
+  if (currentChallengeDone) rewardedChallengeKeys.push(`${today()}:${currentChallengeId}`);
+  return {
+    total: historyXp + currentWins.length * XP_PER_COMPLETED_MOVE + (currentChallengeDone ? XP_PER_CHALLENGE_COMPLETION : 0),
+    rewardedTaskIds: currentWins.map(task => task.id),
+    rewardedChallengeKeys: [...new Set(rewardedChallengeKeys)],
+    sealedDates: [...new Set(history.map(day => day.date))],
+  };
+};
+
+const XP_PER_COMPLETED_MOVE = 15;
+const XP_PER_CHALLENGE_COMPLETION = 50;
+const XP_PER_SEALED_DAY = 25;
+const XP_PER_LEVEL = 500;
+
+const badgeDefinitions: BadgeDefinition[] = [
+  { id: 'first-move', name: 'First Move', description: 'Record your first real win.', icon: '✦' },
+  { id: 'three-wins', name: 'Three Wins', description: 'Complete three real moves.', icon: '⚡' },
+  { id: 'first-seal', name: 'First Seal', description: 'Turn a day into useful evidence.', icon: '◈' },
+  { id: 'challenge-win', name: 'Challenge Finisher', description: 'Complete a daily challenge with its required timer or self-check.', icon: '🏁' },
+  { id: 'three-seals', name: 'Rhythm Builder', description: 'Seal three real days. They do not need to be consecutive.', icon: '◉' },
+  { id: 'balanced-week', name: 'Wide-Life Week', description: 'Record wins across four life areas in your recent sealed days and today.', icon: '✧' },
+  { id: 'seven-seals', name: 'Seven Seals', description: 'Seal seven days of your own choosing.', icon: '◆' },
+  { id: 'thirty-seals', name: 'Thirty-Day Memory', description: 'Build a record of thirty sealed days.', icon: '★' },
+];
+
+const calculateBadgeProgress = (
+  history: Day[],
+  tasks: Task[],
+  challengeDone: boolean,
+  challengeArea: Challenge['area']
+): BadgeProgress[] => {
+  const recordedWins = history.reduce((sum, day) => sum + day.completed, 0) + tasks.filter(isDidTask).length;
+  const sealedDays = history.length;
+  const challengeWins = history.filter(day => day.challengeCompleted).length + (challengeDone ? 1 : 0);
+  const recentLanes = new Set(history.slice(0, 7).flatMap(day => day.areas));
+  tasks.filter(isDidTask).forEach(task => recentLanes.add(task.area));
+  if (challengeDone && challengeArea !== 'Balance') recentLanes.add(challengeArea);
+  const laneCount = recentLanes.size;
+  const values: Record<string, { value: number; target: number }> = {
+    'first-move': { value: recordedWins, target: 1 },
+    'three-wins': { value: recordedWins, target: 3 },
+    'first-seal': { value: sealedDays, target: 1 },
+    'challenge-win': { value: challengeWins, target: 1 },
+    'three-seals': { value: sealedDays, target: 3 },
+    'balanced-week': { value: laneCount, target: 4 },
+    'seven-seals': { value: sealedDays, target: 7 },
+    'thirty-seals': { value: sealedDays, target: 30 },
+  };
+  return badgeDefinitions.map(badge => {
+    const progress = values[badge.id];
+    return { ...badge, ...progress, unlocked: progress.value >= progress.target };
+  });
+};
+
+type SealResult = {
+  scoreBefore: number;
+  scoreAfter: number;
+  scoreDelta: number;
+  balanceAfter: number;
+  completed: number;
+  total: number;
+  lanes: string[];
+  tomorrow: string;
+  xpEarned: number;
+};
+
+type LifeState = {
+  score: number;
+  balance: number;
+  totalSeals: number;
+  bestScore: number;
+  lastSealDate: string | null;
+};
+
+const KEY = 'life-pulse-engine-v8';
+const LEGACY = 'life-pulse-engine-v7';
+
+const areas: Area[] = [
+  'Learning',
+  'Health',
+  'Work',
+  'Relationships',
+  'Finance',
+  'Home',
+  'Creativity',
+];
+
+const moods: { id: Mood; label: string; emoji: string }[] = [
+  { id: 'energised', label: 'Energised', emoji: '⚡' },
+  { id: 'focused', label: 'Focused', emoji: '🎯' },
+  { id: 'calm', label: 'Calm', emoji: '🌙' },
+  { id: 'stuck', label: 'Stuck', emoji: '🫧' },
+];
+
+const localChallenges: Challenge[] = [
+  {
+    id: 'focus20',
+    title: '20-Minute Focus Sprint',
+    detail: 'Work uninterrupted on one meaningful task.',
+    area: 'Work',
+    minutes: 20,
+  },
+  {
+    id: 'three',
+    title: 'Three-Lane Check-In',
+    detail: 'Create one win in three different life areas.',
+    area: 'Balance',
+    minutes: 0,
+  },
+  {
+    id: 'energy',
+    title: 'Protect Your Energy',
+    detail: 'Take a genuine 15-minute break before another major task.',
+    area: 'Health',
+    minutes: 15,
+  },
+  {
+    id: 'tomorrow',
+    title: 'One Thing for Tomorrow',
+    detail: 'Finish one small action that makes tomorrow easier.',
+    area: 'Learning',
+    minutes: 0,
+  },
+  {
+    id: 'connection',
+    title: 'Human Connection',
+    detail: 'Send one thoughtful message or make one useful call.',
+    area: 'Relationships',
+    minutes: 0,
+  },
+];
+
+const weights = { low: 1, medium: 2, high: 3 };
+
+const uid = () =>
+  crypto.randomUUID?.() ?? `1791094225551-${Math.random().toString(16).slice(2)}`;
+
+const seededPick = <T,>(items: T[], seed: number): T =>
+  items[Math.abs(seed) % items.length];
+
+const daySeed = () =>
+  Number(today().replaceAll('-', '')) || new Date().getDate();
+
+const todayTagline = (seed: number) =>
+  seededPick(
+    [
+      'Make one good move. Let the system learn from it.',
+      'Use today as evidence, not another empty checklist.',
+      'Your next move gets smarter when the day gets real.',
+      'Plan what matters. Show up. Let tomorrow adapt.',
+      'Turn what you do today into a better decision tomorrow.',
+    ],
+    seed
+  );
+
+const dailyBrief = (
+  history: Day[],
+  tasks: Task[],
+  completed: number,
+  load: number,
+  balance: number,
+  score: number
+) => {
+  const seed = daySeed() + history.length * 17 + tasks.length * 11 + completed * 23;
+  const lead = tasks.find(task => isPendingTask(task) && task.priority === 'high') ||
+    tasks.find(task => isPendingTask(task));
+
+  if (!history.length && !tasks.length) {
+    return {
+      title: seededPick(
+        [
+          'Start with one real part of your day.',
+          'Give the Engine something real to learn from.',
+          'Today is the blank signal.',
+          'Your first move sets the baseline.',
+        ],
+        seed
+      ),
+      detail: seededPick(
+        [
+          'Add the work, home, school, health or life stuff that genuinely exists today. No demo routine required.',
+          'Life Pulse does not pretend to know your patterns yet. Give it real inputs and let evidence earn the insight.',
+          'Nothing is being guessed here. One real day is enough to start creating a useful signal.',
+        ],
+        seed + 1
+      ),
+    };
+  }
+
+  if (tasks.length && completed === 0 && load >= 18) {
+    return {
+      title: seededPick(
+        ['Your plan is carrying too much.', 'The list is heavier than the day.', 'Too much is competing for the first move.'],
+        seed
+      ),
+      detail: lead
+        ? `Start with “${lead.text}”. The rest can stay visible without all becoming urgent.`
+        : 'Use Optimize My Day to protect the few moves that deserve the first part of your attention.',
+    };
+  }
+
+  if (completed > 0) {
+    return {
+      title: seededPick(
+        ['You have real evidence now.', 'The day has started moving.', 'A win changed the signal.', 'Momentum is on the board.'],
+        seed
+      ),
+      detail: seededPick(
+        [
+          `${completed} win${completed === 1 ? '' : 's'} are logged across ${Math.max(1, new Set(tasks.filter(isDidTask).map(task => task.area)).size)} lane${new Set(tasks.filter(isDidTask).map(task => task.area)).size === 1 ? '' : 's'}. Your next move should build on that, not restart the plan.`,
+          `Your current score is ${score}. Keep the useful part of today's plan and change only what the evidence says is not working.`,
+          `The Engine now has a real result from today. Protect the next meaningful win instead of adding work just to make the list look busy.`,
+        ],
+        seed + 1
+      ),
+    };
+  }
+
+  if (history[0]?.scoreDelta < 0) {
+    return {
+      title: seededPick(
+        ['Recover the rhythm, not the whole day.', 'Use yesterday as a correction signal.', 'Today is a rebuild day.'],
+        seed
+      ),
+      detail: seededPick(
+        [
+          `Yesterday moved Life Score ${history[0].scoreDelta}. Start with a smaller win before you try to make up ground.`,
+          'The last sealed day gave the Engine a reason to reduce friction first. One clean win is more valuable than a heroic list.',
+          `Your current balance is ${balance}. Keep today's plan practical and let the score recover through real execution.`,
+        ],
+        seed + 1
+      ),
+    };
+  }
+
+  if (balance < 60) {
+    return {
+      title: seededPick(
+        ['Protect the life outside the loudest task.', 'Do not let one lane eat the whole week.', 'Your week needs a wider signal.'],
+        seed
+      ),
+      detail: seededPick(
+        [
+          `Balance is ${balance}/100. You do not need every lane today; one quieter lane deserves a meaningful touch soon.`,
+          'The Engine is watching what keeps disappearing across the week, not asking you to complete everything every day.',
+        ],
+        seed + 1
+      ),
+    };
+  }
+
+  return {
+    title: seededPick(
+      ['Choose the move that matters next.', 'Keep the day deliberate.', 'One good decision can shape the rest of the day.', 'Stay close to the useful work.'],
+      seed
+    ),
+    detail: seededPick(
+      [
+        `${tasks.length} task${tasks.length === 1 ? '' : 's'} are currently in play. Life Pulse is using today's load and your recent evidence to decide what deserves attention first.`,
+        'Nothing here needs a fake productivity speech. Use the recommendation, make a real move, then give the Engine better evidence.',
+        `Current signal: ${balance}/100 balance with ${history.length} sealed day${history.length === 1 ? '' : 's'}. The next win updates what Life Pulse can recommend later.`,
+      ],
+      seed + 1
+    ),
+  };
+};
+
+const handoffHeadline = (delta: number, lanes: string[], seed: number) => {
+  if (delta >= 6) {
+    return seededPick(['Protect what worked.', 'Keep the winning shape.', 'Carry the useful pattern forward.'], seed);
+  }
+  if (delta < 0) {
+    return seededPick(['Make tomorrow lighter.', 'Turn the miss into a better setup.', 'Tomorrow gets a correction, not a punishment.'], seed);
+  }
+  if (lanes.length < 2) {
+    return seededPick(['Widen the next move.', 'Give tomorrow a second lane.', 'Keep the core, widen the life signal.'], seed);
+  }
+  return seededPick(['Repeat with one deliberate adjustment.', 'Tomorrow can build from this.', 'Keep the signal, refine the shape.'], seed);
+};
+
+const localDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const today = () => localDateKey(new Date());
+
+const clamp = (value: number, min = 0, max = 100) =>
+  Math.min(max, Math.max(min, Math.round(value)));
+
+const read = <T,>(key: string, fallback: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const write = (key: string, value: unknown) => {
+  localStorage.setItem(key, JSON.stringify(value));
+};
+
+const haptic = (ms = 8) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // Haptics are optional.
+  }
+};
+
+const normalizeTasks = (raw: unknown): Task[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(item => item && typeof item.text === 'string')
+    .map(item => {
+      const legacyDone = Boolean(item.done);
+      const outcome: TaskOutcome =
+        item.outcome === 'did' || item.outcome === 'missed' || item.outcome === 'pending'
+          ? item.outcome
+          : legacyDone
+            ? 'did'
+            : 'pending';
+      return {
+        id: typeof item.id === 'string' ? item.id : uid(),
+        text: item.text.trim(),
+        area: areas.includes(item.area) ? item.area : 'Work',
+        priority:
+          item.priority === 'high' || item.priority === 'low'
+            ? item.priority
+            : 'medium',
+        done: outcome === 'did',
+        outcome,
+        protected: Boolean(item.protected),
+        createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
+        completedAt:
+          typeof item.completedAt === 'string' ? item.completedAt : undefined,
+      };
+    });
+};
+
+const isPendingTask = (task: Task) => task.outcome === 'pending';
+const isDidTask = (task: Task) => task.outcome === 'did';
+const isMissedTask = (task: Task) => task.outcome === 'missed';
+
+const getStoredTasks = () => {
+  const stored = normalizeTasks(
+    read(KEY + '-tasks', read(LEGACY + '-tasks', [] as Task[]))
+  );
+  const currentDate = today();
+  const current: Task[] = [];
+  const earlier: Task[] = [];
+
+  for (const task of stored) {
+    if (!task.createdAt) {
+      // Preserve legacy tasks whose original date cannot be known safely.
+      current.push(task);
+      continue;
+    }
+    const created = new Date(task.createdAt);
+    if (!Number.isFinite(created.getTime())) {
+      current.push(task);
+      continue;
+    }
+    const taskDate = localDateKey(created);
+    // Archive only genuinely older dated tasks. A clock/time-zone change must not
+    // accidentally turn a future-dated item into an abandoned task.
+    if (taskDate < currentDate) earlier.push(task);
+    else current.push(task);
+  }
+
+  // Dedupe by task ID and keep the saved tray bounded; do not destroy older task records on load.
+  const currentIds = new Set(current.map(task => task.id));
+  const previous = normalizeTasks(read(KEY + '-carryover', [] as Task[]))
+    .filter(task => !currentIds.has(task.id));
+  const merged = new Map<string, Task>();
+  [...previous, ...earlier].forEach(task => merged.set(task.id, task));
+  write(KEY + '-carryover', [...merged.values()].slice(-200));
+  write(KEY + '-tasks', current);
+  return current;
+};
+
+const getStoredCarryoverTasks = () =>
+  normalizeTasks(read(KEY + '-carryover', [] as Task[]));
+
+const getStoredHistory = () =>
+  read<Day[]>(KEY + '-history', read(LEGACY + '-history', []));
+
+const getStoredState = (history: Day[]): LifeState => {
+  const fallbackScore = history[0]?.score ?? 50;
+  const fallbackBalance = history[0]?.balance ?? 50;
+  return read<LifeState>(KEY + '-state', {
+    score: clamp(fallbackScore),
+    balance: clamp(fallbackBalance),
+    totalSeals: history.length,
+    bestScore: history.reduce((best, day) => Math.max(best, day.score), fallbackScore),
+    lastSealDate: history[0]?.date ?? null,
+  });
+};
+
+const recentCompletionRate = (history: Day[]) => {
+  const recent = history.slice(0, 7);
+  if (!recent.length) return 0;
+  const total = recent.reduce((sum, day) => sum + day.total, 0);
+  const completed = recent.reduce((sum, day) => sum + day.completed, 0);
+  return total ? completed / total : 0;
+};
+
+const weeklyLaneCounts = (history: Day[]) => {
+  const counts: Record<Area, number> = {
+    Learning: 0,
+    Health: 0,
+    Work: 0,
+    Relationships: 0,
+    Finance: 0,
+    Home: 0,
+    Creativity: 0,
+  };
+  history.slice(0, 7).forEach(day => {
+    day.areas.forEach(area => {
+      if (area in counts) counts[area as Area] += 1;
+    });
+  });
+  return counts;
+};
+
+const currentLoad = (tasks: Task[]) =>
+  tasks.reduce((sum, task) => sum + (isPendingTask(task) ? weights[task.priority] : 0), 0);
+
+const dailyImpact = (
+  tasks: Task[],
+  challengeCompleted: boolean,
+  history: Day[]
+): number => {
+  const did = tasks.filter(isDidTask);
+  const missed = tasks.filter(isMissedTask);
+  if (!did.length && !missed.length && !challengeCompleted) return 0;
+
+  const totalWeight = tasks.reduce((sum, task) => sum + weights[task.priority], 0);
+  const didWeight = did.reduce((sum, task) => sum + weights[task.priority], 0);
+  const completionRatio = totalWeight ? didWeight / totalWeight : 0;
+  const lanes = new Set(did.map(task => task.area)).size;
+
+  let gain = did.length ? 1 + Math.round(completionRatio * 4) : 0;
+  if (lanes >= 3) gain += 1;
+  if (completionRatio >= 0.8) gain += 1;
+  if (challengeCompleted) gain += did.length ? 1 : 2;
+
+  const missedWeight = missed.reduce((sum, task) => sum + weights[task.priority], 0);
+  let penalty = missed.length ? 1 + Math.min(7, Math.round(missedWeight * 1.35)) : 0;
+  if (missed.some(task => task.priority === 'high')) penalty += 2;
+
+  const recent = history.slice(0, 3);
+  if (recent.length === 3 && recent.every(day => day.scoreDelta <= -3)) penalty += 2;
+
+  return Math.max(-12, Math.min(7, gain - penalty));
+};
+
+const balanceImpact = (
+  tasks: Task[],
+  history: Day[],
+  challenge: Challenge,
+  challengeCompleted: boolean
+) => {
+  const lanes = new Set(tasks.filter(isDidTask).map(task => task.area));
+  if (challengeCompleted && challenge.area !== 'Balance') lanes.add(challenge.area);
+
+  const recentCounts = weeklyLaneCounts(history);
+  const neglectedDays = areas.filter(area => recentCounts[area] === 0).length;
+  const lanesToday = lanes.size;
+
+  let delta = lanesToday >= 4 ? 5 : lanesToday === 3 ? 3 : lanesToday === 2 ? 1 : 0;
+  if (neglectedDays >= 4 && lanesToday <= 1) delta -= 2;
+  return Math.max(-4, Math.min(6, delta));
+};
+const reflectionSignal = (text: string) => {
+  const value = text.toLowerCase();
+  if (/(blocked|couldn't|could not|unable|stuck|overwhelmed|too much|too busy|exhausted|drained)/.test(value)) {
+    return 'friction';
+  }
+  if (/(worked well|went well|easy|momentum|finished early|felt good)/.test(value)) {
+    return 'momentum';
+  }
+  return 'neutral';
+};
+
+const modeFor = (
+  mood: Mood | null,
+  tasks: Task[],
+  history: Day[],
+  balanceScore: number,
+  strategyIntent: StrategyIntent = null
+): Mode => {
+  const open = tasks.filter(isPendingTask).length;
+  const done = tasks.filter(isDidTask).length;
+  const load = currentLoad(tasks);
+  const rate = recentCompletionRate(history);
+  const avg = history.length
+    ? history.slice(0, 7).reduce((sum, day) => sum + day.score, 0) /
+      Math.min(7, history.length)
+    : 0;
+
+  if (mood === 'stuck' || reflectionSignal(history[0]?.reflection || '') === 'friction' || (history.length >= 3 && rate < 0.38 && open >= 3)) {
+    return 'RECOVER';
+  }
+  if (load >= 18 || tasks.length > 9) return 'PROTECT';
+  if (strategyIntent === 'Rebalance' && balanceScore < 70) return 'BALANCE';
+  if (strategyIntent === 'Stabilize' && load >= 8) return 'PROTECT';
+  if (strategyIntent === 'Accelerate' && open > 0 && load < 18 && done >= 1) return 'PUSH';
+  if (balanceScore < 45 && tasks.length >= 3) return 'BALANCE';
+  if (history.length >= 7 && avg >= 74 && done >= 2 && open <= 5) {
+    return 'GROW';
+  }
+  if (mood === 'energised' && open > 0) return 'PUSH';
+  if (mood === 'focused' || (done >= 1 && open <= 4)) return 'FOCUS';
+  if (history.length >= 3) {
+    const last = history[0]?.score ?? 50;
+    if (last < avg - 15) return 'RESET';
+  }
+  return 'STEADY';
+};
+
+const engineDecision = (
+  mode: Mode,
+  tasks: Task[],
+  history: Day[],
+  balanceScore: number
+) => {
+  const open = tasks.filter(isPendingTask);
+  const counts = weeklyLaneCounts(history);
+  const quietLane = areas
+    .slice()
+    .sort((a, b) => counts[a] - counts[b])[0];
+  const protectedTask =
+    tasks.find(task => task.protected && isPendingTask(task)) ||
+    [...open].sort((a, b) => weights[b.priority] - weights[a.priority])[0];
+
+  const recentRate = Math.round(recentCompletionRate(history) * 100);
+  const load = currentLoad(tasks);
+
+  const decisions: Record<Mode, { title: string; why: string; action: string }> = {
+    PUSH: {
+      title: 'Use the charge.',
+      why: 'You have usable energy and open work, so the best move is to convert momentum into one meaningful win.',
+      action: protectedTask?.text || 'Choose one high-impact task and start.',
+    },
+    FOCUS: {
+      title: 'Protect the tunnel.',
+      why: 'You already have enough signal to narrow attention instead of spreading it across every open task.',
+      action: protectedTask?.text || 'Pick one priority mission.',
+    },
+    RECOVER: {
+      title: 'Make today smaller.',
+      why: history.length >= 3
+        ? `Your recent completion rate is ${recentRate}%. Protecting a small win is more useful than creating another heavy plan.`
+        : 'Your current state suggests reducing friction before adding more work.',
+      action: protectedTask?.text || 'Choose one 15-minute useful win.',
+    },
+    BALANCE: {
+      title: `Wake up ${quietLane}.`,
+      why: `Your recent week has given ${quietLane} less attention than the other lanes. You do not need every lane every day; this one simply should not disappear.`,
+      action: `Touch ${quietLane} with one meaningful action.`,
+    },
+    GROW: {
+      title: 'Raise the ceiling.',
+      why: 'Your recent rhythm is strong enough for a controlled stretch instead of another generic productivity push.',
+      action: protectedTask?.text || 'Add one deliberate stretch goal.',
+    },
+    PROTECT: {
+      title: 'Protect the important three.',
+      why: `Your current plan carries a load of ${load}. The goal is not to finish everything; it is to protect the moves that matter most.`,
+      action: protectedTask?.text || 'Protect your top three priorities.',
+    },
+    RESET: {
+      title: 'Reset the signal.',
+      why: 'Recent execution is below your normal rhythm. Lower friction first, then rebuild momentum.',
+      action: protectedTask?.text || 'Secure one clear win.',
+    },
+    STEADY: {
+      title: 'Keep the rhythm.',
+      why: balanceScore < 60
+        ? `Your execution can stay steady while you gradually wake up ${quietLane}.`
+        : 'Nothing needs dramatic optimization right now. Consistency is the win.',
+      action: protectedTask?.text || 'Complete one meaningful move.',
+    },
+  };
+
+  return decisions[mode];
+};
+
+const evidenceStage = (history: Day[]) => {
+  const n = history.length;
+  if (n === 0) {
+    return {
+      label: 'DAY 1',
+      title: 'Start with your real life.',
+      detail: 'Life Pulse is not guessing who you are. Give it one real day and it will start learning from evidence.',
+    };
+  }
+  if (n < 7) {
+    return {
+      label: `DAY ${n + 1}`,
+      title: 'Your rhythm is forming.',
+      detail: `${7 - n} more sealed day${7 - n === 1 ? '' : 's'} before weekly patterns become meaningful.`,
+    };
+  }
+  if (n < 30) {
+    return {
+      label: 'DAY 7+',
+      title: 'Your weekly rhythm is visible.',
+      detail: 'Life Pulse can now compare stronger and weaker days instead of relying on one session.',
+    };
+  }
+  if (n < 90) {
+    return {
+      label: 'DAY 30+',
+      title: 'Patterns are getting trustworthy.',
+      detail: 'Repeated behavior now carries more weight than a single unusual day.',
+    };
+  }
+  return {
+    label: 'DAY 90+',
+    title: 'Long-range intelligence is online.',
+    detail: 'The engine can now separate durable habits from short-term noise.',
+  };
+};
+
+const buildPatternIntelligence = (history: Day[]): PatternIntelligence => {
+  const days = history.slice(0, 30);
+  const recent = days.slice(0, 7);
+  const previous = days.slice(7, 14);
+  const average = (items: Day[]) =>
+    items.length
+      ? items.reduce((sum, day) => sum + day.score, 0) / items.length
+      : null;
+  const latestAverage = average(recent);
+  const previousAverage = average(previous);
+  const trend =
+    latestAverage !== null && previousAverage !== null
+      ? Math.round(latestAverage - previousAverage)
+      : null;
+
+  const counts = weeklyLaneCounts(days);
+  const laneEntries = areas
+    .map(area => [area, counts[area]] as const)
+    .sort((a, b) => b[1] - a[1]);
+  const strongestLane = laneEntries[0]?.[1] > 0 ? laneEntries[0][0] : null;
+  const quietestEntry = [...laneEntries].sort((a, b) => a[1] - b[1])[0];
+  const quietestLane = quietestEntry && quietestEntry[1] < Math.max(1, days.length / 7)
+    ? quietestEntry[0]
+    : null;
+
+  const modeBuckets: Record<string, { total: number; count: number }> = {};
+  days.forEach(day => {
+    const bucket = modeBuckets[day.mode] || { total: 0, count: 0 };
+    bucket.total += day.scoreDelta;
+    bucket.count += 1;
+    modeBuckets[day.mode] = bucket;
+  });
+  const bestModeEntry = Object.entries(modeBuckets)
+    .filter(([, value]) => value.count >= 2)
+    .sort((a, b) => b[1].total / b[1].count - a[1].total / a[1].count)[0];
+  const bestMode = bestModeEntry?.[0] || null;
+
+  const weekdayBuckets: Record<string, { total: number; count: number }> = {};
+  days.forEach(day => {
+    const weekday = new Date(day.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long' });
+    const bucket = weekdayBuckets[weekday] || { total: 0, count: 0 };
+    bucket.total += day.scoreDelta;
+    bucket.count += 1;
+    weekdayBuckets[weekday] = bucket;
+  });
+  const bestWeekdayEntry = Object.entries(weekdayBuckets)
+    .filter(([, value]) => value.count >= 2)
+    .sort((a, b) => b[1].total / b[1].count - a[1].total / a[1].count)[0];
+  const bestWeekday = bestWeekdayEntry?.[0] || null;
+
+  const volatility = days.length >= 3
+    ? Math.round(days.reduce((sum, day) => sum + Math.abs(day.scoreDelta), 0) / days.length)
+    : null;
+  const confidence: PatternIntelligence['confidence'] =
+    days.length >= 14 ? 'strong' : days.length >= 7 ? 'forming' : 'early';
+
+  let headline = 'Your evidence is still forming.';
+  if (trend !== null && trend >= 4) headline = `Your recent signal is up ${trend} points versus the prior window.`;
+  else if (trend !== null && trend <= -4) headline = `Your recent signal is down ${Math.abs(trend)} points versus the prior window.`;
+  else if (strongestLane) headline = `${strongestLane} is the strongest lane in your recent evidence.`;
+  else if (days.length >= 3) headline = 'The Engine sees movement, but not yet a durable pattern.';
+
+  let nextMove = days.length < 7
+    ? 'Keep sealing real days. The next useful jump is more evidence, not more settings.'
+    : strongestLane && quietestLane && strongestLane !== quietestLane
+      ? `Keep ${strongestLane} strong, but give ${quietestLane} one deliberate touch this week.`
+      : bestMode
+        ? `Repeat the behavior behind your strongest ${bestMode} days before adding more complexity.`
+        : 'Repeat what worked on the strongest recent days and let the evidence accumulate.';
+
+  if (trend !== null && trend < -4) {
+    nextMove = 'Reduce friction first. Rebuild the smallest repeatable win before trying to accelerate again.';
+  }
+
+  return {
+    confidence,
+    evidence: days.length,
+    trend,
+    strongestLane,
+    quietestLane,
+    bestMode,
+    bestWeekday,
+    volatility,
+    headline,
+    nextMove,
+  };
+};
+
+const tomorrowPlan = (
+  tasks: Task[],
+  history: Day[],
+  scoreDelta: number,
+  lanes: string[],
+  dayTotal = tasks.length,
+  sealedReflection = ''
+) => {
+  const seed = daySeed() + history.length * 29 + Math.max(0, dayTotal) * 7;
+  if (!history.length) {
+    return seededPick(
+      [
+        'Start with one clear priority. Tomorrow exists to test what today taught the Engine.',
+        'Keep the first move obvious, then let the next result sharpen the recommendation.',
+        'Tomorrow should begin from evidence, not another generic routine.',
+      ],
+      seed
+    );
+  }
+  if (reflectionSignal(sealedReflection) === 'friction') {
+    return 'Tomorrow starts smaller because your reflection flagged friction today. Keep the first win easy to reach, then rebuild from there.';
+  }
+  if (scoreDelta >= 6) {
+    return seededPick(
+      lanes.length >= 3
+        ? [
+            'Protect the shape that worked. Keep the priority count manageable and preserve the wider-life wins you made today.',
+            'Do not over-correct a good day. Repeat the strongest structure and leave room around it.',
+            'Carry the rhythm forward: focused priorities, enough breathing room, and one small stretch only.',
+          ]
+        : [
+            'Keep the winning momentum, then add one small action in a quieter life area.',
+            'Repeat the useful core and widen the signal with one different lane.',
+            "Tomorrow can build on today's win without turning it into a heavier plan.",
+          ],
+      seed
+    );
+  }
+  if (scoreDelta <= -2) {
+    return seededPick(
+      dayTotal > 7
+        ? [
+            'Tomorrow, start smaller: protect three meaningful moves and move flexible work out of the critical path.',
+            'Tomorrow gets fewer critical commitments. Keep the rest visible, but do not make everything urgent.',
+          ]
+        : [
+            'Tomorrow, lower friction before adding more ambition. One reliable win comes first.',
+            'Tomorrow, make the first success easier to repeat before asking for more output.',
+          ],
+      seed
+    );
+  }
+  return seededPick(
+    lanes.length < 2
+      ? [
+          'Tomorrow, keep the core simple and make room for one meaningful win outside your strongest lane.',
+          'Tomorrow keeps the main priority, then deliberately touches one quieter part of life.',
+        ]
+      : [
+          'Tomorrow can stay steady. Repeat what worked and change only what clearly did not.',
+          'Keep the current rhythm and make one small adjustment instead of rebuilding the whole day.',
+        ],
+    seed
+  );
+};
+
+export default function App() {
+  const initialHistory = getStoredHistory();
+  const initialChallengeIndex =
+    Math.abs(new Date().getDate() + new Date().getMonth()) % localChallenges.length;
+  const initialChallenge = localChallenges[initialChallengeIndex];
+  const initialChallengeProgress = read<ChallengeProgress | null>(
+    KEY + '-challenge',
+    null
+  );
+  const initialChallengeIsCurrent =
+    initialChallengeProgress?.date === today() &&
+    initialChallengeProgress?.challengeId === initialChallenge.id;
+  const [tasks, setTasks] = useState<Task[]>(getStoredTasks);
+  const [carryoverTasks, setCarryoverTasks] = useState<Task[]>(getStoredCarryoverTasks);
+  const [history, setHistory] = useState<Day[]>(initialHistory);
+  const [lifeHistoryArchive, setLifeHistoryArchive] = useState<LifeHistoryMonth[]>(() => {
+    const stored = read<unknown>(KEY + '-lifeHistoryArchive', null);
+    return Array.isArray(stored) ? stored as LifeHistoryMonth[] : buildLifeHistoryArchive(initialHistory);
+  });
+  const [dailyCheckIns, setDailyCheckIns] = useState<DailyCheckInRecord[]>(() => {
+    const stored = read<unknown>(KEY + '-daily-checkins-v1', []);
+    if (!Array.isArray(stored)) return [];
+    return stored.filter((item): item is DailyCheckInRecord => {
+      if (!item || typeof item !== 'object') return false;
+      const value = item as Partial<DailyCheckInRecord>;
+      return typeof value.date === 'string' && typeof value.label === 'string' && ['notice', 'win', 'reset', 'plan'].includes(String(value.mode));
+    }).slice(0, 360);
+  });
+  const [dailyMomentIndex, setDailyMomentIndex] = useState(-1);
+  const [life, setLife] = useState<LifeState>(() => getStoredState(initialHistory));
+  const [mood, setMood] = useState<Mood | null>(() =>
+    read(KEY + '-mood', read(LEGACY + '-mood', null))
+  );
+  const [showTune, setShowTune] = useState(false);
+  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'premium' ? 'premium' : 'today');
+  const [resetIntent, setResetIntent] = useState<ResetIntent>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const intent = params.get('intent');
+    return params.get('mode') === 'reset' && isResetIntent(intent) ? intent : null;
+  });
+  const [resetRequested, setResetRequested] = useState(() => new URLSearchParams(window.location.search).get('mode') === 'reset');
+  const [recoveryBrief] = useState(readQuickResetBrief);
+  const [firstUseDismissed, setFirstUseDismissed] = useState(() => read(KEY + '-firstUseDismissed', false));
+  const [draft, setDraft] = useState(readQuickResetDraft);
+  useEffect(() => { clearQuickResetHandoff(); }, []);
+  const [area, setArea] = useState<Area>('Work');
+  const [priority, setPriority] = useState<Priority>('medium');
+  const [reflection, setReflection] = useState('');
+  const [toast, setToast] = useState('');
+  const [rewardFlash, setRewardFlash] = useState<{ amount: number; label: string } | null>(null);
+  const [badgeCelebration, setBadgeCelebration] = useState<BadgeDefinition[]>([]);
+  const [earnedBadgeIds, setEarnedBadgeIds] = useState<string[]>(() => {
+    const saved = read<unknown>(KEY + '-badges', null);
+    if (Array.isArray(saved)) return saved.filter((id): id is string => typeof id === 'string');
+    const initialChallengeDone = initialChallengeIsCurrent && Boolean(initialChallengeProgress?.completed);
+    return calculateBadgeProgress(initialHistory, tasks, initialChallengeDone, initialChallenge.area)
+      .filter(badge => badge.unlocked)
+      .map(badge => badge.id);
+  });
+  const [expertLoading, setExpertLoading] = useState(false);
+  const [expertQuestion, setExpertQuestion] = useState('What should I do next?');
+  const [expertDraft, setExpertDraft] = useState('');
+  const [expertTurns, setExpertTurns] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+  const [decisionRoomDraft, setDecisionRoomDraft] = useState('');
+  const [optimizationNote, setOptimizationNote] = useState('');
+  const [challenge, setChallenge] = useState<Challenge>(initialChallenge);
+  const [challengeJoined, setChallengeJoined] = useState(
+    () => initialChallengeIsCurrent ? Boolean(initialChallengeProgress?.joined) : false
+  );
+  const [challengeDone, setChallengeDone] = useState(
+    () => initialChallengeIsCurrent ? Boolean(initialChallengeProgress?.completed) : false
+  );
+  const [xpLedger, setXpLedger] = useState<XpLedger>(() => {
+    const saved = read<unknown>(KEY + '-xpLedger', null);
+    return isXpLedger(saved)
+      ? saved
+      : createInitialXpLedger(
+          initialHistory,
+          tasks,
+          initialChallengeIsCurrent && Boolean(initialChallengeProgress?.completed),
+          initialChallenge.id
+        );
+  });
+  const [challengeProof, setChallengeProof] = useState(
+    () => initialChallengeIsCurrent ? initialChallengeProgress?.proof || '' : ''
+  );
+  const [challengeStart, setChallengeStart] = useState<number | null>(() =>
+    initialChallengeIsCurrent ? initialChallengeProgress?.start ?? null : null
+  );
+  const [challengeRemaining, setChallengeRemaining] = useState(0);
+  const [pulseShareState, setPulseShareState] = useState('');
+  const [visualPulse, setVisualPulse] = useState(0);
+  const [sealResult, setSealResult] = useState<SealResult | null>(null);
+  const [weekPlan, setWeekPlan] = useState<string[]>(() =>
+    read(KEY + '-weekPlan', [])
+  );
+  const [strategyIntent, setStrategyIntent] = useState<StrategyIntent>(() =>
+    read(KEY + '-strategyIntent', null)
+  );
+  const [selectedScenario, setSelectedScenario] = useState<'Stabilize' | 'Accelerate' | 'Rebalance'>(() =>
+    read(KEY + '-selectedScenario', 'Stabilize')
+  );
+  const [authUser, setAuthUser] = useState<UserProfile | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountMode, setAccountMode] = useState<'signin' | 'signup' | 'reset'>('signin');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountIntent, setAccountIntent] = useState<'sync' | 'checkout' | null>(null);
+  const [pendingCheckoutPlan, setPendingCheckoutPlan] = useState<'monthly' | 'annual' | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [premiumLevel, setPremiumLevel] = useState<PremiumLevel>('free');
+  const [premiumBilling, setPremiumBilling] = useState<PremiumBillingState>({ billingStatus: 'none', pastDueEndsAt: null, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
+  const [premiumLoading, setPremiumLoading] = useState(true);
+  const [checkoutPlan, setCheckoutPlan] = useState<'monthly' | 'annual' | null>(null);
+  const [portalBusy, setPortalBusy] = useState(false);
+  const [aiUsage, setAiUsage] = useState<AIUsageSummary | null>(null);
+
+  useEffect(() => write(KEY + '-tasks', tasks), [tasks]);
+  useEffect(() => write(KEY + '-carryover', carryoverTasks), [carryoverTasks]);
+  useEffect(() => write(KEY + '-history', history), [history]);
+  useEffect(() => write(KEY + '-lifeHistoryArchive', lifeHistoryArchive), [lifeHistoryArchive]);
+  useEffect(() => write(KEY + '-daily-checkins-v1', dailyCheckIns.slice(0, 360)), [dailyCheckIns]);
+  useEffect(() => {
+    write(KEY + '-state', life);
+  }, [life]);
+  useEffect(() => write(KEY + '-mood', mood), [mood]);
+  useEffect(() => write(KEY + '-strategyIntent', strategyIntent), [strategyIntent]);
+  useEffect(() => write(KEY + '-selectedScenario', selectedScenario), [selectedScenario]);
+  useEffect(() => write(KEY + '-badges', earnedBadgeIds), [earnedBadgeIds]);
+  useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger]);
+
+  useEffect(() => {
+    if (!rewardFlash) return;
+    const timer = window.setTimeout(() => setRewardFlash(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [rewardFlash]);
+
+  useEffect(() => {
+    let first = true;
+    const unsubscribe = subscribeAuth(user => {
+      setAuthUser(user ? { userId: user.userId, email: user.email, name: user.name } : null);
+      if (first) {
+        first = false;
+        setPremiumLoading(false);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) {
+      setPremiumLevel('free');
+      setPremiumBilling({ billingStatus: 'none', pastDueEndsAt: null, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
+      setPremiumLoading(false);
+      return;
+    }
+    let alive = true;
+    void api
+      .get('/api/premium/status')
+      .then(response => {
+        if (!alive) return;
+        setPremiumLevel(response.data?.level === 'premium' ? 'premium' : 'free');
+        setPremiumBilling({
+          billingStatus: String(response.data?.billingStatus || 'none'),
+          pastDueEndsAt: typeof response.data?.pastDueEndsAt === 'string' ? response.data.pastDueEndsAt : null,
+          lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
+          paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
+        });
+      })
+      .catch(() => {
+        if (alive) { setPremiumLevel('free'); setPremiumBilling({ billingStatus: 'unknown', pastDueEndsAt: null, lastPaymentFailedAt: null, paymentRetryAttempt: 0 }); }
+      })
+      .finally(() => {
+        if (alive) setPremiumLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    let alive = true;
+    const refreshBillingState = async () => {
+      try {
+        const response = await api.get('/api/premium/status');
+        if (!alive) return;
+        setPremiumLevel(response.data?.level === 'premium' ? 'premium' : 'free');
+        setPremiumBilling({
+          billingStatus: String(response.data?.billingStatus || 'none'),
+          pastDueEndsAt: typeof response.data?.pastDueEndsAt === 'string' ? response.data.pastDueEndsAt : null,
+          lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
+          paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
+        });
+      } catch {
+        // Keep the last verified UI state; backend authorization still enforces expiry.
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') void refreshBillingState();
+    };
+    window.addEventListener('focus', refreshBillingState);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', refreshBillingState);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [authUser]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('status') !== 'success' || !authUser) return;
+    window.history.replaceState({}, document.title, window.location.pathname);
+    let alive = true;
+    let attempts = 0;
+    const refreshEntitlement = async () => {
+      attempts += 1;
+      try {
+        const response = await api.get('/api/premium/status');
+        const level = response.data?.level;
+        if (!alive) return;
+        setPremiumBilling({
+          billingStatus: String(response.data?.billingStatus || 'none'),
+          pastDueEndsAt: typeof response.data?.pastDueEndsAt === 'string' ? response.data.pastDueEndsAt : null,
+          lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
+          paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
+        });
+        if (level === 'premium') {
+          setPremiumLevel('premium');
+          setToast('Premium is active. Your intelligence layer is now unlocked.');
+          return;
+        }
+      } catch {
+        // Keep checking because webhook processing can finish after the redirect.
+      }
+      if (alive && attempts < 4) {
+        window.setTimeout(refreshEntitlement, 2500);
+      } else if (alive) {
+        setToast('Payment return detected. Access unlocks as soon as the secure payment confirmation reaches Life Pulse.');
+      }
+    };
+    void refreshEntitlement();
+    return () => {
+      alive = false;
+    };
+  }, [authUser]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const response = await api.get(
+          `/api/challenge/today?date=${encodeURIComponent(today())}`
+        );
+        const remote = response.data?.challenge as Challenge | undefined;
+        if (remote?.id && remote?.title) {
+          setChallenge(remote);
+          const remoteDate = remote.date || today();
+          const stored = read<ChallengeProgress | null>(
+            KEY + '-challenge',
+            null
+          );
+          const current =
+            stored?.date === remoteDate && stored.challengeId === remote.id
+              ? stored
+              : null;
+          setChallengeJoined(Boolean(current?.joined));
+          setChallengeDone(Boolean(current?.completed));
+          setChallengeProof(current?.proof || '');
+          setChallengeStart(current?.start ?? null);
+          localStorage.removeItem(KEY + '-challengeDone');
+          localStorage.removeItem(KEY + '-challengeStart');
+        }
+      } catch {
+        // Local deterministic challenge keeps the daily loop usable in preview.
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!challengeStart || challengeDone || !challenge.minutes) return;
+    const update = () => {
+      const elapsed = Math.max(0, Date.now() - challengeStart);
+      setChallengeRemaining(
+        Math.max(0, challenge.minutes * 60 - Math.floor(elapsed / 1000))
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [challengeStart, challengeDone, challenge.minutes]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const premiumActive = premiumLevel === 'premium';
+  const latestLifeMonth = lifeHistoryArchive[0] || null;
+  const previousLifeMonth = lifeHistoryArchive[1] || null;
+  const latestLifeMonthLabel = latestLifeMonth
+    ? new Date(`${latestLifeMonth.month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    : '';
+  const previousLifeMonthLabel = previousLifeMonth
+    ? new Date(`${previousLifeMonth.month}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    : '';
+  const showingCurrentLifeMonth = Boolean(latestLifeMonth && latestLifeMonth.month === new Date().toISOString().slice(0, 7));
+  const monthlyLaneSummary = latestLifeMonth
+    ? Object.entries(latestLifeMonth.laneCounts || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([lane, count]) => `${lane}: ${count}`).join(', ')
+    : '';
+  const monthlyModeSummary = latestLifeMonth
+    ? Object.entries(latestLifeMonth.modeCounts || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([mode, count]) => `${mode}: ${count}`).join(', ')
+    : '';
+  const monthlyReviewPrompt = latestLifeMonth
+    ? `Review my recorded Life Pulse month (${latestLifeMonth.month}): ${latestLifeMonth.sealedDays} sealed days, ${latestLifeMonth.completedMoves} completed moves from ${latestLifeMonth.plannedMoves} planned, Pulse change ${latestLifeMonth.scoreChange >= 0 ? '+' : ''}${latestLifeMonth.scoreChange}, Balance change ${latestLifeMonth.balanceChange >= 0 ? '+' : ''}${latestLifeMonth.balanceChange}. Most represented recorded lanes: ${monthlyLaneSummary || 'no lane counts recorded'}. Recorded modes: ${monthlyModeSummary || 'no mode counts recorded'}. Previous recorded month: ${previousLifeMonth ? `${previousLifeMonth.month}: ${previousLifeMonth.sealedDays} sealed days, ${previousLifeMonth.completedMoves} completed moves from ${previousLifeMonth.plannedMoves} planned, Pulse ${previousLifeMonth.scoreChange >= 0 ? '+' : ''}${previousLifeMonth.scoreChange}, Balance ${previousLifeMonth.balanceChange >= 0 ? '+' : ''}${previousLifeMonth.balanceChange}` : 'none'}. Use only these records and the history supplied. Identify what to preserve, what to adjust, one thing to protect next month, and one measurable first move. State what the record cannot establish. Do not infer causation from correlation.`
+    : '';
+  const bringMonthlyReviewToExpert = () => {
+    if (!monthlyReviewPrompt) return;
+    setDecisionRoomDraft(monthlyReviewPrompt);
+    setTab('premium');
+  };
+  const billingNeedsAttention = premiumBilling.billingStatus === 'past_due' || premiumBilling.billingStatus === 'on_hold' || (premiumBilling.billingStatus === 'active' && Boolean(premiumBilling.lastPaymentFailedAt));
+
+  useEffect(() => {
+    const recordCurrentTab = () => {
+      if (tab === 'journey') void trackMetric('journey_viewed');
+      else if (tab === 'premium') void trackMetric('premium_viewed');
+      else if (tab === 'today') void trackMetric('planner_viewed');
+    };
+    recordCurrentTab();
+    window.addEventListener(ANALYTICS_CONSENT_EVENT, recordCurrentTab);
+    return () => window.removeEventListener(ANALYTICS_CONSENT_EVENT, recordCurrentTab);
+  }, [tab]);
+
+  useEffect(() => {
+    if (!authUser) {
+      setAiUsage(null);
+      return;
+    }
+    let alive = true;
+    void api.get('/api/ai/usage')
+      .then(response => { if (alive) setAiUsage(response.data as AIUsageSummary); })
+      .catch(() => { if (alive) setAiUsage(null); });
+    return () => { alive = false; };
+  }, [authUser, premiumLevel]);
+
+  const refreshAIUsage = async () => {
+    if (!authUser) return;
+    try {
+      const response = await api.get('/api/ai/usage');
+      setAiUsage(response.data as AIUsageSummary);
+    } catch {
+      // Usage display is informative; generation limits remain enforced server-side.
+    }
+  };
+
+  const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
+  const mode = modeFor(mood, tasks, history, life.balance, strategyIntent);
+  const autoMode = modeFor(null, tasks, history, life.balance, strategyIntent);
+  const decision = engineDecision(mode, tasks, history, life.balance);
+  const stage = evidenceStage(history);
+  const daily = dailyBrief(
+    history,
+    tasks,
+    tasks.filter(isDidTask).length,
+    currentLoad(tasks),
+    life.balance,
+    life.score
+  );
+  const sealedToday = history[0]?.date === today();
+  const isFirstUse = tab === 'today' && !sealedToday && (
+    resetRequested || (!firstUseDismissed && history.length === 0)
+  );
+  const todayCheckInEntries = dailyCheckIns.filter(entry => entry.date === today());
+  const checkInWindowStart = new Date();
+  checkInWindowStart.setDate(checkInWindowStart.getDate() - 6);
+  const checkInWindowStartKey = localDateKey(checkInWindowStart);
+  const recentCheckIns = dailyCheckIns.filter(entry => entry.date >= checkInWindowStartKey && entry.date <= today());
+  const weeklyCheckInCount = new Set(recentCheckIns.map(entry => entry.date)).size;
+  const lifeHistorySummary = summarizeLifeHistory(lifeHistoryArchive);
+  const todayCompleted = tasks.filter(isDidTask).length;
+  const todayMissed = tasks.filter(isMissedTask).length;
+  const pendingOutcomes = tasks.filter(isPendingTask).length;
+  const todayTaskLanes = useMemo(
+    () => [...new Set(tasks.filter(isDidTask).map(task => task.area))],
+    [tasks]
+  );
+  const todayLanes = useMemo(() => {
+    const next = new Set<Area>(todayTaskLanes);
+    if (challengeDone && challenge.area !== 'Balance') next.add(challenge.area);
+    return [...next];
+  }, [todayTaskLanes, challengeDone, challenge.area]);
+  const lastSeal = sealedToday ? history[0] || null : null;
+  const closeWindow = new Date().getHours() >= 19;
+  const todayImpact = dailyImpact(tasks, challengeDone, history);
+  const load = currentLoad(tasks);
+  const laneCounts = useMemo(() => weeklyLaneCounts(history), [history]);
+  const weeklyAverage = history.length
+    ? Math.round(
+        history.slice(0, 7).reduce((sum, day) => sum + day.score, 0) /
+          Math.min(7, history.length)
+      )
+    : life.score;
+  const completionRate = recentCompletionRate(history);
+  const recommendedTask =
+    tasks.find(task => task.protected && isPendingTask(task)) ||
+    [...tasks]
+      .filter(isPendingTask)
+      .sort((a, b) => weights[b.priority] - weights[a.priority])[0];
+
+  // XP is an event ledger, not a projection from today's task list. Earned
+  // rewards survive refreshes and date rollover even when a day is never sealed.
+  const xp = xpLedger.total;
+
+  const level = Math.max(1, Math.floor(xp / XP_PER_LEVEL) + 1);
+  const levelProgress = ((xp % XP_PER_LEVEL) / XP_PER_LEVEL) * 100;
+  const badgeProgress = useMemo(
+    () => calculateBadgeProgress(history, tasks, challengeDone && !sealedToday, challenge.area),
+    [history, tasks, challengeDone, sealedToday, challenge.area]
+  );
+  const earnedBadges = earnedBadgeIds
+    .map(id => badgeProgress.find(badge => badge.id === id))
+    .filter((badge): badge is BadgeProgress => Boolean(badge?.unlocked));
+  // Surface the smallest unfinished milestone first, so the next rung feels close and concrete.
+  const nextBadgeProgress = badgeProgress
+    .filter(badge => !badge.unlocked && !earnedBadgeIds.includes(badge.id))
+    .sort((a, b) => (a.target - a.value) - (b.target - b.value) || a.target - b.target)[0] || null;
+
+  useEffect(() => {
+    const newlyEarned = badgeProgress.filter(badge => badge.unlocked && !earnedBadgeIds.includes(badge.id));
+    if (!newlyEarned.length) return;
+    setEarnedBadgeIds(current => [...new Set([...current, ...newlyEarned.map(badge => badge.id)])]);
+    setBadgeCelebration(current => [...current, ...newlyEarned.map(({ id, name, description, icon }) => ({ id, name, description, icon }))]);
+    setToast(newlyEarned.length === 1
+      ? `Badge unlocked: ${newlyEarned[0].name}. You earned this with real progress.`
+      : `${newlyEarned.length} badges unlocked. Your progress has reached new milestones.`);
+    haptic(20);
+  }, [badgeProgress, earnedBadgeIds]);
+
+  const streak = useMemo(() => {
+    let count = 0;
+    let cursor: Date | null = null;
+    for (const day of history) {
+      const date = new Date(day.date + 'T00:00:00');
+      if (!cursor) {
+        count = 1;
+        cursor = date;
+        continue;
+      }
+      const expected = new Date(cursor);
+      expected.setDate(expected.getDate() - 1);
+      if (date.toDateString() === expected.toDateString()) {
+        count += 1;
+        cursor = date;
+      } else {
+        break;
+      }
+    }
+    return count;
+  }, [history]);
+
+  const feedbackText = sealedToday && history[0]
+    ? `Sealed today: ${history[0].completed}/${history[0].total} moves honored · Life Score ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta} · result committed`
+    : todayCompleted || todayMissed
+      ? `${todayCompleted} did · ${todayMissed} missed honestly · ${pendingOutcomes} still pending · projected ${todayImpact >= 0 ? '+' : ''}${todayImpact} on seal`
+      : challengeDone
+        ? `Verified challenge win · projected +${todayImpact} on seal · ${todayLanes.length} signal lane${todayLanes.length === 1 ? '' : 's'}`
+        : tasks.length
+          ? `${tasks.length} move${tasks.length === 1 ? '' : 's'} planned · outcomes are required before close`
+          : 'Your Life Score stays with you. Today starts from your current rhythm — it does not reset to zero.';
+
+  const triggerVisualPulse = () => {
+    setVisualPulse(value => value + 1);
+  };
+
+  const add = () => {
+    if (sealedToday) {
+      setToast('Today is already sealed. Your current plan is locked; start again tomorrow.');
+      return;
+    }
+    const text = draft.trim();
+    if (!text) {
+      setToast('Give your next move a name first.');
+      return;
+    }
+    void trackMetric('move_saved');
+    setTasks(current => [
+      ...current,
+      {
+        id: uid(),
+        text,
+        area,
+        priority,
+        done: false,
+        outcome: 'pending',
+        protected: false,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    saveDailyCheckIn('plan', 'Saved a move today');
+    setDraft('');
+    setToast('Move saved. Go try it; when you return, record what happened. That evidence helps tomorrow fit better.');
+  };
+
+  const bringCarryoverForward = (id: string) => {
+    if (sealedToday) {
+      setToast('Today is already sealed. This saved move can be brought into tomorrow.');
+      return;
+    }
+    const saved = carryoverTasks.find(task => task.id === id);
+    if (!saved) return;
+    setTasks(current => [
+      ...current,
+      {
+        ...saved,
+        id: uid(),
+        createdAt: new Date().toISOString(),
+        completedAt: undefined,
+        done: false,
+        outcome: 'pending',
+        protected: false,
+      },
+    ]);
+    setCarryoverTasks(current => current.filter(task => task.id !== id));
+    setToast('Saved move added as a fresh commitment. It only counts after a new, honest outcome and day seal.');
+    document.getElementById('today-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const removeCarryoverTask = (id: string) => {
+    setCarryoverTasks(current => current.filter(task => task.id !== id));
+    setToast('Removed from saved earlier moves. Your sealed history and Life Score did not change.');
+  };
+
+  const updateXpLedger = (update: (current: XpLedger) => XpLedger): number => {
+    const saved = read<unknown>(KEY + '-xpLedger', null);
+    const current = isXpLedger(saved) ? saved : xpLedger;
+    const next = update(current);
+    const earned = next.total - current.total;
+    if (next !== current) {
+      write(KEY + '-xpLedger', next);
+      setXpLedger(next);
+    }
+    return earned;
+  };
+
+  const dailyPulseMessages = [
+    'You are allowed to begin again without explaining the pause.',
+    'One small, honest move can change the shape of the next hour.',
+    'You do not have to solve everything to make today count.',
+    'A difficult moment is information, not your identity.',
+    'You can choose a lighter next step and still move forward.',
+  ];
+  const dailyMomentOffset = (Math.abs(daySeed()) + history.length + todayCompleted) % dailyPulseMessages.length;
+  const activeDailyPulseMessage = dailyMomentIndex >= 0
+    ? dailyPulseMessages[(dailyMomentOffset + dailyMomentIndex) % dailyPulseMessages.length]
+    : null;
+  const revealDailyMoment = () => {
+    void trackMetric('pulse_revealed');
+    setDailyMomentIndex(current => current + 1);
+    haptic(20);
+  };
+
+  const saveDailyCheckIn = (mode: DailyCheckInMode, label: string) => {
+    void trackMetric('daily_checkin_saved', { checkInMode: mode });
+    const date = today();
+    setDailyCheckIns(current => [
+      { date, mode, label: label.slice(0, 160) },
+      ...current.filter(entry => !(entry.date === date && entry.mode === mode)),
+    ].slice(0, 360));
+    setFirstUseDismissed(true);
+    write(KEY + '-firstUseDismissed', true);
+    clearResetRoute();
+    haptic(10);
+  };
+
+  const recordPastWin = (titleInput: string): boolean => {
+    const title = titleInput.trim().slice(0, 160);
+    if (!title || sealedToday || todayCheckInEntries.some(entry => entry.mode === 'win')) return false;
+    const id = uid();
+    const timestamp = new Date().toISOString();
+    void trackMetric('move_completed');
+    void trackMetric('first_move_saved');
+    setTasks(current => [...current, { id, text: title, area, priority: 'medium', done: true, outcome: 'did', protected: false, createdAt: timestamp, completedAt: timestamp }]);
+    const earned = updateXpLedger(current => current.rewardedTaskIds.includes(id)
+      ? current
+      : { ...current, total: current.total + XP_PER_COMPLETED_MOVE, rewardedTaskIds: [...current.rewardedTaskIds, id] });
+    if (earned > 0) setRewardFlash({ amount: earned, label: 'REAL-LIFE WIN RECORDED' });
+    setFirstUseDismissed(true);
+    write(KEY + '-firstUseDismissed', true);
+    setToast(earned > 0 ? `+${earned} XP · Your real-life win is recorded.` : 'Your win is recorded.');
+    haptic(16);
+    return true;
+  };
+
+  const markTaskOutcome = (id: string, outcome: TaskOutcome) => {
+    const task = tasks.find(item => item.id === id);
+    if (!task || !isPendingTask(task)) return;
+
+    haptic(outcome === 'did' ? 14 : 10);
+    void trackMetric(outcome === 'did' ? 'move_completed' : 'move_missed');
+    setTasks(current =>
+      current.map(item =>
+        item.id === id
+          ? {
+              ...item,
+              outcome,
+              done: outcome === 'did',
+              completedAt:
+                outcome === 'did' ? new Date().toISOString() : item.completedAt,
+            }
+          : item
+      )
+    );
+    triggerVisualPulse();
+    if (outcome === 'did') {
+      const earned = updateXpLedger(current => current.rewardedTaskIds.includes(task.id)
+        ? current
+        : { ...current, total: current.total + XP_PER_COMPLETED_MOVE, rewardedTaskIds: [...current.rewardedTaskIds, task.id] });
+      if (earned > 0) {
+        setRewardFlash({ amount: earned, label: 'REAL MOVE COMPLETE' });
+        setToast(`+${earned} XP earned · ${task.text}`);
+      } else {
+        setToast(`Win recorded · XP for this move was already credited.`);
+      }
+    } else {
+      setRewardFlash(null);
+      setToast(`Honest update recorded · no XP deducted. Adjust the next move without carrying guilt.`);
+    }
+  };
+
+  const deleteTask = (id: string) => {
+    const task = tasks.find(item => item.id === id);
+    if (!task || !isPendingTask(task)) return;
+    if (!window.confirm(`Remove “${task.text}” from today's plan?`)) return;
+    haptic(5);
+    setTasks(current => current.filter(item => item.id !== id));
+    setToast('Unresolved move removed. Recorded outcomes stay locked as evidence.');
+  };
+
+  const optimize = () => {
+    const open = tasks.filter(isPendingTask);
+    if (!open.length) {
+      setOptimizationNote('Everything planned is already complete. There is nothing left for the optimizer to rearrange.');
+      setToast('You have already cleared today’s open plan.');
+      return;
+    }
+
+    const selected = [...open]
+      .sort((a, b) => weights[b.priority] - weights[a.priority])
+      .slice(0, 3)
+      .map(task => task.id);
+
+    setTasks(current => {
+      const done = current.filter(isDidTask);
+      const openCurrent = current.filter(isPendingTask);
+      const focus = openCurrent
+        .filter(task => selected.includes(task.id))
+        .map(task => ({ ...task, protected: true }));
+      const flexible = openCurrent
+        .filter(task => !selected.includes(task.id))
+        .map(task => ({ ...task, protected: false }));
+      return [...done, ...focus, ...flexible];
+    });
+
+    const focusNames = open
+      .filter(task => selected.includes(task.id))
+      .map(task => task.text)
+      .join(' · ');
+    setOptimizationNote(
+      open.length <= 3
+        ? `Plan already focused. Protected ${open.length} open move${open.length === 1 ? '' : 's'}: ${focusNames}.`
+        : `Reordered ${open.length} open tasks. Start with: ${focusNames}. The remaining ${open.length - selected.length} stay available below without becoming urgent.`
+    );
+    setExpertTurns([]);
+    setExpertDraft('');
+    setDecisionRoomDraft('');
+    document.getElementById('today-plan')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+    haptic(12);
+    setToast(
+      open.length <= 3
+        ? 'Your plan is already focused; the important moves are now protected.'
+        : 'Plan optimized: the highest-value open moves are now first.'
+    );
+  };
+
+  const actOnRecommendation = () => {
+    if (sealedToday) {
+      setToast('Today is sealed. Use the Tomorrow Handoff or start again when the next day opens.');
+      document.getElementById('daily-handoff')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (!recommendedTask) {
+      setDraft('One meaningful win');
+      document.getElementById('today-plan')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      setToast('Give the Engine one real move to work with.');
+      return;
+    }
+    haptic(12);
+    setTasks(current =>
+      current.map(task =>
+        task.id === recommendedTask.id ? { ...task, protected: true } : task
+      )
+    );
+    document.getElementById('today-plan')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+    setToast(`Protected: ${recommendedTask.text}`);
+  };
+
+  const localExpertAnswer = (asked: string) => {
+    const lower = asked.toLowerCase();
+
+    if (sealedToday && history[0]) {
+      const last = history[0];
+      if (lower.includes('pattern')) {
+        return `WHAT I SEE: the latest sealed day moved Life Score ${last.scoreDelta >= 0 ? '+' : ''}${last.scoreDelta}, with ${last.completed}/${last.total} moves honored and ${last.areas.length} lanes touched. WHY IT MATTERS: the sealed record is now stronger evidence than an empty current canvas. DO THIS NEXT: ${tomorrowPlan([], history, last.scoreDelta, last.areas, last.total, last.reflection)}.`;
+      }
+      if (lower.includes('score')) {
+        return `WHAT I SEE: Life Score is ${last.score} after a sealed move of ${last.scoreDelta >= 0 ? '+' : ''}${last.scoreDelta}. WHY IT MATTERS: the result is committed and carries into tomorrow. DO THIS NEXT: ${tomorrowPlan([], history, last.scoreDelta, last.areas, last.total, last.reflection)}.`;
+      }
+      return `WHAT I SEE: ${last.completed}/${last.total} moves honored, ${last.areas.length} lanes touched, and Life Score ${last.scoreDelta >= 0 ? '+' : ''}${last.scoreDelta}. WHY IT MATTERS: this is the evidence Life Pulse will learn from; the blank task canvas is normal after a seal. DO THIS NEXT: ${tomorrowPlan([], history, last.scoreDelta, last.areas, last.total, last.reflection)}.`;
+    }
+
+    const open = tasks.filter(isPendingTask);
+    const protectedTasks = tasks.filter(task => task.protected && isPendingTask(task));
+    const laneText = todayLanes.length ? todayLanes.join(', ') : 'no verified lanes yet';
+    if (lower.includes('pattern')) {
+      return history.length >= 3
+        ? `WHAT I SEE: ${history.length} sealed days, ${Math.round(completionRate * 100)}% recent completion, and ${laneText}. WHY IT MATTERS: that is enough evidence to compare behavior, but not to treat every signal as permanent. DO THIS NEXT: repeat the smallest behavior that produced your strongest recent win.`
+        : `WHAT I SEE: this is still a baseline with ${history.length} sealed day${history.length === 1 ? '' : 's'}. WHY IT MATTERS: a pattern needs repeated evidence, not a guess from one day. DO THIS NEXT: create and seal a few real days so the Expert can compare what actually works.`;
+    }
+    if (lower.includes('score')) {
+      return todayImpact === 0
+        ? `WHAT I SEE: Life Score is ${life.score}/100 and there is no projected movement yet. WHY IT MATTERS: only explicit outcomes create score movement at close. DO THIS NEXT: record one Did it or an honest Didn't do it outcome, then seal when every move is resolved.`
+        : `WHAT I SEE: ${todayCompleted} did, ${todayMissed} missed honestly, and the projected move is ${todayImpact >= 0 ? '+' : ''}${todayImpact}. WHY IT MATTERS: the score is protected from premature credit until sealing. DO THIS NEXT: resolve every remaining move, then seal.`;
+    }
+    if (lower.includes('next')) {
+      return open.length
+        ? `WHAT I SEE: ${open.length} unresolved move${open.length === 1 ? '' : 's'}, ${load} open-load points, ${protectedTasks.length} protected, and ${todayCompleted} did today. WHY IT MATTERS: the next decision should reduce friction, not add another task. DO THIS NEXT: ${protectedTasks[0]?.text || decision.action}.`
+        : `WHAT I SEE: every move has an outcome. WHY IT MATTERS: the day is ready for an honest close. DO THIS NEXT: review the evidence once, then seal the day.`;
+    }
+    return `WHAT I SEE: ${todayCompleted} did, ${todayMissed} missed honestly, ${pendingOutcomes} pending, and ${todayLanes.length} verified lanes. WHY IT MATTERS: the Engine is balancing workload, execution, balance and strategy rather than mood alone. DO THIS NEXT: ${pendingOutcomes ? 'resolve every move honestly before sealing' : decision.action}.`;
+  };
+
+  const askExpert = async (question?: string) => {
+    const asked = (typeof question === 'string' ? question : expertQuestion).trim() || 'What should I do next?';
+    const depth = premiumActive ? 'deep' : 'standard';
+    setExpertQuestion(asked);
+    haptic(10);
+    setExpertLoading(true);
+    setToast(premiumActive ? 'Pulse Expert is reasoning across your full history…' : 'Evidence Read is using your live signal…');
+    document.querySelector('.expert-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try {
+      const response = await api.post(depth === 'deep' ? '/api/expert/deep' : '/api/expert/pulse', {
+        question: asked,
+        mode: sealedToday && history[0] ? history[0].mode : mode,
+        mood: sealedToday && history[0] ? history[0].mood : mood,
+        score: life.score,
+        balance: life.balance,
+        load: sealedToday ? 0 : load,
+        completedToday: sealedToday && history[0] ? history[0].completed : todayCompleted,
+        todayLanes: sealedToday && history[0] ? history[0].areas : todayLanes,
+        reflection: sealedToday && history[0] ? history[0].reflection : reflection,
+        strategyIntent,
+        selectedScenario,
+        depth,
+        conversation: expertTurns.slice(-8),
+        tasks: tasks.map(task => ({
+          text: task.text,
+          area: task.area,
+          priority: task.priority,
+          outcome: task.outcome,
+          done: isDidTask(task),
+        })),
+        recentDays: (premiumActive ? history.slice(0, 30) : []).map(day => ({
+          score: day.score,
+          scoreDelta: day.scoreDelta,
+          completed: day.completed,
+          total: day.total,
+          mode: day.mode,
+          mood: day.mood,
+          areas: day.areas,
+        })),
+      });
+      const providerAdvice = response.data?.advice;
+      void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
+      const finalAdvice = typeof providerAdvice === 'string' && providerAdvice.trim() ? providerAdvice.trim() : localExpertAnswer(asked);
+      setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: finalAdvice }].slice(-12));
+      setExpertDraft('');
+      setDecisionRoomDraft('');
+      void refreshAIUsage();
+      setToast(premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
+    } catch (cause) {
+      const fallback = asked.toLowerCase().includes('pattern')
+        ? history.length >= 3
+          ? `${pattern.headline} Next: ${pattern.nextMove}`
+          : 'There is not enough history for a reliable pattern yet. Build a few more sealed days and the Engine will compare what actually repeats.'
+        : asked.toLowerCase().includes('score')
+          ? sealedToday && history[0]
+            ? `Life Score is ${history[0].score} after a sealed move of ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta}. The result carries forward into tomorrow.`
+            : todayImpact === 0
+              ? `Life Score is ${life.score}. There is no projected movement yet because no explicit outcome has been recorded.`
+              : `Life Score is ${life.score}. Today is projected ${todayImpact >= 0 ? '+' : ''}${todayImpact} on seal. Resolve every move before closing.`
+          : sealedToday && history[0]
+            ? `The latest sealed record is ${history[0].completed}/${history[0].total} honored, ${history[0].areas.length} lanes and ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta} Life Score.`
+            : `${todayCompleted} did, ${todayMissed} missed honestly, ${pendingOutcomes} pending and ${load} open-load points give the Engine its current context.`;
+      setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: fallback }].slice(-12));
+      setExpertDraft('');
+      setDecisionRoomDraft('');
+      const failure = cause as { status?: number; message?: string };
+      const failureMessage = (failure.message || '').toLowerCase();
+      if (failure.status === 429 || failureMessage.includes('daily ai limit') || failureMessage.includes('monthly ai')) {
+        setToast('AI usage limit reached. Your saved plan and local evidence still work; AI access resets or resumes when the configured limit allows.');
+      } else if (failure.status === 401 || failure.status === 403) {
+        setToast('Sign in or confirm active Premium access to use Deep Expert. Your local evidence remains available.');
+      } else {
+        setToast(premiumActive ? 'Deep Expert is temporarily unavailable; showing your local evidence fallback.' : 'AI is temporarily unavailable; showing your local evidence read instead.');
+      }
+    } finally {
+      setExpertLoading(false);
+    }
+  };
+
+  const completeChallenge = () => {
+    if (challengeDone) return;
+
+    if (!challengeJoined) {
+      const started = challenge.minutes ? Date.now() : null;
+      setChallengeJoined(true);
+      setChallengeStart(started);
+      write(KEY + '-challenge', {
+        date: today(),
+        challengeId: challenge.id,
+        joined: true,
+        start: started,
+        proof: '',
+        completed: false,
+      } satisfies ChallengeProgress);
+      haptic(16);
+      setToast(
+        challenge.minutes
+          ? `Challenge joined. Your ${challenge.minutes}-minute commitment starts now.`
+          : 'Challenge joined. Complete the commitment below, then claim the win.'
+      );
+      return;
+    }
+
+    if (challenge.id === 'three' && todayLanes.length < 3) {
+      setToast(`You have ${todayLanes.length}/3 life lanes with completed wins. Finish the third lane before claiming this challenge.`);
+      return;
+    }
+
+    if (challenge.minutes) {
+      if (!challengeStart) {
+        setToast('Start the challenge first so the Engine can record the commitment.');
+        return;
+      }
+      if (Date.now() - challengeStart < challenge.minutes * 60 * 1000) {
+        setToast('The commitment is still running. Finish the timer before claiming the win.');
+        return;
+      }
+    }
+
+    if (challenge.id !== 'three' && !challengeProof.trim()) {
+      setToast('Tell Life Pulse what you actually did. A short self-check is required before the win is recorded.');
+      return;
+    }
+
+    const completed = {
+      date: today(),
+      challengeId: challenge.id,
+      joined: true,
+      start: challengeStart,
+      proof: challenge.id === 'three' ? `${todayLanes.length}/3 life lanes completed` : challengeProof.trim(),
+      completed: true,
+    } satisfies ChallengeProgress;
+    setChallengeDone(true);
+    write(KEY + '-challenge', completed);
+    localStorage.removeItem(KEY + '-challengeStart');
+    setChallengeStart(null);
+    setChallengeRemaining(0);
+    const challengeKey = `${today()}:${challenge.id}`;
+    const earned = updateXpLedger(current => current.rewardedChallengeKeys.includes(challengeKey)
+      ? current
+      : { ...current, total: current.total + XP_PER_CHALLENGE_COMPLETION, rewardedChallengeKeys: [...current.rewardedChallengeKeys, challengeKey] });
+    if (earned > 0) setRewardFlash({ amount: earned, label: 'CHALLENGE COMPLETE' });
+    haptic(22);
+    setToast(earned > 0
+      ? `Challenge complete · +${earned} XP earned. Your verified effort is saved.`
+      : 'Challenge complete · this challenge reward was already credited.');
+  };
+
+  const clearResetRoute = () => {
+    setResetRequested(false);
+    const params = new URLSearchParams(window.location.search);
+    params.delete('mode');
+    params.delete('intent');
+    const query = params.toString();
+    window.history.replaceState({}, document.title, window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+  };
+
+  useEffect(() => {
+    // A reset link should not reopen next day if today's record is already sealed.
+    if (resetRequested && sealedToday) clearResetRoute();
+  }, [resetRequested, sealedToday]);
+
+  const sealDay = () => {
+    if (sealedToday) {
+      setToast('Today is already sealed. Your current score is carried into the next day.');
+      return;
+    }
+    if (pendingOutcomes > 0) {
+      setToast(`HONEST CLOSE · ${pendingOutcomes} move${pendingOutcomes === 1 ? '' : 's'} still need an outcome. Choose Did it or Didn’t do it for each one.`);
+      document.querySelector('.tasks')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (!tasks.length && !challengeDone) {
+      setToast('Give today at least one real move or complete the daily challenge with its required self-check before sealing.');
+      return;
+    }
+
+    void trackMetric('day_sealed');
+    const sealBonus = updateXpLedger(current => current.sealedDates.includes(today())
+      ? current
+      : { ...current, total: current.total + XP_PER_SEALED_DAY, sealedDates: [...current.sealedDates, today()] });
+    const dayXpEarned = todayCompleted * XP_PER_COMPLETED_MOVE + (challengeDone ? XP_PER_CHALLENGE_COMPLETION : 0) + sealBonus;
+    const scoreDelta = dailyImpact(tasks, challengeDone, history);
+    const balanceDelta = balanceImpact(tasks, history, challenge, challengeDone);
+    const nextScore = clamp(life.score + scoreDelta);
+    const nextBalance = clamp(life.balance + balanceDelta);
+    const lanes = [...new Set([
+      ...tasks.filter(isDidTask).map(task => task.area),
+      ...(challengeDone && challenge.area !== 'Balance' ? [challenge.area] : []),
+    ])];
+    const day: Day = {
+      id: uid(),
+      date: today(),
+      score: nextScore,
+      balance: nextBalance,
+      scoreDelta,
+      balanceDelta,
+      completed: todayCompleted,
+      total: tasks.length,
+      mood,
+      mode,
+      areas: lanes,
+      challengeId: challenge.id,
+      challengeCompleted: challengeDone,
+      reflection,
+      protectedCount: tasks.filter(task => task.protected).length,
+      xpEarned: dayXpEarned,
+    };
+
+    const nextHistory = [day, ...history].slice(0, 90);
+    setHistory(nextHistory);
+    setLifeHistoryArchive(current => recordLifeHistoryDay(current, day));
+    clearResetRoute();
+    setFirstUseDismissed(true);
+    write(KEY + '-firstUseDismissed', true);
+    setLife(current => ({
+      ...current,
+      score: nextScore,
+      balance: nextBalance,
+      totalSeals: current.totalSeals + 1,
+      bestScore: Math.max(current.bestScore, nextScore),
+      lastSealDate: today(),
+    }));
+    setSealResult({
+      scoreBefore: life.score,
+      scoreAfter: nextScore,
+      scoreDelta,
+      balanceAfter: nextBalance,
+      completed: todayCompleted,
+      total: tasks.length,
+      lanes,
+      tomorrow: tomorrowPlan(tasks, nextHistory, scoreDelta, lanes, tasks.length, reflection),
+      xpEarned: dayXpEarned,
+    });
+    setTasks([]);
+    setReflection('');
+    setMood(null);
+    setOptimizationNote('');
+    setExpertTurns([]);
+    setExpertDraft('');
+    setDecisionRoomDraft('');
+    setChallengeProof('');
+    setChallengeStart(null);
+    localStorage.removeItem(KEY + '-challengeStart');
+    write(KEY + '-challenge', {
+      date: today(),
+      challengeId: challenge.id,
+      joined: challengeJoined,
+      start: null,
+      proof: challengeProof,
+      completed: challengeDone,
+    } satisfies ChallengeProgress);
+    haptic(22);
+    triggerVisualPulse();
+  };
+
+  const chooseMood = (next: Mood | null) => {
+    setMood(next);
+    setExpertTurns([]);
+    setExpertDraft('');
+    setDecisionRoomDraft('');
+    const nextMode = modeFor(next, tasks, history, life.balance);
+    haptic(9);
+    if (next === null) {
+      setToast(`Automatic Engine restored: ${nextMode}. I’ll keep using your workload, wins and history.`);
+    } else {
+      setToast(
+        `${next} signal received: Engine adjusted to ${nextMode}${nextMode !== autoMode ? ` from ${autoMode}` : ''}. Watch the recommendation change.`
+      );
+    }
+  };
+
+  const buildWeek = () => {
+    const counts = weeklyLaneCounts(history);
+    const quietLane = areas.slice().sort((a, b) => counts[a] - counts[b])[0];
+    const strategy: Exclude<StrategyIntent, null> =
+      life.balance < 60 ? 'Rebalance' : weeklyAverage >= 75 ? 'Accelerate' : 'Stabilize';
+    const plan = strategy === 'Rebalance'
+      ? [
+          `Give ${quietLane} one deliberate touch early in the week.`,
+          'Keep the loudest lane from taking the whole week.',
+          'Use smaller wins when workload rises.',
+          `Create one repeatable ${quietLane} win before midweek.`,
+          'Protect recovery space before the calendar fills.',
+          'Keep flexible work flexible instead of making it critical.',
+          'Review which lane became easier to maintain.',
+        ]
+      : strategy === 'Accelerate'
+        ? [
+            'Protect the strongest start you already have.',
+            'Use one controlled stretch goal.',
+            'Keep enough recovery space to preserve execution.',
+            `Touch ${quietLane} so growth does not narrow the week.`,
+            'Repeat the habit that produced the strongest wins.',
+            'Leave one flexible block for real life.',
+            'Review what actually created momentum.',
+          ]
+        : [
+            'Cap major commitments before adding more.',
+            'Choose one reliable win to anchor each day.',
+            `Keep ${quietLane} visible without making it urgent.`,
+            'Protect the first success from avoidable friction.',
+            'Leave room for recovery and changing plans.',
+            'Repeat what worked before chasing more output.',
+            'Review what should stay the same next week.',
+          ];
+    setWeekPlan(plan);
+    setStrategyIntent(strategy);
+    setSelectedScenario(strategy);
+    haptic(12);
+    setToast(`Week built: ${strategy}. Today’s Engine will now use that strategy too.`);
+  };
+
+  const shareText = (kind: 'pulse' | 'challenge' | 'week') => {
+    const plannerUrl = new URL('/app', window.location.origin).toString();
+    const invitation = `Open the Life Pulse planner: ${plannerUrl}`;
+    if (kind === 'pulse') {
+      const latestBadge = earnedBadges[earnedBadges.length - 1];
+      return `My Life Pulse is ${life.score}/100 with a ${life.balance}/100 balance signal. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
+    }
+    if (kind === 'challenge') {
+      return `I'm taking on today's Life Pulse challenge: ${challenge.title}. Take it with me.\n\n${invitation}`;
+    }
+    return `My Life Pulse week: ${weeklyAverage}/100 average. I'm using the next week to ${weekPlan[0]?.toLowerCase() || 'build a better rhythm'}.\n\n${invitation}`;
+  };
+
+  const buildShareImage = async (kind: 'pulse' | 'challenge' | 'week') => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 630;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable');
+    const bg = ctx.createLinearGradient(0, 0, 1200, 630);
+    bg.addColorStop(0, '#06111d');
+    bg.addColorStop(1, '#0b1d2a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1200, 630);
+    ctx.fillStyle = 'rgba(89,221,255,.10)';
+    ctx.beginPath();
+    ctx.arc(1040, 90, 230, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#59ddff';
+    ctx.font = '700 22px Inter, Arial, sans-serif';
+    ctx.fillText('LIFE PULSE', 72, 76);
+    ctx.fillStyle = '#eef7ff';
+    ctx.font = '800 56px Inter, Arial, sans-serif';
+    ctx.fillText(kind === 'challenge' ? 'TODAY’S CHALLENGE' : kind === 'week' ? 'MY PULSE WEEK' : 'MY PULSE', 72, 145);
+    const wrap = (text: string, x: number, y: number, maxWidth: number, lineHeight: number, font: string) => {
+      ctx.font = font;
+      const words = text.split(' ');
+      let line = '';
+      let yy = y;
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          ctx.fillText(line, x, yy);
+          line = word;
+          yy += lineHeight;
+        } else line = test;
+      }
+      if (line) ctx.fillText(line, x, yy);
+    };
+    if (kind === 'challenge') {
+      ctx.fillStyle = '#dff0f7';
+      wrap(challenge.title, 72, 220, 720, 52, '800 38px Inter, Arial, sans-serif');
+      ctx.fillStyle = '#9fb5c5';
+      wrap(challenge.detail, 72, 290, 720, 34, '500 23px Inter, Arial, sans-serif');
+      ctx.fillStyle = '#5ce6b2';
+      ctx.font = '800 24px Inter, Arial, sans-serif';
+      ctx.fillText(challengeDone ? 'VERIFIED WIN' : challengeJoined ? 'IN PROGRESS' : 'TAKE THE CHALLENGE', 72, 390);
+    } else if (kind === 'week') {
+      ctx.fillStyle = '#dff0f7';
+      ctx.font = '800 74px Inter, Arial, sans-serif';
+      ctx.fillText(`${weeklyAverage}/100`, 72, 250);
+      ctx.fillStyle = '#9fb5c5';
+      wrap(weekPlan[0] || 'Building a better rhythm for the next week.', 72, 315, 800, 34, '500 23px Inter, Arial, sans-serif');
+      ctx.fillStyle = '#5ce6b2';
+      ctx.font = '800 24px Inter, Arial, sans-serif';
+      ctx.fillText(strategyIntent ? `${strategyIntent.toUpperCase()} STRATEGY` : 'WEEKLY STRATEGY', 72, 410);
+    } else {
+      ctx.fillStyle = '#dff0f7';
+      ctx.font = '800 86px Inter, Arial, sans-serif';
+      ctx.fillText(`${life.score}`, 72, 265);
+      ctx.fillStyle = '#9fb5c5';
+      ctx.font = '600 23px Inter, Arial, sans-serif';
+      ctx.fillText(`LIFE SCORE        ${life.balance} BALANCE`, 76, 310);
+      ctx.fillText(`${streak ? `${streak}-DAY STREAK` : 'BUILDING THE STREAK'}        ${mode}`, 76, 352);
+      const latestBadge = earnedBadges[earnedBadges.length - 1];
+      if (latestBadge) {
+        ctx.fillStyle = '#5ce6b2';
+        ctx.font = '800 22px Inter, Arial, sans-serif';
+        ctx.fillText(`ACHIEVEMENT  ·  ${latestBadge.name.toUpperCase()}`, 76, 415);
+      }
+    }
+    ctx.fillStyle = '#617b8f';
+    ctx.font = '600 16px Inter, Arial, sans-serif';
+    ctx.fillText('OPEN YOUR PLANNER', 72, 555);
+    ctx.fillStyle = '#9fb5c5';
+    ctx.font = '700 22px Inter, Arial, sans-serif';
+    ctx.fillText(new URL('/app', window.location.origin).toString(), 72, 590);
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('Image creation failed')), 'image/png', 0.94));
+    return new File([blob], `life-pulse-${kind}.png`, { type: 'image/png' });
+  };
+
+  const share = async (kind: 'pulse' | 'challenge' | 'week') => {
+    const text = shareText(kind);
+    try {
+      const image = await buildShareImage(kind);
+      const plannerUrl = new URL('/app', window.location.origin).toString();
+      const shareData = {
+        title: kind === 'challenge' ? 'Life Pulse Challenge' : kind === 'week' ? 'My Life Pulse Week' : 'My Life Pulse',
+        text,
+        url: plannerUrl,
+        files: [image],
+      };
+      const canShareImage = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare(shareData);
+      if (canShareImage) {
+        await navigator.share(shareData);
+      } else if (navigator.share) {
+        await navigator.share({ title: 'Life Pulse', text, url: plannerUrl });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('No share method available');
+      }
+      setPulseShareState(canShareImage ? 'Image ready to post' : 'Share text ready');
+      setToast(canShareImage ? 'Your Pulse image is ready to share.' : 'Image sharing is not supported here, so the share text was prepared instead.');
+      haptic(12);
+    } catch {
+      setToast('Share cancelled. Nothing changed.');
+    }
+  };
+
+  const buildCoreSnapshot = () => ({
+    tasks,
+    history,
+    lifeHistoryArchive,
+    dailyCheckIns,
+    landingProgress: read('life-pulse-landing-progress-v1', { intent: null, minutes: 15, completedAt: null }),
+    life,
+    mood,
+    weekPlan,
+    strategyIntent,
+    selectedScenario,
+    xpLedger,
+    earnedBadgeIds,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const applyCoreSnapshot = (remote: Record<string, unknown>) => {
+    if (remote.landingProgress && typeof remote.landingProgress === 'object') {
+      const saved = remote.landingProgress as { intent?: unknown; minutes?: unknown; completedAt?: unknown };
+      const intent = ['overloaded', 'stuck', 'off-track', 'balance'].includes(String(saved.intent)) ? saved.intent : null;
+      const minutes = saved.minutes === 5 || saved.minutes === 30 ? saved.minutes : 15;
+      const completedAt = typeof saved.completedAt === 'string' && Number.isFinite(Date.parse(saved.completedAt)) ? saved.completedAt : null;
+      write('life-pulse-landing-progress-v1', { intent, minutes, completedAt });
+    }
+    if (Array.isArray(remote.tasks)) setTasks(normalizeTasks(remote.tasks));
+    if (Array.isArray(remote.history)) setHistory(remote.history as Day[]);
+    if (Array.isArray(remote.lifeHistoryArchive)) {
+      setLifeHistoryArchive(remote.lifeHistoryArchive as LifeHistoryMonth[]);
+      write(KEY + '-lifeHistoryArchive', remote.lifeHistoryArchive);
+    }
+    if (Array.isArray(remote.dailyCheckIns)) {
+      const merged = [...(remote.dailyCheckIns as DailyCheckInRecord[]), ...dailyCheckIns]
+        .filter(item => item && typeof item.date === 'string' && typeof item.label === 'string' && ['notice', 'win', 'reset', 'plan'].includes(item.mode))
+        .reduce<DailyCheckInRecord[]>((all, item) => {
+          const key = `${item.date}:${item.mode}`;
+          if (!all.some(existing => `${existing.date}:${existing.mode}` === key)) all.push(item);
+          return all;
+        }, []).slice(0, 360);
+      setDailyCheckIns(merged);
+      write(KEY + '-daily-checkins-v1', merged);
+    }
+    if (remote.life && typeof remote.life === 'object') {
+      const next = remote.life as Partial<LifeState>;
+      if (
+        typeof next.score === 'number' &&
+        typeof next.balance === 'number' &&
+        typeof next.totalSeals === 'number' &&
+        typeof next.bestScore === 'number'
+      ) {
+        setLife({
+          score: clamp(next.score),
+          balance: clamp(next.balance),
+          totalSeals: Math.max(0, Math.round(next.totalSeals)),
+          bestScore: clamp(next.bestScore),
+          lastSealDate: typeof next.lastSealDate === 'string' ? next.lastSealDate : null,
+        });
+      }
+    }
+    if (remote.mood === null || typeof remote.mood === 'string') setMood(remote.mood as Mood | null);
+    if (Array.isArray(remote.weekPlan)) setWeekPlan(remote.weekPlan.filter(item => typeof item === 'string') as string[]);
+    if (remote.strategyIntent === null || remote.strategyIntent === 'Stabilize' || remote.strategyIntent === 'Accelerate' || remote.strategyIntent === 'Rebalance') {
+      setStrategyIntent(remote.strategyIntent as StrategyIntent);
+    }
+    if (remote.selectedScenario === 'Stabilize' || remote.selectedScenario === 'Accelerate' || remote.selectedScenario === 'Rebalance') {
+      setSelectedScenario(remote.selectedScenario);
+    }
+    if (isXpLedger(remote.xpLedger)) {
+      setXpLedger(remote.xpLedger);
+      write(KEY + '-xpLedger', remote.xpLedger);
+    }
+    if (Array.isArray(remote.earnedBadgeIds)) {
+      const badges = remote.earnedBadgeIds.filter((id): id is string => typeof id === 'string');
+      setEarnedBadgeIds(badges);
+      write(KEY + '-badges', badges);
+    }
+  };
+
+  const syncAccountMemory = async (authenticatedProfile?: UserProfile): Promise<boolean> => {
+    if (!authUser && !authenticatedProfile) {
+      setToast('Sign in first so Life Pulse can connect this memory to your account.');
+      return false;
+    }
+
+    setSyncBusy(true);
+    setSyncStatus('syncing');
+    try {
+      const localSnapshot = buildCoreSnapshot();
+      const remoteResponse = await api.get('/api/sync/core');
+      const remote = remoteResponse.data?.state as Record<string, unknown> | null | undefined;
+      const remoteHistory = remote && Array.isArray(remote.history) ? remote.history : [];
+      const remoteUpdatedAt =
+        remote && typeof remote.updatedAt === 'string' ? Date.parse(remote.updatedAt) || 0 : 0;
+      const localUpdatedAt = read<number>(KEY + '-syncUpdatedAt', 0);
+
+      const useRemote =
+        Boolean(remote) &&
+        (
+          remoteHistory.length > history.length ||
+          (remoteHistory.length === history.length && remoteUpdatedAt > localUpdatedAt)
+        );
+
+      const chosen = useRemote && remote ? remote : localSnapshot;
+      const localLanding = localSnapshot.landingProgress as { completedAt?: string | null };
+      const remoteLanding = remote?.landingProgress as { completedAt?: string | null } | undefined;
+      const localCompletion = typeof localLanding?.completedAt === 'string' && Number.isFinite(Date.parse(localLanding.completedAt)) ? localLanding.completedAt : null;
+      const remoteCompletion = typeof remoteLanding?.completedAt === 'string' && Number.isFinite(Date.parse(remoteLanding.completedAt)) ? remoteLanding.completedAt : null;
+      const landingProgress = localCompletion && remoteCompletion
+        ? (Date.parse(localCompletion) >= Date.parse(remoteCompletion) ? localSnapshot.landingProgress : remote?.landingProgress)
+        : localCompletion ? localSnapshot.landingProgress
+          : remoteCompletion ? remote?.landingProgress
+            : (chosen as Record<string, unknown>).landingProgress || localSnapshot.landingProgress;
+      const mergedSnapshot = { ...chosen, landingProgress, updatedAt: new Date().toISOString() };
+      if (useRemote && remote) applyCoreSnapshot({ ...remote, landingProgress });
+      else applyCoreSnapshot({ landingProgress });
+
+      await api.put('/api/sync/core', mergedSnapshot);
+      write(KEY + '-syncUpdatedAt', Date.now());
+      setSyncStatus('synced');
+      setToast(useRemote ? 'Account memory restored. Your richer history is back on this device.' : 'Account memory synced. Your current Life Pulse is backed up.');
+      return true;
+    } catch {
+      setSyncStatus('error');
+      setToast('Account sync could not finish. Your local Life Pulse is still safe on this device.');
+      return false;
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const signInAndSync = async () => {
+    if (syncBusy) return;
+    if (!authUser) {
+      setAccountIntent('sync');
+      setAccountMode('signin');
+      setAccountOpen(true);
+      return;
+    }
+    await syncAccountMemory();
+  };
+
+  const signOut = async () => {
+    if (syncBusy) return;
+    try {
+      await auth.signOut();
+      setAuthUser(null);
+      setPremiumLevel('free');
+      setSyncStatus('idle');
+      setToast('Signed out. Your local Life Pulse remains on this device.');
+    } catch {
+      setToast('Sign-out could not finish. Please try again.');
+    }
+  };
+
+  const executeCheckout = async (plan: 'monthly' | 'annual') => {
+    setCheckoutPlan(plan);
+    try {
+      const visitorId = getAnalyticsVisitorId();
+      const response = await api.post('/api/dodo/checkout', { plan, ...(visitorId ? { visitorId } : {}) });
+      const checkoutUrl = response.data?.checkoutUrl;
+      if (checkoutUrl) {
+        void trackMetric('checkout_started', { plan });
+        window.location.assign(checkoutUrl);
+        return;
+      }
+      setToast(response.data?.error || 'Premium checkout is not configured yet.');
+    } catch (error) {
+      const message = (error as { message?: string })?.message;
+      setToast(message || 'Premium checkout needs Dodo configuration before it can go live.');
+    } finally {
+      setCheckoutPlan(null);
+    }
+  };
+
+  const manageSubscription = async () => {
+    if (portalBusy) return;
+    if (!authUser) {
+      setAccountIntent('sync');
+      setAccountMode('signin');
+      setAccountOpen(true);
+      return;
+    }
+    setPortalBusy(true);
+    try {
+      const response = await api.post('/api/dodo/portal');
+      if (response.data?.portalUrl) window.location.assign(response.data.portalUrl);
+      else setToast('The Dodo billing portal is not linked yet.');
+    } catch (error) {
+      setToast((error as { message?: string })?.message || 'Billing management is temporarily unavailable.');
+    } finally {
+      setPortalBusy(false);
+    }
+  };
+
+  const startCheckout = async (plan: 'monthly' | 'annual') => {
+    if (checkoutPlan) return;
+    if (!authUser) {
+      setPendingCheckoutPlan(plan);
+      setAccountIntent('checkout');
+      setAccountMode('signin');
+      setAccountOpen(true);
+      return;
+    }
+    await executeCheckout(plan);
+  };
+
+  const submitAccount = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (accountBusy) return;
+    setAccountBusy(true);
+    try {
+      if (accountMode === 'reset') {
+        await sendResetEmail(accountEmail);
+        setToast('Password reset instructions sent. Check your inbox.');
+        setAccountMode('signin');
+        return;
+      }
+      const user = accountMode === 'signup'
+        ? await createAccount(accountEmail, accountPassword)
+        : await signInWithEmail(accountEmail, accountPassword);
+      setAuthUser(user);
+      setAccountPassword('');
+      setAccountOpen(false);
+      if (accountMode === 'signup') {
+        setToast('Account created. We sent a verification email if mail delivery is enabled. Your local progress stays on this device too.');
+      } else {
+        setToast('Signed in to Life Pulse.');
+      }
+      const checkout = pendingCheckoutPlan;
+      const intent = accountIntent;
+      setPendingCheckoutPlan(null);
+      setAccountIntent(null);
+      if (checkout) {
+        const synced = await syncAccountMemory(user);
+        if (!synced) {
+          setToast('Premium checkout was paused because your existing Life Pulse could not be backed up yet. Your local records are still safe; reconnect and sync before paying.');
+          return;
+        }
+        await executeCheckout(checkout);
+      } else if (intent === 'sync') {
+        await syncAccountMemory(user);
+      }
+    } catch (error) {
+      const message = (error as { message?: string })?.message || 'Account action failed. Check your email and password, then try again.';
+      setToast(message.replace(/^Firebase: /, '').replace(/\s*\([^)]*\)\.?$/, '.'));
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const scenarios = {
+    Stabilize: [
+      'Reduce overload',
+      'Protect one reliable win',
+      'Rebuild consistency',
+    ],
+    Accelerate: [
+      'Keep the strongest lane',
+      'Add one controlled stretch',
+      'Protect recovery',
+    ],
+    Rebalance: [
+      'Touch the weakest lane',
+      'Reduce concentration',
+      'Schedule balance earlier',
+    ],
+  };
+
+  const scenario = scenarios[selectedScenario];
+
+  const applyScenario = () => {
+    const plans: Record<Exclude<StrategyIntent, null>, string[]> = {
+      Stabilize: [
+        'Cap major commitments before adding more.',
+        'Choose one reliable win to anchor each day.',
+        'Protect the first success from avoidable friction.',
+        'Keep one flexible block for real life.',
+        'Use smaller wins when workload rises.',
+        'Protect recovery before adding output.',
+        'Review what became easier to maintain.',
+      ],
+      Accelerate: [
+        'Protect the strongest start you already have.',
+        'Use one controlled stretch goal.',
+        'Repeat the behavior behind your strongest recent win.',
+        'Keep recovery space so growth remains sustainable.',
+        'Touch a quieter lane without diluting momentum.',
+        'Leave one flexible block for opportunity.',
+        'Review what actually created momentum.',
+      ],
+      Rebalance: [
+        'Give the quietest life lane one deliberate touch.',
+        'Reduce concentration in the loudest lane.',
+        'Schedule balance earlier instead of catching up late.',
+        'Use smaller wins where friction is highest.',
+        'Protect recovery while widening attention.',
+        'Keep flexible work flexible.',
+        'Review which lane became easier to maintain.',
+      ],
+    };
+    setStrategyIntent(selectedScenario);
+    setWeekPlan(plans[selectedScenario]);
+    haptic(16);
+    setToast(`${selectedScenario} is now active. Today, Weekly Strategy and Pulse Expert will use it.`);
+    setTab('today');
+  };
+
+  const continueFromReset = () => {
+    document.getElementById('today-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.setTimeout(() => {
+      (document.querySelector('#today-plan input') as HTMLInputElement | null)?.focus();
+    }, 120);
+  };
+
+  const dismissFirstUse = () => {
+    setFirstUseDismissed(true);
+    write(KEY + '-firstUseDismissed', true);
+    clearResetRoute();
+  };
+
+  const weeklyActiveLanes = useMemo(() => {
+    const next = new Set<string>();
+    history.slice(0, 7).forEach(day => day.areas.forEach(area => next.add(area)));
+    todayLanes.forEach(area => next.add(area));
+    return next.size;
+  }, [history, todayLanes]);
+  const continuity = calculateContinuity(history);
+  const resetGuidanceForIntent = resetIntent ? resetGuidance[resetIntent] : null;
+
+  const closeSeal = () => {
+    setSealResult(null);
+    setTab('today');
+  };
+
+  return (
+    <div
+      className="app"
+      onPointerDown={event => {
+        const target = event.target as HTMLElement;
+        const button = target.closest('button') as HTMLButtonElement | null;
+        if (button && !button.disabled) haptic(8);
+      }}
+    >
+      <div className="container">
+        <header className="top glass">
+          <div className="brand">
+            <div className="eyebrow">LIFE PULSE</div>
+            <h1>{isFirstUse ? 'Start from where you are.' : todayTagline(daySeed() + history.length)}</h1>
+          </div>
+          {isFirstUse ? (
+            <span className="first-use-top-note">QUICK RESET · NO ACCOUNT NEEDED</span>
+          ) : (
+            <>
+              <nav className="top-actions" aria-label="Primary navigation">
+                <button
+                  className={tab === 'today' ? 'nav-active' : ''}
+                  onClick={() => setTab('today')}
+                >
+                  Today
+                </button>
+                <button
+                  className={tab === 'journey' ? 'nav-active' : ''}
+                  onClick={() => setTab('journey')}
+                >
+                  Journey
+                </button>
+                <button
+                  className={tab === 'premium' ? 'nav-active' : ''}
+                  onClick={() => setTab('premium')}
+                >
+                  Premium
+                </button>
+              </nav>
+              <div className="account-actions" aria-label="Account and memory">
+                {authUser ? (
+                  <>
+                    <span className="account-status">
+                      {syncStatus === 'syncing' ? 'SYNCING…' : syncStatus === 'synced' ? 'SYNCED' : 'ACCOUNT'}
+                    </span>
+                    <button className="account-button" onClick={() => void syncAccountMemory()} disabled={syncBusy}>
+                      {syncBusy ? 'Syncing…' : 'Sync now'}
+                    </button>
+                    <button className="account-button muted-account" onClick={() => void signOut()} disabled={syncBusy}>
+                      Sign out
+                    </button>
+                  </>
+                ) : (
+                  <button className="account-button" onClick={() => void signInAndSync()} disabled={syncBusy}>
+                    {syncBusy ? 'Connecting…' : 'Sign in & Sync'}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </header>
+
+        {toast && <div className="toast" role="status">{toast}</div>}
+        {rewardFlash && (
+          <div className="reward-flash" role="status" aria-live="polite">
+            <span className="reward-flash-spark"><Sparkles size={17} /></span>
+            <strong>+{rewardFlash.amount} XP</strong>
+            <small>{rewardFlash.label}</small>
+          </div>
+        )}
+
+          {tab === 'today' && (
+          <main className="stack">
+            <DailyCheckInHub
+              todayEntries={todayCheckInEntries}
+              weeklyCount={weeklyCheckInCount}
+              taskCount={tasks.length}
+              winCount={todayCompleted}
+              pulseMessage={activeDailyPulseMessage || 'You can pause here. Today does not have to become a project.'}
+              pulseRevealed={dailyMomentIndex >= 0}
+              isFirstUse={isFirstUse}
+              isDaySealed={sealedToday}
+              onSave={saveDailyCheckIn}
+              onPlan={suggestedMove => {
+                if (suggestedMove) setDraft(suggestedMove.slice(0, 160));
+                dismissFirstUse();
+                continueFromReset();
+              }}
+              onRecordWin={recordPastWin}
+              onReset={setResetIntent}
+              onLift={revealDailyMoment}
+              onContinue={dismissFirstUse}
+            />
+            {false && isFirstUse && !(resetRequested && resetIntent) && (
+              <section className="first-use-reset glass panel" aria-labelledby="first-use-title">
+                <div className="eyebrow">NO DAILY STREAK REQUIRED</div>
+                <h2 id="first-use-title">Start from where you are.</h2>
+                <p>You do not need to plan your whole life or promise to use this every day. Pick the situation that brought you here, then choose one real move. This first reset works without AI or an account.</p>
+                <div className="first-reset-options" role="group" aria-label="Choose what you need help with">
+                  <button type="button" className={`first-reset-choice ${resetIntent === 'overloaded' ? 'selected' : ''}`} aria-pressed={resetIntent === 'overloaded'} onClick={() => setResetIntent('overloaded')}>
+                    <Waves size={18} /><span>Too much to do<small>Everything feels equally urgent.</small></span>
+                  </button>
+                  <button type="button" className={`first-reset-choice ${resetIntent === 'stuck' ? 'selected' : ''}`} aria-pressed={resetIntent === 'stuck'} onClick={() => setResetIntent('stuck')}>
+                    <Target size={18} /><span>I cannot start<small>I keep avoiding the first step.</small></span>
+                  </button>
+                  <button type="button" className={`first-reset-choice ${resetIntent === 'off-track' ? 'selected' : ''}`} aria-pressed={resetIntent === 'off-track'} onClick={() => setResetIntent('off-track')}>
+                    <RotateCcw size={18} /><span>My day went off track<small>The old plan no longer fits.</small></span>
+                  </button>
+                  <button type="button" className={`first-reset-choice ${resetIntent === 'balance' ? 'selected' : ''}`} aria-pressed={resetIntent === 'balance'} onClick={() => setResetIntent('balance')}>
+                    <HeartPulse size={18} /><span>One area takes over<small>Something important keeps slipping.</small></span>
+                  </button>
+                </div>
+                {resetGuidanceForIntent !== null && (
+                  <div className="first-reset-guidance" aria-live="polite">
+                    <p><strong>{resetGuidanceForIntent?.title}</strong><br />{resetGuidanceForIntent?.detail}<br /><span className="muted">Next: {resetGuidanceForIntent?.next}.</span></p>
+                    <button className="primary" onClick={continueFromReset}>Add one real move <Plus size={16} /></button>
+                  </div>
+                )}
+                <p className="first-use-rule">Life Score tracks recorded follow-through, not your worth. Balance looks across the week; you do not need to touch all seven areas every day.</p>
+                <button type="button" className="first-use-skip" onClick={dismissFirstUse}>Skip the reset and open the full planner</button>
+                <button type="button" className="first-use-premium-link" onClick={() => setTab('premium')}>Premium · $7.99/month · See the deeper layer <ArrowRight size={15} /></button>
+              </section>
+            )}
+            {!isFirstUse && (
+            <section className="hero glass">
+              <div className="hero-copy">
+                <div className="stage-line">
+                  <span className="pill">{stage.label}</span>
+                  <span className="mode-chip">{mode}</span>
+                </div>
+                <h2>{daily.title}</h2>
+                <p>{daily.detail}</p>
+                <div className="hero-decision">
+                  <div>
+                    <span className="micro">RIGHT NOW</span>
+                    <strong>{decision.title}</strong>
+                    <p>{decision.why}</p>
+                  </div>
+                  <button className="primary pulse-cta" onClick={actOnRecommendation}>
+                    <Rocket size={18} />
+                    Do this next
+                  </button>
+                </div>
+                <div className="signal-line">{feedbackText}</div>
+              </div>
+
+              <div className="score-stack">
+                <div
+                  key={`score-donut-${visualPulse}`}
+                  className="donut donut-react"
+                  style={
+                    {
+                      '--progress': `${life.score}%`,
+                    } as CSSProperties
+                  }
+                >
+                  <div className="donut-core">
+                    <b>{life.score}</b>
+                    <span>Life Score</span>
+                    <small>
+                      {lastSeal
+                        ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}`
+                        : todayCompleted || todayMissed || challengeDone
+                          ? todayImpact === 0
+                            ? 'No projected movement'
+                            : `${todayImpact >= 0 ? '+' : ''}${todayImpact} projected on seal`
+                          : 'No score movement yet'}
+                    </small>
+                    <small className="score-meaning">Follow-through, not a grade of you</small>
+                  </div>
+                </div>
+                <div
+                  key={`balance-donut-${visualPulse}`}
+                  className="donut balance-donut donut-react"
+                  style={
+                    {
+                      '--progress': `${life.balance}%`,
+                    } as CSSProperties
+                  }
+                >
+                  <div className="donut-core">
+                    <b>{life.balance}</b>
+                    <span>Balance</span>
+                    <small>{weeklyActiveLanes}/7 lanes active this week</small>
+                  </div>
+                </div>
+              </div>
+            </section>
+            )}
+
+            {!isFirstUse && (
+            <section className={`premium-home-signal glass ${premiumActive ? 'premium-home-signal-active' : 'premium-home-signal-free'}`}>
+              <div className="premium-home-heading">
+                <div>
+                  <div className="eyebrow">{premiumActive ? 'YOUR ADAPTIVE ENGINE' : 'MORE THAN A HABIT TRACKER'}</div>
+                  <h3>{premiumActive ? 'Your history can change what you do next.' : 'Feel lighter today. Learn what works over time.'}</h3>
+                  <p>{premiumActive
+                    ? `Using ${history.length} sealed day${history.length === 1 ? '' : 's'} as evidence. ${pattern.confidence === 'early' ? 'Your pattern is still forming, so it will not pretend certainty.' : 'Your next move is updated from the evidence currently available.'}`
+                    : 'Free helps you choose a realistic move and record what happened. Each sealed day gives tomorrow more context; weekly Balance helps you notice what keeps getting pushed aside. Premium adds deeper reasoning across that history and tools to test a new direction.'}</p>
+                </div>
+                <span className={`engine-status ${premiumActive ? 'active' : ''}`}>{premiumActive ? 'ADAPTIVE' : 'PREVIEW'}</span>
+              </div>
+              <div className="premium-home-grid">
+                <article>
+                  <span className="micro">WHAT THE EVIDENCE SAYS</span>
+                  <strong>{premiumActive ? pattern.headline : decision.title}</strong>
+                  <small>{premiumActive ? `${pattern.evidence} sealed day${pattern.evidence === 1 ? '' : 's'} considered` : 'Today’s next move uses your current workload and outcomes.'}</small>
+                </article>
+                <article>
+                  <span className="micro">WHAT TO CHANGE NEXT</span>
+                  <strong>{premiumActive ? pattern.nextMove : history.length ? tomorrowPlan([], history, history[0].scoreDelta, history[0].areas, history[0].total, history[0].reflection) : 'Seal one real day to create your first handoff.'}</strong>
+                  <small>{premiumActive ? `Current direction: ${strategyIntent || selectedScenario}` : 'Tomorrow uses recorded outcomes—not a claimed pattern from missing data.'}</small>
+                </article>
+                <article>
+                  <span className="micro">WHAT MAKES IT DIFFERENT</span>
+                  <strong>{premiumActive ? (pattern.bestMode ? `Your stronger mode: ${pattern.bestMode}` : 'No false certainty') : `${weeklyActiveLanes}/7 lanes active this week`}</strong>
+                  <small>{premiumActive ? (pattern.bestWeekday ? `Strongest recorded weekday: ${pattern.bestWeekday}` : 'More sealed days improve the evidence base') : 'Weekly Balance; there is no need to touch every lane daily.'}</small>
+                </article>
+              </div>
+              <div className="premium-home-actions">
+                {premiumActive ? (
+                  <>
+                    <button className="primary" onClick={() => { setExpertQuestion('What should change in my plan based on my sealed history?'); setTab('journey'); }}>Open my intelligence</button>
+                    <button className="secondary" onClick={() => void askExpert()} disabled={expertLoading}>{expertLoading ? 'Thinking…' : 'Ask Deep Expert'}</button>
+                  </>
+                ) : (
+                  <>
+                    <button className="primary" onClick={() => setTab('premium')}>Explore Premium · $7.99/month</button>
+                    <small>Keep the useful free core. Upgrade for deeper personal history reasoning and Strategy Lab.</small>
+                  </>
+                )}
+              </div>
+            </section>
+            )}
+
+            {!isFirstUse && (closeWindow || sealedToday) && (
+              <section className={`day-close-strip glass ${sealedToday ? 'sealed' : pendingOutcomes ? 'needs-outcome' : ''}`}>
+                <div>
+                  <span className="micro">{sealedToday ? 'DAY SEALED' : 'DAY CLOSE'}</span>
+                  <strong>
+                    {sealedToday
+                      ? 'Your result is locked in.'
+                      : pendingOutcomes
+                        ? `${pendingOutcomes} move${pendingOutcomes === 1 ? '' : 's'} still need an outcome.`
+                        : 'Your day is ready to be closed.'}
+                  </strong>
+                  <p>
+                    {sealedToday
+                      ? 'Life Score carries forward. Tomorrow gets a fresh canvas, not a reset.'
+                      : pendingOutcomes
+                        ? 'Did it or didn’t do it. Honest outcomes make the next recommendation sharper.'
+                        : 'Seal when today is genuinely done so the result can become evidence.'}
+                  </p>
+                </div>
+                {!sealedToday && (
+                  <button
+                    className="secondary"
+                    onClick={() => document.getElementById('today-plan')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  >
+                    {pendingOutcomes ? 'Finish the check-in' : 'Seal my day'}
+                  </button>
+                )}
+              </section>
+            )}
+
+            {!isFirstUse && (
+            <section className="grid2">
+              <div className="glass panel expert-panel">
+                <div className="eyebrow">PULSE EXPERT</div>
+                <h3>Reason from the evidence, not the headline.</h3>
+                <p>
+                  Pulse Expert is the reasoning layer. It looks at your live workload,
+                  wins, lanes and history instead of repeating the hero recommendation.
+                </p>
+                <div className="expert-observations">
+                  <div>
+                    <span className="micro">WHAT I SEE</span>
+                    <strong>
+                      {sealedToday && history[0]
+                        ? `Last seal: ${history[0].completed}/${history[0].total} moves honored · ${history[0].areas.length} lanes touched · Life Score ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta}.`
+                        : `${todayCompleted} did · ${todayMissed} missed honestly · ${pendingOutcomes} pending · ${todayLanes.length} active lane${todayLanes.length === 1 ? '' : 's'}.`}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="micro">WHY IT MATTERS</span>
+                    <strong>
+                      {sealedToday && history[0]
+                        ? 'The sealed result is the source of truth now. The blank task canvas is expected because today is closed.'
+                        : history.length < 3
+                          ? 'Baseline only. Life Pulse is using today’s evidence without claiming a long-term pattern.'
+                          : `Recent completion is ${Math.round(completionRate * 100)}% and the latest sealed move was ${history[0]?.scoreDelta ?? 0}.`}
+                    </strong>
+                  </div>
+                </div>
+                <div className="expert-decision">
+                  <div>
+                    <span className="micro">CURRENT ENGINE</span>
+                    <strong>{sealedToday && history[0] ? `${history[0].mode} · SEALED` : `${mode}${strategyIntent ? ` · ${strategyIntent}` : ''}`}</strong>
+                  </div>
+                  <div>
+                    <span className="micro">MY NEXT READ</span>
+                    <strong>
+                      {sealedToday && history[0]
+                        ? tomorrowPlan([], history, history[0].scoreDelta, history[0].areas, history[0].total, history[0].reflection)
+                        : decision.action}
+                    </strong>
+                  </div>
+                </div>
+                <form className="expert-chat-compose" onSubmit={event => { event.preventDefault(); void askExpert(expertDraft); }}>
+                  <label htmlFor="life-pulse-expert-question">Continue the conversation</label>
+                  <textarea id="life-pulse-expert-question" rows={2} maxLength={500} value={expertDraft} onChange={event => setExpertDraft(event.target.value)} placeholder="Add a constraint, challenge the recommendation, or ask a follow-up…" />
+                  <button className="primary" type="submit" disabled={!expertDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through it…' : expertTurns.length ? 'Send follow-up' : 'Ask Pulse Expert'}</button>
+                </form>
+                <div className="button-row">
+                  <button className="secondary" onClick={() => void askExpert()} disabled={expertLoading}>
+                    {expertLoading ? 'Thinking…' : premiumActive ? 'Ask Pulse Expert' : 'Get evidence read'}
+                  </button>
+                  <button className="secondary" onClick={optimize}>
+                    Optimize My Day
+                  </button>
+                </div>
+                <div className="expert-lockline">
+                  <span className={premiumActive ? 'status-dot active' : 'status-dot'} />
+                  {premiumActive
+                    ? 'Premium active · Deep Expert is fully unlocked.'
+                    : 'Free stays strong · Premium adds deeper history reasoning.'}
+                </div>
+                <div className="expert-questions">
+                  {[
+                    'What should I do next?',
+                    'Why is my score moving?',
+                    'What pattern is forming?',
+                  ].map(question => (
+                    <button
+                      key={question}
+                      className={expertQuestion === question ? 'question-selected' : ''}
+                      onClick={() => void askExpert(question)}
+                      disabled={expertLoading}
+                    >
+                      {question}
+                    </button>
+                  ))}
+                </div>
+                {expertTurns.length > 0 && (
+                  <div className="expert-chat-thread" aria-live="polite">
+                    {expertTurns.map((turn, index) => (
+                      <article className={turn.role === 'user' ? 'expert-chat-message user' : 'expert-chat-message assistant'} key={index}>
+                        <span>{turn.role === 'user' ? 'YOU' : 'LIFE PULSE'}</span>
+                        <p>{turn.content}</p>
+                      </article>
+                    ))}
+                    {expertLoading && <article className="expert-chat-message assistant"><span>LIFE PULSE</span><p>Thinking through your follow-up and the context you already shared…</p></article>}
+                  </div>
+                )}
+              </div>
+
+              <div className="glass panel tune-panel">
+                <div className="eyebrow">OPTIONAL SIGNAL</div>
+                <div className="row-line">
+                  <div>
+                    <h3>Change today’s signal.</h3>
+                    <p>
+                      Mood is a correction layer, not a score. Use it when your context
+                      changed and you want the recommendation to react now.
+                    </p>
+                  </div>
+                  <button
+                    className="secondary tune-toggle"
+                    onClick={() => setShowTune(value => !value)}
+                  >
+                    {showTune ? 'Hide signal choices' : 'Change signal'}
+                  </button>
+                </div>
+                {showTune && (
+                  <div className="tune ai-reveal">
+                    <button
+                      className={mood === null ? 'selected' : ''}
+                      onClick={() => chooseMood(null)}
+                    >
+                      ✨ Let Life Pulse decide
+                    </button>
+                    {moods.map(item => (
+                      <button
+                        key={item.id}
+                        className={mood === item.id ? 'selected' : ''}
+                        onClick={() => chooseMood(item.id)}
+                      >
+                        {item.emoji} {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="tune-status">
+                  <span className="micro">ENGINE RESPONSE</span>
+                  <strong>
+                    {mood
+                      ? `${mood} signal → ${mode}`
+                      : `Automatic signal → ${mode}`}
+                  </strong>
+                  <p>
+                    {mood
+                      ? mode === autoMode
+                        ? `${mood} was received, but the same mode remains the safest fit for your current workload and strategy.`
+                        : `${mood} moved the decision from ${autoMode} to ${mode}. Your score and balance are still based on behavior.`
+                      : `The engine is using workload, wins, balance, weekly evidence and strategy. Mood is not required.`}
+                  </p>
+                </div>
+                <p className="muted">
+                  This control never awards or removes score. It changes the decision layer so Life Pulse can respond to context without judging it.
+                </p>
+              </div>
+            </section>
+            )}
+
+            {isFirstUse && recoveryBrief && (
+              <section className="first-use-recovery glass panel" aria-label="Your three-part recovery decision">
+                <div className="eyebrow"><Sparkles size={16} /> YOUR RESET IS READY</div>
+                <div className="first-use-recovery-grid">
+                  <article className="park">
+                    <span className="first-use-recovery-icon"><RotateCcw size={28} /></span>
+                    <span>PARK</span>
+                    <strong>{recoveryBrief.park}</strong>
+                  </article>
+                  <article className="protect">
+                    <span className="first-use-recovery-icon"><ShieldCheck size={28} /></span>
+                    <span>PROTECT</span>
+                    <strong>{recoveryBrief.protect}</strong>
+                  </article>
+                  <article className="move">
+                    <span className="first-use-recovery-icon"><Target size={28} /></span>
+                    <span>DO NEXT · {recoveryBrief.remainingMinutes} MIN</span>
+                    <strong>{recoveryBrief.nextMove}</strong>
+                  </article>
+                </div>
+                <p>Your move is ready below. Save it if it fits, then go try it.</p>
+              </section>
+            )}
+
+            <section id="today-plan" className={`glass panel plan-panel ${isFirstUse ? 'first-use-plan-panel' : ''}`}>
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">TODAY'S PLAN</div>
+                  <h3>{isFirstUse ? (tasks.length > 0 ? 'Your first move is saved.' : (resetRequested && resetIntent ? (recoveryBrief ? 'Your recovery move is ready.' : 'Your reset is ready.') : 'Start with one real move.')) : 'Put your real life in here.'}</h3>
+                  <p className={isFirstUse ? 'first-use-plan-copy' : undefined}>
+                    {isFirstUse
+                      ? tasks.length > 0
+                        ? 'Now try the move—not another planning session. When you return, record honestly what happened; that evidence improves tomorrow’s handoff.'
+                        : resetRequested && resetIntent
+                          ? recoveryBrief ? 'Your recovery decision is above and its next action is ready below. Save the move if it fits, then go try it.' : 'Your selected reset is ready below. Edit the suggested move if needed, add it when it is real, and then go try it.'
+                          : 'No full-day setup, no promise to keep a streak. Write one thing that matters in the circumstances you actually have. Area and priority can stay at their defaults.'
+                      : 'Add as many tasks as you actually need. Life Pulse protects the important few without pretending three tasks are your whole life.'}
+                  </p>
+                  {isFirstUse && resetRequested && resetIntent && (
+                    <div className="first-use-handoff-actions">
+                      <button type="button" className="first-use-skip" onClick={dismissFirstUse}>Open full planner</button>
+                      <button type="button" className="first-use-premium-link" onClick={() => setTab('premium')}>Premium · $7.99/month · See the deeper layer <ArrowRight size={15} /></button>
+                    </div>
+                  )}
+                </div>
+                {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
+                  <button className="primary" onClick={sealDay} disabled={sealedToday || (!tasks.length && !challengeDone)}>
+                    <CheckCircle2 size={18} />
+                    {sealedToday
+                      ? 'Day Already Sealed'
+                      : pendingOutcomes > 0
+                        ? 'Finish the check-in'
+                        : challengeDone && !tasks.length
+                          ? 'Seal Verified Day'
+                          : tasks.length
+                            ? 'Seal My Day'
+                            : 'Add a Move to Seal'}
+                  </button>
+                )}
+              </div>
+
+              {pendingOutcomes > 0 && !sealedToday && (
+                <div className="honest-close-reminder">
+                  <div>
+                    <span className="micro">HONEST CLOSE</span>
+                    <strong>{pendingOutcomes} move{pendingOutcomes === 1 ? '' : 's'} still need an outcome.</strong>
+                    <p>Did it or didn’t do it. Both answers improve the Engine; only pretending leaves the picture blurry.</p>
+                  </div>
+                  <button className="secondary" onClick={() => document.querySelector('.tasks')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+                    Resolve outcomes
+                  </button>
+                </div>
+              )}
+
+              <div className="add-row">
+                <input
+                  value={draft}
+                  onChange={event => setDraft(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') add();
+                  }}
+                  placeholder="What genuinely needs to happen?"
+                />
+                <select
+                  value={area}
+                  onChange={event => setArea(event.target.value as Area)}
+                  aria-label="Life area"
+                >
+                  {areas.map(item => (
+                    <option key={item}>{item}</option>
+                  ))}
+                </select>
+                {!isFirstUse && (
+                  <select
+                    value={priority}
+                    onChange={event => setPriority(event.target.value as Priority)}
+                    aria-label="Priority"
+                  >
+                    <option value="low">Flexible</option>
+                    <option value="medium">Important</option>
+                    <option value="high">Critical</option>
+                  </select>
+                )}
+                <button className="primary" onClick={add}>
+                  <Plus size={18} />
+                  {isFirstUse ? 'Use this move' : 'Add'}
+                </button>
+              </div>
+
+              {optimizationNote && (
+                  <div className="optimization-note ai-reveal">
+                    <span className="micro">OPTIMIZATION APPLIED</span>
+                    <strong>{optimizationNote}</strong>
+                  </div>
+                )}
+
+                {tasks.length > 9 && (
+                  <div className="load-warning">
+                  <ShieldCheck size={17} />
+                  <span>
+                    Your plan is heavy. That is exactly when <b>Optimize My Day</b>
+                    becomes useful — it protects three moves without deleting the rest.
+                  </span>
+                </div>
+              )}
+
+              <div className="tasks">
+                {tasks.map(task => (
+                  <div
+                    key={task.id}
+                    className={`task ${isDidTask(task) ? 'done' : ''} ${isMissedTask(task) ? 'missed' : ''} ${task.protected ? 'protected' : ''}`}
+                  >
+                    <button
+                      className={`outcome-button outcome-missed ${isMissedTask(task) ? 'selected' : ''}`}
+                      disabled={!isPendingTask(task)}
+                      aria-label={`Mark ${task.text} as didn’t do it`}
+                      onClick={() => markTaskOutcome(task.id, 'missed')}
+                    >
+                      <X size={16} />
+                      <span>Didn't do it</span>
+                    </button>
+
+                    <div className="task-copy">
+                      <strong>{task.text}</strong>
+                      <span>
+                        {task.area} · {task.priority}
+                        {task.protected ? ' · Protected' : ''}
+                      </span>
+                      <div className="task-copy-footer">
+                        <span className={isPendingTask(task) ? 'task-pending' : isDidTask(task) ? 'task-did' : 'task-missed'}>
+                          {isPendingTask(task)
+                            ? 'Outcome required before close'
+                            : isDidTask(task)
+                              ? 'Recorded'
+                              : 'Counted honestly'}
+                        </span>
+                        {isPendingTask(task) && (
+                          <button
+                            className="delete-button"
+                            aria-label={`Remove ${task.text}`}
+                            onClick={() => deleteTask(task.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      className={`outcome-button outcome-did ${isDidTask(task) ? 'selected' : ''}`}
+                      disabled={!isPendingTask(task)}
+                      aria-label={`Mark ${task.text} as did it`}
+                      onClick={() => markTaskOutcome(task.id, 'did')}
+                    >
+                      <Check size={16} />
+                      <span>Did it</span>
+                    </button>
+                  </div>
+                ))}
+                {!tasks.length && (
+                  <div className="empty-state">
+                    <Target size={24} />
+                    <strong>{sealedToday ? 'Today is sealed.' : isFirstUse ? 'Start with one real move.' : 'Nothing is scheduled yet.'}</strong>
+                    <span>{sealedToday ? 'Your result is already part of Life Pulse memory.' : isFirstUse ? 'A complete schedule is not required. Add only what matters now.' : 'Add the moves you actually plan to make today.'}</span>
+                  </div>
+                )}
+              </div>
+
+              {!isFirstUse && carryoverTasks.length > 0 && (
+                <section className="carryover-shelf" aria-label="Saved moves from earlier plans">
+                  <details>
+                    <summary>
+                      <span>Saved from an earlier plan</span>
+                      <b>{carryoverTasks.length}</b>
+                    </summary>
+                    <p className="carryover-intro">This is not a catch-up list. Nothing here is required today. Bring a move back only if it still matters; old outcomes never count as today's win.</p>
+                    <div className="carryover-list">
+                      {carryoverTasks.slice(-30).reverse().map(task => (
+                        <article className="carryover-item" key={task.id}>
+                          <div className="carryover-copy">
+                            <strong>{task.text}</strong>
+                            <small>{task.area} · {task.outcome === 'did' ? 'marked did before the earlier plan was closed' : task.outcome === 'missed' ? 'previously marked missed' : 'left unresolved'}</small>
+                          </div>
+                          <div className="carryover-actions">
+                            {sealedToday ? (
+                              <span className="carryover-available">Available tomorrow</span>
+                            ) : (
+                              <button className="secondary" onClick={() => bringCarryoverForward(task.id)}>Bring into today</button>
+                            )}
+                            <button className="quiet-remove" aria-label={`Remove ${task.text} from saved earlier moves`} onClick={() => removeCarryoverTask(task.id)}>Remove</button>
+                          </div>
+                        </article>
+                      ))}
+                      {carryoverTasks.length > 30 && <p className="carryover-intro">Showing the 30 most recently saved moves. Older records remain saved.</p>}
+                    </div>
+                  </details>
+                </section>
+              )}
+
+              {!isFirstUse && (
+                <>
+                  <div className="plan-footer">
+                    <div>
+                      <span className="micro">TODAY'S SIGNAL</span>
+                      <strong>{todayLanes.length}/7 life areas registered a verified signal</strong>
+                    </div>
+                    <div className="coverage-dots" aria-label="Today's life area coverage">
+                      {areas.map(item => (
+                        <span key={item} className={todayLanes.includes(item) ? 'covered' : ''} title={item} />
+                      ))}
+                    </div>
+                    <p>You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear.</p>
+                  </div>
+                  <textarea
+                    value={reflection}
+                    onChange={event => setReflection(event.target.value)}
+                    placeholder="End-of-day reflection (optional): what worked, what changed, what should tomorrow learn?"
+                  />
+                </>
+              )}
+            </section>
+
+            {!isFirstUse && (
+            <>
+            <section className="grid2">
+              <div className="glass panel challenge-panel">
+                <div className="eyebrow">GLOBAL DAILY CHALLENGE</div>
+                <div className="challenge-title-row">
+                  <div>
+                    <h3>{challenge.title}</h3>
+                    <p>{challenge.detail}</p>
+                  </div>
+                  <span className="challenge-badge">{challenge.area}</span>
+                </div>
+                <div className="why">
+                  <span className="micro">WHY IT FITS TODAY</span>
+                  <strong>
+                    It supports your current {mode.toLowerCase()} strategy and
+                    gives the Engine another real signal.
+                  </strong>
+                </div>
+                {challengeStart && !challengeDone && challenge.minutes > 0 && (
+                  <div className="challenge-timer">
+                    <Clock3 size={18} />
+                    <strong>
+                      {Math.floor(challengeRemaining / 60)
+                        .toString()
+                        .padStart(2, '0')}
+                      :
+                      {Math.floor(challengeRemaining % 60)
+                        .toString()
+                        .padStart(2, '0')}
+                    </strong>
+                    <span>
+                      {challengeRemaining > 0 ? 'Commitment in progress' : 'Ready to finish'}
+                    </span>
+                  </div>
+                )}
+                <div className="button-row">
+                  {challengeJoined && !challengeDone && challenge.id !== 'three' && (
+                    <div className="challenge-check">
+                      {(!challenge.minutes || challengeRemaining <= 0) && (
+                        <input
+                          value={challengeProof}
+                          maxLength={160}
+                          onChange={event => {
+                            const value = event.target.value;
+                            setChallengeProof(value);
+                            write(KEY + '-challenge', {
+                              date: today(),
+                              challengeId: challenge.id,
+                              joined: challengeJoined,
+                              start: challengeStart,
+                              proof: value,
+                              completed: false,
+                            } satisfies ChallengeProgress);
+                          }}
+                          placeholder={
+                            challenge.id === 'tomorrow'
+                              ? 'What did you do to make tomorrow easier?'
+                              : challenge.id === 'connection'
+                                ? 'Who did you reach out to, and how?'
+                                : 'What did you actually complete?'
+                          }
+                          aria-label="Challenge self-check"
+                        />
+                      )}
+                      <span className="micro">SELF-CHECK</span>
+                      <p>
+                        {challenge.minutes
+                          ? challengeRemaining > 0
+                            ? 'When the timer finishes, write one honest line about what you did.'
+                            : 'Timer complete. One honest line turns the commitment into a recorded win.'
+                          : 'A challenge claim is only recorded after you describe the action you actually took.'}
+                      </p>
+                    </div>
+                  )}
+
+                  {challengeJoined && !challengeDone && challenge.id === 'three' && (
+                    <div className="challenge-check">
+                      <span className="micro">REQUIREMENT</span>
+                      <strong>{todayLanes.length}/3 life lanes completed</strong>
+                      <p>Complete wins in three different areas before claiming this challenge.</p>
+                    </div>
+                  )}
+
+                  <button
+                    className="secondary"
+                    disabled={challengeDone || (challengeJoined && challenge.minutes > 0 && challengeRemaining > 0)}
+                    onClick={completeChallenge}
+                  >
+                    {challengeDone
+                      ? 'Completed today'
+                      : !challengeJoined
+                        ? challenge.minutes
+                          ? `Join & start ${challenge.minutes}-minute challenge`
+                          : 'Join today’s challenge'
+                        : challenge.id === 'three'
+                          ? `Claim challenge win · ${todayLanes.length}/3 lanes`
+                          : challenge.minutes && challengeRemaining > 0
+                            ? 'Keep going'
+                            : 'Claim challenge win'}
+                  </button>
+                  <button className="secondary" onClick={() => share('challenge')}>
+                    <Share2 size={16} />
+                    Challenge a friend
+                  </button>
+                </div>
+              </div>
+
+              <div id="daily-handoff" className="glass panel handoff-panel">
+                <div className="eyebrow">THE DAILY HANDOFF</div>
+                {history.length ? (
+                  <>
+                    <h3>{handoffHeadline(
+                      history[0].scoreDelta,
+                      history[0].areas,
+                      daySeed() + history[0].score
+                    )}</h3>
+                    <p>
+                      Last seal: <b>{history[0].completed}/{history[0].total}</b> completed,
+                      Life Score moved {history[0].scoreDelta >= 0 ? '+' : ''}
+                      {history[0].scoreDelta}, and {history[0].areas.length}/7 life lanes
+                      registered a win. The Engine is carrying those results into the next plan.
+                    </p>
+                    <div className="handoff-action">
+                      <span className="micro">NEXT-DAY STRATEGY</span>
+                      <strong>
+                        {tomorrowPlan(
+                          [],
+                          history,
+                          history[0].scoreDelta,
+                          history[0].areas,
+                          history[0].total,
+                          history[0].reflection
+                        )}
+                      </strong>
+                    </div>
+                    <div className="handoff-row">
+                      <div>
+                        <span className="micro">LAST SIGNAL</span>
+                        <strong>{history[0].mode}</strong>
+                      </div>
+                      <div>
+                        <span className="micro">NEXT STAGE</span>
+                        <strong>{evidenceStage(history).label}</strong>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h3>Your first day starts the loop.</h3>
+                    <p>
+                      Pick one real move, record what happened, and seal the day when it is useful. Tomorrow's handoff will use that actual outcome; after more sealed days, Life Pulse can compare what repeats. Nothing is inferred from days you missed.
+                    </p>
+                  </>
+                )}
+              </div>
+            </section>
+
+            <section className="glass panel lane-panel">
+              <div className="section-head compact">
+                <div>
+                  <div className="eyebrow">EVERY LANE COUNTS</div>
+                  <h3>Balance your week, not every minute.</h3>
+                  <p>
+                    Completed work creates today's lane signal. Repeated weekly
+                    neglect is what moves the balance score — not simply leaving one
+                    area untouched for a few hours.
+                  </p>
+                </div>
+                <div className="mini-score">
+                  <b>{life.balance}</b>
+                  <span>Balance</span>
+                </div>
+              </div>
+              <div className="lane-grid">
+                {areas.map(item => {
+                  const touchedToday = todayLanes.includes(item);
+                  const weeklyHits = laneCounts[item];
+                  const percent = Math.min(100, (weeklyHits / 4) * 100);
+                  return (
+                    <div key={item} className={`lane-card ${touchedToday ? 'touched' : ''}`}>
+                      <div className="lane-top">
+                        <strong>{item}</strong>
+                        <span>{touchedToday ? 'WIN TODAY' : 'QUIET TODAY'}</span>
+                      </div>
+                      <div className="lane-bar">
+                        <i style={{ width: `${percent}%` }} />
+                      </div>
+                      <small>{weeklyHits}/7 recent days touched</small>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="glass progress-strip">
+              <div className="progress-main">
+                <div className="progress-icon">
+                  <Trophy size={22} />
+                </div>
+                <div>
+                  <span className="micro">PROGRESS THAT MEANS SOMETHING</span>
+                  <h3>Level {level}</h3>
+                  <p><b>{xp} XP</b> earned from real moves, completed challenges and sealed days.<span className="xp-level-note"> {XP_PER_LEVEL - (xp % XP_PER_LEVEL)} XP to Level {level + 1}</span></p>
+                </div>
+              </div>
+              <div className="xp-track" aria-label={`${xp % XP_PER_LEVEL} of ${XP_PER_LEVEL} XP toward Level ${level + 1}`}><i style={{ width: `${levelProgress}%` }} /></div>
+              {nextBadgeProgress && (
+                <div className="next-badge-rung">
+                  <div className="next-badge-copy"><span className="micro">CLOSEST NEXT RUNG</span><strong>{nextBadgeProgress.icon} {nextBadgeProgress.name}</strong><small>{nextBadgeProgress.description}</small></div>
+                  <div className="next-badge-count"><b>{Math.min(nextBadgeProgress.value, nextBadgeProgress.target)}/{nextBadgeProgress.target}</b><span>{nextBadgeProgress.target - nextBadgeProgress.value === 1 ? 'ONE STEP AWAY' : `${nextBadgeProgress.target - nextBadgeProgress.value} TO GO`}</span></div>
+                  <div className="badge-track"><i style={{ width: `${Math.min(100, (nextBadgeProgress.value / nextBadgeProgress.target) * 100)}%` }} /></div>
+                </div>
+              )}
+              <div className="earned-badge-shelf">
+                <div className="earned-badge-head"><span className="micro">EARNED BADGES</span><span>{earnedBadges.length}/{badgeDefinitions.length}</span></div>
+                {earnedBadges.length ? <div className="earned-badge-list">{earnedBadges.map(badge => <span className="earned-badge" key={badge.id} title={badge.description}><b>{badge.icon}</b>{badge.name}</span>)}</div> : <p className="empty-badge-note">Your first badge is close. Complete one real move to earn First Move.</p>}
+              </div>
+              <div className="progress-meta">
+                <span>
+                  <Flame size={15} /> {streak}-day streak
+                </span>
+                <span>
+                  <BarChart3 size={15} /> Best score {life.bestScore}
+                </span>
+                <span>
+                  <CalendarDays size={15} /> {life.totalSeals} sealed day
+                  {life.totalSeals === 1 ? '' : 's'}
+                </span>
+              </div>
+              <p className="progress-meaning">A completed move earns +{XP_PER_COMPLETED_MOVE} XP right away. A completed challenge with its required self-check earns +{XP_PER_CHALLENGE_COMPLETION} XP; sealing a real day adds +{XP_PER_SEALED_DAY}. Honest misses never subtract XP.</p>
+            </section>
+
+            <div className="share-strip glass">
+              <div>
+                <span className="micro">SOCIAL PULSE</span>
+                <strong>Make the progress portable.</strong>
+                <span>
+                  Share a Pulse or invite someone into today's challenge without
+                  exposing private task details.
+                </span>
+              </div>
+              <div className="button-row">
+                <button className="secondary" onClick={() => share('pulse')}>
+                  <Share2 size={16} /> Share My Pulse
+                </button>
+              </div>
+              {pulseShareState && <span className="share-status">{pulseShareState}</span>}
+            </div>
+            </>
+            )}
+          </main>
+        )}
+
+        {tab === 'journey' && (
+          <main className="stack">
+            <section className="journey-hero glass">
+              <div>
+                <span className="pill">YOUR JOURNEY</span>
+                <h2>See what Life Pulse is learning.</h2>
+                <p>
+                  Replay shows the evidence behind your changes. Weekly Strategy
+                  turns that evidence into what you do next.
+                </p>
+              </div>
+              <div className="journey-stats">
+                <div><b>{weeklyAverage}</b><span>7-day average</span></div>
+                <div><b>{life.bestScore}</b><span>best score</span></div>
+                <div><b>{streak}</b><span>current streak</span></div>
+              </div>
+            </section>
+
+            <section className="glass panel continuity-panel" aria-labelledby="continuity-title">
+              <div className="continuity-heading">
+                <div>
+                  <div className="eyebrow">CONTINUITY · LAST 30 DAYS</div>
+                  <h3 id="continuity-title">Progress that survives a pause.</h3>
+                  <p>Your rhythm is measured from sealed days and real wins — not daily app opens or an unbroken streak.</p>
+                </div>
+                <div className="continuity-score" aria-label={continuity.ready ? `Continuity score ${continuity.score} out of 100` : 'Continuity baseline building'}>
+                  <strong>{continuity.ready ? continuity.score : '—'}</strong>
+                  <span>{continuity.ready ? 'CONTINUITY / 100' : 'BUILDING BASELINE'}</span>
+                </div>
+              </div>
+              <div className="continuity-metrics">
+                <article><strong>{Math.min(continuity.recordedDays, 12)}/12</strong><span>days credited</span><small>{continuity.recordedDays} recorded in 30 days</small></article>
+                <article><strong>{Math.min(continuity.activeWeeks, 4)}/4</strong><span>weeks credited</span><small>{continuity.activeWeeks} active weeks in 30 days</small></article>
+                <article><strong>{continuity.recoveryReturns}</strong><span>return wins</span><small>Wins after a 2+ day gap</small></article>
+              </div>
+              <div className="continuity-progress" role="img" aria-label={continuity.ready ? `Continuity score ${continuity.score} percent` : 'Continuity score is not available until three days are recorded'}>
+                <span style={{ width: (continuity.ready ? continuity.score : 0) + '%' }} />
+              </div>
+              <p className="continuity-note">
+                {continuity.ready
+                  ? `${continuity.recentWins} completed move${continuity.recentWins === 1 ? '' : 's'} recorded in this window. ${continuity.recoveryOpportunities === 0 ? 'No recovery gap was needed; steady activity receives full recovery credit.' : `${continuity.recoveryReturns} of ${continuity.recoveryOpportunities} returns after a gap included a completed move.`}`
+                  : `Record ${3 - continuity.recordedDays} more sealed day${3 - continuity.recordedDays === 1 ? '' : 's'} to establish a useful baseline. There is no streak to protect.`}
+                {' '}A missed day never removes earned XP or past milestones.
+              </p>
+              <div className="life-history-summary">
+                <div><span className="micro">LIFETIME RECORD</span><strong>{life.totalSeals.toLocaleString()} sealed days</strong></div>
+                <div><span className="micro">EARNED PROGRESS</span><strong>{xp.toLocaleString()} XP</strong></div>
+                <div><span className="micro">RECENT BALANCE CHANGE</span><strong>{continuity.recordedDays ? (continuity.balanceChange > 0 ? '+' : '') + continuity.balanceChange : '—'}</strong></div>
+              </div>
+              <p className="continuity-footnote">Your detailed Replay currently retains up to 90 sealed-day records. Lifetime sealed-day and XP totals are kept separately, so older milestones remain part of your record.</p>
+            </section>
+
+            <section className="glass panel life-history-archive" aria-labelledby="life-history-title">
+              <div className="eyebrow">YOUR LIFE HISTORY · BUILT OVER TIME</div>
+              <div className="section-head">
+                <div><h3 id="life-history-title">Your progress keeps its history.</h3><p>Detailed Replay keeps the most recent 90 sealed days. Monthly summaries preserve the long view as your record grows.</p></div>
+                <div className="life-history-total"><strong>{life.totalSeals.toLocaleString()}</strong><span>lifetime sealed days</span></div>
+              </div>
+              <div className="life-history-archive-stats">
+                <article><strong>{lifeHistorySummary.sealedDays.toLocaleString()}</strong><span>days in monthly history</span></article>
+                <article><strong>{lifeHistorySummary.completedMoves.toLocaleString()}</strong><span>completed moves recorded</span></article>
+                <article><strong>{lifeHistorySummary.months.toLocaleString()}</strong><span>months represented</span></article>
+              </div>
+              {lifeHistoryArchive.length ? <div className="life-history-months">
+                {lifeHistoryArchive.slice(0, 12).map(month => {
+                  const lanes = Object.entries(month.laneCounts).sort((a, b) => b[1] - a[1]).slice(0, 3);
+                  return <article key={month.month}><div><strong>{new Date(`${month.month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong><small>{month.sealedDays} sealed day{month.sealedDays === 1 ? '' : 's'} · {month.completedMoves} completed moves</small></div><span className={month.scoreChange >= 0 ? 'up' : 'down'}>Life Score {month.scoreChange >= 0 ? '+' : ''}{month.scoreChange}</span><small>{lanes.length ? `Most active: ${lanes.map(([name]) => name).join(' · ')}` : 'No lane detail available'}</small></article>;
+                })}
+              </div> : <p className="muted">Your month-by-month record will begin when you seal your first day.</p>}
+              <p className="continuity-footnote">Monthly summaries are stored separately from the recent detailed Replay and included in account sync. Earlier lifetime totals remain counted even when older detail was not available to reconstruct.</p>
+            </section>
+
+            <section className="glass panel">
+              <div className="eyebrow">LIFE REPLAY</div>
+              <div className="section-head">
+                <div>
+                  <h3>Your days become a story, not a spreadsheet.</h3>
+                  <p>
+                    Each sealed day records what you actually completed, what lane
+                    it touched, and whether your Life Score moved.
+                  </p>
+                </div>
+                <button className="secondary" onClick={() => share('pulse')}>
+                  <Share2 size={16} /> Share progress
+                </button>
+              </div>
+
+              {history.length ? (
+                <div className="replay-list">
+                  {history.map(day => (
+                    <article key={day.id} className="replay-card">
+                      <div className="replay-date">
+                        <b>{day.date}</b>
+                        <span>{day.mode}</span>
+                      </div>
+                      <div className="replay-score">
+                        <strong>{day.score}</strong>
+                        <span className={day.scoreDelta >= 0 ? 'up' : 'down'}>
+                          {day.scoreDelta >= 0 ? '+' : ''}
+                          {day.scoreDelta}
+                        </span>
+                      </div>
+                      <div className="replay-detail">
+                        <span>{day.completed}/{day.total} completed</span>
+                        <span>{day.areas.length}/7 lanes</span>
+                        <span>
+                          Balance {day.balanceDelta >= 0 ? '+' : ''}
+                          {day.balanceDelta}
+                        </span>
+                        {day.challengeCompleted && <span>Challenge win</span>}
+                      </div>
+                      <p>
+                        {day.reflection ||
+                          `Life Pulse logged ${day.completed} meaningful win${day.completed === 1 ? '' : 's'} and carried that signal forward.`}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="replay-empty">
+                  <div className="replay-preview-hero">
+                    <BarChart3 size={30} />
+                    <strong>Your first day creates your first story.</strong>
+                    <p>
+                      Seal one real day and Replay will start showing movement,
+                      lane coverage and decisions. It is empty because you have not
+                      created evidence yet — not because the feature is missing.
+                    </p>
+                  </div>
+                  <div className="replay-preview-grid">
+                    <div><b>DAY 1</b><strong>Baseline</strong><span>What actually happened.</span></div>
+                    <div><b>DAY 7</b><strong>Rhythm</strong><span>What keeps repeating.</span></div>
+                    <div><b>DAY 30+</b><strong>Patterns</strong><span>What is becoming trustworthy.</span></div>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="glass panel intelligence-panel">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">DEEP REPLAY</div>
+                  <h3>{premiumActive ? 'Your history is starting to explain itself.' : 'Replay is useful. Premium makes it interpretive.'}</h3>
+                  <p>
+                    {premiumActive
+                      ? `${pattern.evidence} sealed day${pattern.evidence === 1 ? '' : 's'} · ${pattern.confidence} confidence · no invented patterns.`
+                      : 'Basic Replay stays free. Premium adds the “what changed / what repeats / what next” layer.'}
+                  </p>
+                </div>
+                {!premiumActive && (
+                  <button className="primary" onClick={() => setTab('premium')}>
+                    Unlock Deep Replay
+                  </button>
+                )}
+              </div>
+              <div className="intelligence-grid">
+                <div>
+                  <span className="micro">WHAT CHANGED</span>
+                  <strong>{premiumActive ? pattern.headline : 'Compare recent and previous windows'}</strong>
+                  <small>{premiumActive && pattern.trend !== null ? `${pattern.trend >= 0 ? '+' : ''}${pattern.trend} score points` : 'Premium uses repeated sealed evidence.'}</small>
+                </div>
+                <div>
+                  <span className="micro">WHAT REPEATS</span>
+                  <strong>{premiumActive ? pattern.bestMode || pattern.strongestLane || 'Still forming' : 'Modes, lanes and strong days'}</strong>
+                  <small>{premiumActive ? `${pattern.bestWeekday ? `${pattern.bestWeekday} is strongest` : 'Weekday pattern needs more repeats'}.` : 'The engine waits for enough evidence.'}</small>
+                </div>
+                <div>
+                  <span className="micro">WHAT NEXT</span>
+                  <strong>{premiumActive ? pattern.nextMove : 'A clearer next move'}</strong>
+                  <small>{premiumActive && pattern.volatility !== null ? `Average daily score movement: ${pattern.volatility}.` : 'Unlock the full reasoning layer.'}</small>
+                </div>
+              </div>
+            </section>
+
+            <section className="glass panel">
+              <div className="eyebrow">WEEKLY STRATEGY</div>
+              <div className="section-head">
+                <div>
+                  <h3>Turn the last seven days into the next seven.</h3>
+                  <p>
+                    {history.length >= 7
+                      ? `The Engine is using a ${weeklyAverage}/100 recent average and your lane history.`
+                      : `You have ${history.length} sealed day${history.length === 1 ? '' : 's'} so far. This is still useful planning, but the pattern will get stronger.`}
+                  </p>
+                </div>
+                <button className="primary" onClick={buildWeek}>
+                  <CalendarDays size={18} /> Build My Week
+                </button>
+              </div>
+              <div className="weekly-grid">
+                <div>
+                  <span className="micro">WORKING</span>
+                  <strong>{weeklyAverage >= 70 ? 'Recent execution' : 'Simple wins'}</strong>
+                  <p>
+                    {weeklyAverage >= 70
+                      ? 'Your recent score supports protecting the rhythm.'
+                      : 'Your recent score says simplicity is currently the better strategy.'}
+                  </p>
+                </div>
+                <div>
+                  <span className="micro">WATCHING</span>
+                  <strong>
+                    {life.balance < 60 ? 'Balance' : load > 18 ? 'Overload' : 'Consistency'}
+                  </strong>
+                  <p>
+                    {life.balance < 60
+                      ? 'Some life lanes are getting less attention across the week.'
+                      : load > 18
+                        ? 'Your current plan is carrying too much critical work.'
+                        : 'No major imbalance signal needs intervention right now.'}
+                  </p>
+                </div>
+                <div>
+                  <span className="micro">NEXT RULE</span>
+                  <strong>
+                    {weeklyAverage >= 75
+                      ? 'Protect + stretch'
+                      : 'Reduce + stabilize'}
+                  </strong>
+                  <p>
+                    {weeklyAverage >= 75
+                      ? 'Keep the strongest shape and add one controlled challenge.'
+                      : 'Reduce major commitments and protect one repeatable win.'}
+                  </p>
+                </div>
+              </div>
+              {weekPlan.length > 0 && (
+                <div className="week-plan">
+                  {weekPlan.map((item, index) => (
+                    <div key={item}>
+                      <span>DAY {index + 1}</span>
+                      <strong>{item}</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="button-row">
+                <button className="secondary" onClick={() => share('week')}>
+                  <Share2 size={16} /> Share my week
+                </button>
+              </div>
+            </section>
+
+            <section className="glass panel strategy-lab-panel">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">STRATEGY LAB</div>
+                  <h3>{premiumActive ? 'Choose the direction the Engine should optimize around.' : 'Preview your long-range direction.'}</h3>
+                  <p>
+                    {premiumActive
+                      ? 'Premium turns the direction you choose into a live thread the Engine can keep using.'
+                      : 'You can see the direction now. Applying it is part of the recurring Premium engine.'}
+                  </p>
+                </div>
+                {!premiumActive && (
+                  <button className="secondary" onClick={() => setTab('premium')}>
+                    Unlock Strategy Lab
+                  </button>
+                )}
+              </div>
+              <div className="scenario-grid">
+                {(Object.keys(scenarios) as Array<keyof typeof scenarios>).map(item => (
+                  <button
+                    key={item}
+                    className={selectedScenario === item ? 'scenario-selected' : ''}
+                    onClick={() => {
+                      setSelectedScenario(item);
+                      setToast(`${item} preview selected.`);
+                      haptic(10);
+                    }}
+                  >
+                    <strong>{item}</strong>
+                    <span>{scenarios[item][0]}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="scenario-output">
+                {scenario.map(item => (
+                  <span key={item}>✓ {item}</span>
+                ))}
+              </div>
+              <div className="strategy-apply-row">
+                <div>
+                  <span className="micro">STRATEGY STATUS</span>
+                  <strong>{strategyIntent === selectedScenario ? `${selectedScenario} is active` : `${selectedScenario} is previewed`}</strong>
+                  <p>
+                    {premiumActive
+                      ? strategyIntent === selectedScenario
+                        ? 'Active across Today, Weekly Strategy and Deep Expert.'
+                        : 'Apply it when this is the direction you actually want the Engine to use.'
+                      : 'Preview only in Free. Premium can apply the strategy.'}
+                  </p>
+                </div>
+                <button className="primary" onClick={() => (premiumActive ? applyScenario() : setTab('premium'))}>
+                  <Target size={17} /> {premiumActive ? 'Apply this strategy' : 'Unlock & apply'}
+                </button>
+              </div>
+            </section>
+          </main>
+        )}
+
+        {tab === 'premium' && (
+          <main className="stack">
+            <section className="premium-hero premium-hero-modern glass">
+              <div>
+                <div className="stage-line">
+                  <span className="pill">LIFE PULSE PREMIUM</span>
+                  {premiumActive && <span className="mode-chip">PREMIUM ACTIVE</span>}
+                </div>
+                <h2>
+                  {premiumActive
+                    ? 'You are no longer looking at each day in isolation.'
+                    : 'A clearer decision today. A more useful pattern over time.'}
+                </h2>
+                <p className="premium-hero-copy">
+                  {premiumActive
+                    ? 'Keep using the history to make the next decision more specific. Premium is valuable when it helps you understand a recurring pattern and choose a clear experiment.'
+                    : 'Premium gives you Deep Expert to challenge today’s trade-off: what can wait, what must be protected and which next action fits your real workload. Strategy Lab turns that reasoning into a testable experiment. Pattern Replay becomes personal only as your own sealed days accumulate.'}
+                </p>
+                <div className="premium-metrics">
+                  <div><strong>{history.length}</strong><span>sealed days</span></div>
+                  <div><strong>{pattern.confidence.toUpperCase()}</strong><span>pattern confidence</span></div>
+                  <div><strong>{life.score}</strong><span>current Pulse</span></div>
+                </div>
+              </div>
+              <div className={`premium-status-card ${premiumActive ? 'active' : ''}`}>
+                <span className="micro">ACCESS</span>
+                <strong>{premiumLoading ? 'Checking…' : premiumActive ? 'PREMIUM · FULL ACCESS' : 'FREE · CORE ACCESS'}</strong>
+                <p>
+                  {premiumActive
+                    ? 'Full paid engine active while your subscription is active.'
+                    : 'Core planner, score, challenges and evidence reads stay yours.'}
+                </p>
+              </div>
+            </section>
+
+            {authUser && billingNeedsAttention && (
+              <section className="glass panel premium-billing-notice" role="status" aria-live="polite">
+                <div>
+                  <div className="eyebrow">BILLING ATTENTION</div>
+                  <h3>{premiumBilling.billingStatus === 'past_due' ? 'Your renewal needs attention.' : premiumBilling.billingStatus === 'on_hold' ? 'Your subscription is on hold.' : 'We could not confirm a recent payment.'}</h3>
+                  <p>
+                    {premiumBilling.billingStatus === 'past_due' && premiumBilling.pastDueEndsAt && premiumActive
+                      ? `Your Premium access remains available during the payment grace period ending ${new Date(premiumBilling.pastDueEndsAt).toLocaleString()}. Update your payment method before then to avoid interruption.`
+                      : premiumBilling.billingStatus === 'past_due'
+                        ? 'The provider grace period has ended or no valid grace deadline was supplied, so Premium access is paused. Update your payment method in the secure billing portal to recover the subscription.'
+                        : premiumBilling.billingStatus === 'on_hold'
+                        ? 'Dodo has placed this subscription on hold. Open the secure billing portal to review the payment method and available recovery options.'
+                        : 'Your Premium access is unchanged while this payment attempt is reviewed. Check your payment method in the secure billing portal if the charge does not recover.'}
+                  </p>
+                  {premiumBilling.paymentRetryAttempt > 0 && <small>Payment retry attempt recorded: {premiumBilling.paymentRetryAttempt}.</small>}
+                </div>
+                <button className="primary" onClick={() => void manageSubscription()} disabled={portalBusy}>{portalBusy ? 'Opening billing…' : 'Update payment method'}</button>
+              </section>
+            )}
+
+            {authUser && aiUsage && (
+              <section className="glass panel ai-usage-card" aria-label="AI usage allowance">
+                <div>
+                  <div className="eyebrow">TRANSPARENT AI ALLOWANCE</div>
+                  <h3>Your daily reasoning allowance</h3>
+                  <p>Requests are limited to protect reliability and keep AI spending within the app budget.</p>
+                </div>
+                <div className="ai-usage-numbers">
+                  <strong>{aiUsage.daily.used}<span> / {aiUsage.daily.limit}</span></strong>
+                  <small>{aiUsage.daily.remaining} reasoning request{aiUsage.daily.remaining === 1 ? '' : 's'} remaining today</small>
+                  <small>{aiUsage.daily.tokens.toLocaleString()} / {aiUsage.daily.tokenLimit.toLocaleString()} tokens used today</small>
+                </div>
+              </section>
+            )}
+
+            <section className="glass panel premium-decision-room" aria-label="Life Pulse Decision Room">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">DECISION ROOM · TRY IT BEFORE YOU PAY</div>
+                  <h3>{premiumActive ? 'Bring the decision you want Deep Expert to challenge.' : 'Try a real decision before choosing Premium.'}</h3>
+                  <p>{premiumActive ? 'Deep Expert continues from the earlier conversation and can compare your current trade-off with up to 30 recent sealed days.' : 'Enter the decision in front of you. The free Evidence Read uses your current workload and saved priorities, not an invented personal history. Premium adds deeper reasoning and longer history comparison.'}</p>
+                </div>
+              </div>
+              <form className="premium-decision-form" onSubmit={event => { event.preventDefault(); void askExpert(decisionRoomDraft); }}>
+                <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
+                <textarea id="life-pulse-decision-room-input" rows={3} maxLength={500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes and three important priorities. Which should move first, and what can wait?'} />
+                <div className="premium-decision-actions">
+                  <button className="primary" type="submit" disabled={!decisionRoomDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through the decision…' : expertTurns.length ? 'Ask a follow-up' : premiumActive ? 'Ask Deep Expert' : 'Get my free decision read'}</button>
+                  {!premiumActive && <span>Free · no account required for this current-decision read</span>}
+                  {premiumActive && <span>Deep Expert · uses your recent sealed history where available</span>}
+                </div>
+              </form>
+              {!premiumActive && (
+                <div className="premium-decision-difference" aria-label="Difference between the free Evidence Read and Premium Deep Expert">
+                  <article><span>FREE · EVIDENCE READ</span><strong>One clear next move</strong><small>A concise read of your current question, signal and open priorities.</small></article>
+                  <article><span>PREMIUM · DEEP EXPERT</span><strong>A fuller decision review</strong><small>Compare options, opportunity costs, what to park and protect, a test to run, and what would change the recommendation.</small></article>
+                </div>
+              )}
+              <p className="premium-decision-disclosure">Your question and selected task context are sent to the configured AI provider when you submit. Deep Expert also uses recent sealed-day summaries when available. Do not enter passwords or sensitive private information. The local planner remains usable if AI is unavailable.</p>
+              {expertTurns.length > 0 && (
+                <div className="premium-chat-thread" aria-live="polite">
+                  {expertTurns.map((turn, index) => (
+                    <article className={turn.role === 'user' ? 'premium-chat-turn user' : 'premium-chat-turn assistant'} key={index}>
+                      <strong>{turn.role === 'user' ? 'YOU' : 'LIFE PULSE'}</strong>
+                      <p>{turn.content}</p>
+                    </article>
+                  ))}
+                  {expertLoading && <article className="premium-chat-turn assistant"><strong>LIFE PULSE</strong><p>Thinking through your follow-up and the context you already shared…</p></article>}
+                </div>
+              )}
+            </section>
+
+            <section className="glass panel premium-wow">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">PREMIUM · TODAY FIRST, PATTERNS LATER</div>
+                  <h3>Challenge the decision you have to make now. Learn what repeats when your history is ready.</h3>
+                </div>
+              </div>
+              <div className="premium-wow-grid">
+                <article>
+                  <span>01 · TODAY’S DECISION</span>
+                  <strong>Challenge the recovery decision</strong>
+                  <small>Deep Expert reviews the live workload, the outcome you want to protect and the action you are considering.</small>
+                </article>
+                <article>
+                  <span>02 · NEXT-WEEK EXPERIMENT</span>
+                  <strong>Turn the reasoning into a strategy</strong>
+                  <small>Strategy Lab turns a decision into a practical experiment you can compare against real outcomes.</small>
+                </article>
+                <article>
+                  <span>03 · REAL HISTORY</span>
+                  <strong>Build a pattern only when evidence exists</strong>
+                  <small>Pattern Replay gets more useful as your own sealed days accumulate; it does not invent a history on day one.</small>
+                </article>
+              </div>
+            </section>
+
+            <section className="glass panel premium-example-report" aria-label="Illustrative Premium insight report">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">WHAT THE PAID LAYER ACTUALLY DOES</div>
+                  <h3>Example: turn a repeated planning problem into a testable change.</h3>
+                  <p>Illustrative example data only—not a claim about your personal history. Your own insight appears only when your records support it.</p>
+                </div>
+                <span className="engine-status">EXAMPLE DATA · NOT A REAL USER</span>
+              </div>
+              <div className="premium-example-report-grid">
+                <article><span className="micro">EVIDENCE</span><strong>6 of 8 example days had 5+ planned moves but only 2–3 resolved.</strong></article>
+                <article><span className="micro">CAREFUL READ</span><strong>The heavier plans coincide with lower completion here; that is not proof of cause.</strong></article>
+                <article><span className="micro">EXPERIMENT</span><strong>Try three priority moves on the next five busy days and compare the outcomes.</strong></article>
+              </div>
+            </section>
+
+            <section className="glass panel premium-intelligence-preview">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">THE PART THAT COMPOUNDS</div>
+                  <h3>Keep the deeper layer available across months.</h3>
+                  <p>The useful part is what becomes obvious after your days start talking to each other.</p>
+                </div>
+              </div>
+              <div className="premium-signal-grid">
+                <div>
+                  <span className="micro">WHAT CHANGED</span>
+                  <strong>{premiumActive ? pattern.headline : 'Scattered days start becoming a clearer story'}</strong>
+                </div>
+                <div>
+                  <span className="micro">WHAT REPEATS</span>
+                  <strong>{premiumActive ? pattern.bestMode || pattern.bestWeekday || 'Still forming' : 'Shown only when enough real days support it'}</strong>
+                </div>
+                <div>
+                  <span className="micro">WHAT NEXT</span>
+                  <strong>{premiumActive ? pattern.nextMove : 'A testable adjustment based on your own record'}</strong>
+                </div>
+              </div>
+            </section>
+
+            {!premiumActive && (
+              <section id="premium-plans" className="premium-plans premium-plans-modern">
+                <article className="glass plan-card featured premium-plan-card">
+                  <span className="plan-label">MONTHLY · $7.99</span>
+                  <h3>Get a second mind on the decision that derailed your day.</h3>
+                  <strong>$7.99<span>/mo</span></strong>
+                  <p className="premium-plan-intro">Deep Expert challenges what you plan to park, what you need to protect and the next move that fits your real workload. Strategy Lab turns that reasoning into a testable plan; Pattern Replay gets more specific as evidence grows.</p>
+                  <div className="plan-points">
+                    <span>✓ Review today's actual tasks and trade-offs</span>
+                    <span>✓ Challenge what to park vs what to protect</span>
+                    <span>✓ Turn the answer into a testable strategy</span>
+                  </div>
+                  <button className="primary" disabled={checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : 'Start Premium Monthly'}
+                  </button>
+                </article>
+
+                <article className="glass plan-card premium-plan-card">
+                  <span className="plan-label">ANNUAL · SAVE 37%</span>
+                  <h3>Keep the deeper layer available across months.</h3>
+                  <strong>$59.99<span>/year</span></strong>
+                  <p className="premium-plan-intro">For people who want to keep the deeper interpretation available across months. $59.99 billed annually; cancel/manage through the linked billing portal when configured.</p>
+                  <div className="plan-points">
+                    <span>✓ Turn scattered days into a clearer story</span>
+                    <span>✓ See repeated friction before it repeats again</span>
+                    <span>✓ Give tomorrow more than a blank checklist</span>
+                  </div>
+                  <button className="primary" disabled={checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                    {checkoutPlan === 'annual' ? 'Opening checkout…' : 'Start Premium Annual'}
+                  </button>
+                </article>
+              </section>
+            )}
+
+            {premiumActive && (
+              <section className="glass panel premium-unlocked">
+                <div>
+                  <div className="eyebrow">FULL ACCESS CONFIRMED</div>
+                  <h3>Your Premium engine is fully unlocked.</h3>
+                  <p>The longer you use it, the less tomorrow has to be guessed.</p>
+                </div>
+                <div className="button-row">
+                  <button className="secondary" onClick={() => setTab('journey')}>Open my intelligence</button>
+                  <button className="secondary" onClick={manageSubscription} disabled={portalBusy}>{portalBusy ? 'Opening billing…' : 'Manage subscription'}</button>
+                </div>
+              </section>
+            )}
+
+            {premiumActive && (
+              <section className="glass panel premium-monthly-review">
+                <div className="eyebrow">YOUR MONTHLY DIRECTION REVIEW</div>
+                <h3>{latestLifeMonth ? `${showingCurrentLifeMonth ? 'Your month so far' : 'Your most recent recorded month'} · ${latestLifeMonthLabel}` : 'Your first review starts with your first sealed day.'}</h3>
+                {latestLifeMonth ? (
+                  <>
+                    <div className="premium-monthly-review-grid">
+                      <article><strong>{latestLifeMonth.sealedDays.toLocaleString()}</strong><span>sealed days recorded</span></article>
+                      <article><strong>{latestLifeMonth.completedMoves.toLocaleString()} / {latestLifeMonth.plannedMoves.toLocaleString()}</strong><span>moves completed / planned</span></article>
+                      <article><strong>{latestLifeMonth.scoreChange > 0 ? '+' : ''}{latestLifeMonth.scoreChange}</strong><span>recorded Pulse change</span></article>
+                      <article><strong>{latestLifeMonth.balanceChange > 0 ? '+' : ''}{latestLifeMonth.balanceChange}</strong><span>recorded Balance change</span></article>
+                    </div>
+                    <p>{monthlyLaneSummary ? `Most represented recorded lanes: ${monthlyLaneSummary}. ` : 'No lane distribution is available in this month’s record. '}{previousLifeMonth ? `Compared with ${previousLifeMonthLabel}: ${previousLifeMonth.sealedDays} sealed days and ${previousLifeMonth.completedMoves} of ${previousLifeMonth.plannedMoves} planned moves in the prior record. Review what changed, what repeated and which lane deserves your next adjustment.` : 'This is your first recorded month in the archive. As another month accumulates, you will be able to compare actual changes instead of relying on memory.'}</p>
+                  </>
+                ) : (
+                  <p>No activity has been invented for this review. Seal a day to start a record of completed moves, Pulse change and Balance change; the review will grow from those entries.</p>
+                )}
+                <div className="button-row">
+                  <button className="secondary" onClick={() => setTab('journey')}>Review my recorded history</button>
+                  <button className="primary" onClick={bringMonthlyReviewToExpert}>Bring this review into Deep Expert</button>
+                </div>
+              </section>
+            )}
+
+            <section className="premium-proof glass panel">
+              <div className="premium-proof-flow">
+                <span>OBSERVE</span><i>→</i><span>UNDERSTAND</span><i>→</i><span>RECOMMEND</span><i>→</i><span>ADAPT</span><i>→</i><span>MEASURE</span>
+              </div>
+              <strong>Most tools remember the task. Life Pulse remembers what the task taught it.</strong>
+              <small>The longer you use it, the less tomorrow has to be guessed.</small>
+            </section>
+          </main>
+        )}
+
+        {accountOpen && (
+          <div className="account-overlay" role="dialog" aria-modal="true" aria-labelledby="account-title">
+            <form className="account-dialog glass" onSubmit={submitAccount}>
+              <button type="button" className="account-dialog-close" aria-label="Close account panel" onClick={() => { setAccountOpen(false); setPendingCheckoutPlan(null); setAccountIntent(null); }}>×</button>
+              <div className="eyebrow">LIFE PULSE ACCOUNT</div>
+              <h2 id="account-title">{accountMode === 'signup' ? 'Create your account' : accountMode === 'reset' ? 'Reset your password' : 'Welcome back'}</h2>
+              <p>{accountMode === 'signup' ? 'Your tasks stay local unless you choose to sync. An account lets you bring your sealed history to another device.' : accountMode === 'reset' ? 'We’ll send a secure password reset link to your email address.' : 'Sign in to sync your history, keep Premium tied to your account, and restore your progress on another device.'}</p>
+              {!isFirebaseConfigured && <div className="account-config-warning">Account management needs Firebase web configuration in your Cloudflare build variables. Local Life Pulse remains usable until that is added.</div>}
+              <label htmlFor="account-email">Email address</label>
+              <input id="account-email" type="email" autoComplete="email" required value={accountEmail} onChange={event => setAccountEmail(event.target.value)} placeholder="you@example.com" />
+              {accountMode !== 'reset' && <>
+                <label htmlFor="account-password">Password</label>
+                <input id="account-password" type="password" minLength={6} autoComplete={accountMode === 'signup' ? 'new-password' : 'current-password'} required value={accountPassword} onChange={event => setAccountPassword(event.target.value)} placeholder="At least 6 characters" />
+              </>}
+              <button className="primary account-submit" type="submit" disabled={accountBusy || !isFirebaseConfigured}>{accountBusy ? 'Please wait…' : accountMode === 'signup' ? 'Create account' : accountMode === 'reset' ? 'Send reset link' : 'Sign in securely'}</button>
+              <div className="account-switches">
+                {accountMode === 'signin' && <>
+                  <button type="button" onClick={() => setAccountMode('signup')}>Create an account</button>
+                  <button type="button" onClick={() => setAccountMode('reset')}>Forgot password?</button>
+                </>}
+                {accountMode !== 'signin' && <button type="button" onClick={() => setAccountMode('signin')}>Back to sign in</button>}
+                {authUser && <button type="button" onClick={async () => { try { await resendVerificationEmail(); setToast('Verification email sent.'); } catch (error) { setToast((error as { message?: string }).message || 'Could not send verification email.'); } }}>Resend verification email</button>}
+              </div>
+              <small>Never share your password. Life Pulse never asks for your Dodo API key or payment details in chat.</small>
+            </form>
+          </div>
+        )}
+
+        <footer>
+          <Sparkles size={15} />
+          Observe → understand → recommend → adapt → measure → repeat.
+        </footer>
+
+        {badgeCelebration.length > 0 && (
+          <div className="badge-overlay" role="dialog" aria-modal="true" aria-labelledby="badge-celebration-title">
+            <div className="badge-celebration-card glass">
+              <button type="button" className="close-seal icon-button" aria-label="Close badge celebration" onClick={() => setBadgeCelebration([])}><X size={18} /></button>
+              <div className="badge-celebration-icon"><Trophy size={30} /></div>
+              <span className="pill">MILESTONE UNLOCKED</span>
+              <h2 id="badge-celebration-title">Your progress has a new marker.</h2>
+              <p>These badges were earned through actions you actually recorded. No points were awarded for simply opening the app.</p>
+              <div className="badge-unlock-list">
+                {badgeCelebration.map(badge => <div className="badge-unlock-item" key={badge.id}><span>{badge.icon}</span><div><strong>{badge.name}</strong><small>{badge.description}</small></div><CheckCircle2 size={18} /></div>)}
+              </div>
+              <button className="primary" onClick={() => setBadgeCelebration([])}>Keep going</button>
+            </div>
+          </div>
+        )}
+
+        {sealResult && (
+          <div className="seal-overlay" role="dialog" aria-modal="true">
+            <div className="seal-card glass">
+              <button
+                className="close-seal icon-button"
+                aria-label="Close day summary"
+                onClick={closeSeal}
+              >
+                <X size={18} />
+              </button>
+              <div className="seal-icon">
+                <Check size={30} />
+              </div>
+              <span className="pill">DAY SEALED</span>
+              <h2>That day is now evidence.</h2>
+              <p>
+                Your Life Score did <b>{sealResult.scoreDelta >= 0 ? '+' : ''}
+                {sealResult.scoreDelta}</b> — and it is <b>not resetting</b>.
+                Tomorrow starts from <b>{sealResult.scoreAfter}</b>.
+              </p>
+              <div className="seal-stats">
+                <div><span>Life Score</span><strong>{sealResult.scoreAfter}</strong></div>
+                <div><span>Balance</span><strong>{sealResult.balanceAfter}</strong></div>
+                <div><span>Wins</span><strong>{sealResult.completed}/{sealResult.total}</strong></div>
+              </div>
+              <div className="seal-xp-reward"><Sparkles size={18} /><div><strong>+{XP_PER_SEALED_DAY} XP day-close bonus</strong><small>{sealResult.xpEarned} XP earned across today's wins, challenge and seal</small></div></div>
+              <div className="tomorrow-card">
+                <span className="micro">TOMORROW'S HANDOFF</span>
+                <strong>{sealResult.tomorrow}</strong>
+              </div>
+              {sealResult.lanes.length > 0 && (
+                <div className="seal-lanes">
+                  <span className="micro">LANES TOUCHED</span>
+                  <strong>{sealResult.lanes.join(' · ')}</strong>
+                </div>
+              )}
+              <div className="button-row">
+                <button className="primary" onClick={() => { closeSeal(); setTab('today'); }}>
+                  Back to Today
+                </button>
+                <button className="secondary" onClick={() => share('pulse')}>
+                  <Share2 size={16} /> Share the win
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <AnalyticsConsentNotice />
+    </div>
+  );
+}

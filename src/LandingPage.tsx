@@ -1,0 +1,430 @@
+import { useEffect, useState } from 'react';
+import AnalyticsConsentNotice from './AnalyticsConsentNotice';
+import { ANALYTICS_CONSENT_EVENT, trackMetric } from './analytics';
+import {
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  Clock3,
+  HeartPulse,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Waves,
+  Zap,
+} from 'lucide-react';
+
+type ResetIntent = 'overloaded' | 'stuck' | 'off-track' | 'balance';
+type PulseNeed = 'relief' | 'confidence' | 'fresh-start' | 'joy';
+type SavedLandingProgress = { intent: ResetIntent | null; minutes: 5 | 15 | 30; completedAt: string | null };
+
+const readLandingProgress = (): SavedLandingProgress => {
+  const empty: SavedLandingProgress = { intent: null, minutes: 15, completedAt: null };
+  try {
+    const saved = JSON.parse(localStorage.getItem('life-pulse-landing-progress-v1') || 'null') as Partial<SavedLandingProgress> | null;
+    if (!saved || typeof saved !== 'object') return empty;
+    const intent = ['overloaded', 'stuck', 'off-track', 'balance'].includes(String(saved.intent)) ? saved.intent as ResetIntent : null;
+    const minutes = saved.minutes === 5 || saved.minutes === 30 ? saved.minutes : 15;
+    const completedAt = typeof saved.completedAt === 'string' && Number.isFinite(Date.parse(saved.completedAt)) ? saved.completedAt : null;
+    return { intent, minutes, completedAt };
+  } catch {
+    return empty;
+  }
+};
+
+const resetOptions: Array<{
+  id: ResetIntent;
+  title: string;
+  detail: string;
+  shortLabel: string;
+  icon: typeof Waves;
+}> = [
+  { id: 'overloaded', title: 'Too much at once', detail: 'Too many things feel urgent.', shortLabel: 'OVERLOADED', icon: Waves },
+  { id: 'stuck', title: "Can't get started", detail: 'The first step feels hard.', shortLabel: 'STUCK', icon: Target },
+  { id: 'off-track', title: 'Day went sideways', detail: 'The old plan no longer fits.', shortLabel: 'OFF TRACK', icon: RotateCcw },
+  { id: 'balance', title: 'Something keeps slipping', detail: 'One area gets crowded out.', shortLabel: 'OUT OF BALANCE', icon: HeartPulse },
+];
+
+const resetAdvice: Record<ResetIntent, { title: string; body: string; next: string; park: string; protect: string; firstAction: string }> = {
+  overloaded: {
+    title: 'Choose one thing. Let the rest wait.',
+    body: 'One priority is enough to restart.',
+    next: 'Choose one real priority',
+    park: 'Smaller tasks can wait.',
+    protect: 'The outcome with the biggest consequence.',
+    firstAction: 'Start the next physical step on your top priority.',
+  },
+  stuck: {
+    title: 'Make the first step tiny.',
+    body: 'Start small. Keep the goal.',
+    next: 'Write the first physical action',
+    park: 'The pressure to finish it all now.',
+    protect: 'The goal—not the full workload.',
+    firstAction: 'Open it. Take one small step.',
+  },
+  'off-track': {
+    title: 'Change the plan—not the goal.',
+    body: 'Use the time you have now.',
+    next: 'Choose one realistic move',
+    park: 'The old timetable and catch-up list.',
+    protect: 'One outcome that still matters.',
+    firstAction: 'Drop one task that no longer fits. Start the useful one.',
+  },
+  balance: {
+    title: 'Give one quiet area some room.',
+    body: 'One small action is enough for today.',
+    next: 'Pick one quieter life area',
+    park: 'Trying to fix everything at once.',
+    protect: 'The area you do not want to neglect.',
+    firstAction: 'Give that area one small action today.',
+  },
+};
+
+const faqs = [
+  {
+    question: 'Can I try it before creating an account?',
+    answer: 'Yes. The first reset works on this device without signup, a card or an AI request. Create an account when you want to save and sync your progress.',
+  },
+  {
+    question: 'What does Premium add on day one?',
+    answer: 'Deep Expert gives a fuller review of the decision in front of you: compares options and trade-offs, recommends what to protect or postpone, and gives you a practical first move plus a seven-day test. It does not need months of history to help with today’s decision.',
+  },
+  {
+    question: 'Does Life Pulse invent personal patterns?',
+    answer: 'No. Pattern Replay and Monthly Direction Review use your recorded, sealed days. When the record is thin, Life Pulse says so instead of pretending to know you.',
+  },
+  {
+    question: 'Why not use Notes or a checklist?',
+    answer: 'For storing tasks, Notes may be enough. Life Pulse is for connecting plans with real outcomes, spotting repeated friction when there is enough evidence, and choosing a better next move. You do not need to plan or open it every day.',
+  },
+];
+
+export default function LandingPage() {
+  const [initialLandingProgress] = useState<SavedLandingProgress>(readLandingProgress);
+  const [resetIntent, setResetIntent] = useState<ResetIntent | null>(initialLandingProgress.intent);
+  const [nextMove, setNextMove] = useState('');
+  const [protectedOutcome, setProtectedOutcome] = useState('');
+  const [remainingMinutes, setRemainingMinutes] = useState<5 | 15 | 30>(initialLandingProgress.minutes);
+  const [resetCompletedAt, setResetCompletedAt] = useState<string | null>(initialLandingProgress.completedAt);
+  const [pulseIndex, setPulseIndex] = useState(-1);
+  const [pulseNeed, setPulseNeed] = useState<PulseNeed | null>(null);
+  const pulseMessages = [
+    'You are allowed to begin again without explaining the pause.',
+    'One small, honest move can change the shape of the next hour.',
+    'You do not have to solve everything to make today count.',
+    'A difficult moment is information, not your identity.',
+    'You can choose a lighter next step and still move forward.',
+  ];
+  const pulseRevealed = pulseIndex >= 0;
+  const pulseNeedMessages: Record<PulseNeed, { message: string; note: string }> = {
+    relief: { message: 'You do not have to untangle everything right now. One thing can wait while you catch your breath.', note: 'A little relief, chosen by you. No task or reward attached.' },
+    confidence: { message: 'You can take the next step without having the whole answer. Start with the part you can influence.', note: 'A confidence boost shaped by the feeling you chose.' },
+    'fresh-start': { message: 'A difficult start does not decide the rest of your day. Begin from the time and energy you have now.', note: 'A fresh start, without a catch-up list.' },
+    joy: { message: 'This moment can feel good without needing to earn its place. Stay with the spark for a moment.', note: 'A moment of joy, with nothing to prove.' },
+  };
+  const currentPulseMessage = pulseNeed ? pulseNeedMessages[pulseNeed] : null;
+  const revealPulse = () => {
+    void trackMetric('pulse_revealed');
+    setPulseIndex(current => current + 1);
+    setPulseNeed(null);
+    try { navigator.vibrate?.(12); } catch { /* Haptics are optional. */ }
+  };
+  useEffect(() => {
+    const recordLandingView = () => { void trackMetric('landing_view'); };
+    recordLandingView();
+    window.addEventListener(ANALYTICS_CONSENT_EVENT, recordLandingView);
+    return () => window.removeEventListener(ANALYTICS_CONSENT_EVENT, recordLandingView);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('life-pulse-landing-progress-v1', JSON.stringify({ intent: resetIntent, minutes: remainingMinutes, completedAt: resetCompletedAt }));
+    } catch { /* The reset still works when browser storage is unavailable. */ }
+  }, [resetIntent, remainingMinutes, resetCompletedAt]);
+
+  const startFreshReset = () => {
+    setResetCompletedAt(null);
+    setResetIntent(null);
+    setNextMove('');
+    setProtectedOutcome('');
+    setRemainingMinutes(15);
+    try {
+      localStorage.setItem('life-pulse-landing-progress-v1', JSON.stringify({ intent: null, minutes: 15, completedAt: null }));
+    } catch { /* The next reset remains usable without browser storage. */ }
+  };
+  const selectedAdvice = resetIntent ? resetAdvice[resetIntent] : null;
+  const protectedText = protectedOutcome.trim().slice(0, 160);
+  const parkForNow = !selectedAdvice ? '' : resetIntent === 'off-track'
+    ? 'The original timetable and any task that no longer fits the time you have left. Do not try to recover every missed item.'
+    : selectedAdvice.park;
+  const protectNow = protectedText || selectedAdvice?.protect || '';
+  const suggestedNextMove = !selectedAdvice ? '' : resetIntent === 'stuck'
+    ? protectedText
+      ? `Open the item you have been avoiding and spend ${remainingMinutes} focused minutes on the first physical step toward “${protectedText}”.`
+      : `Open the item you have been avoiding and spend ${remainingMinutes} focused minutes on its first physical step.`
+    : protectedText
+      ? `Give “${protectedText}” ${remainingMinutes} focused minutes. Start with the next physical action, then reassess instead of rebuilding the whole day.`
+      : resetIntent === 'off-track'
+        ? `Choose the one item with the nearest real consequence. Give its first physical step ${remainingMinutes} focused minutes; let the rest wait.`
+        : resetIntent === 'overloaded'
+          ? `Choose the one outcome that matters most, write its next physical step, and give that step ${remainingMinutes} focused minutes.`
+          : `Choose one small action in the area you want to protect and give it ${remainingMinutes} focused minutes.`;
+  const plannerHref = resetIntent
+    ? `/app?mode=reset&intent=${encodeURIComponent(resetIntent)}`
+    : '/app?mode=reset';
+
+  const continueToPlanner = () => {
+    void trackMetric('quick_reset_completed', { resetIntent: resetIntent || undefined });
+    void trackMetric('planner_opened');
+    const move = (nextMove.trim() || suggestedNextMove || selectedAdvice?.firstAction || '').slice(0, 160);
+    const completedAt = new Date().toISOString();
+    setResetCompletedAt(completedAt);
+    try {
+      // Completion is remembered separately from the private free-text handoff.
+      localStorage.setItem('life-pulse-landing-progress-v1', JSON.stringify({ intent: resetIntent, minutes: remainingMinutes, completedAt }));
+    } catch { /* The planner still opens if browser storage is unavailable. */ }
+    try {
+      // Same-tab handoff keeps private task text out of the URL and analytics.
+      sessionStorage.setItem('life-pulse-quick-reset-draft', move);
+      sessionStorage.setItem('life-pulse-quick-reset-brief', JSON.stringify({
+        intent: resetIntent,
+        remainingMinutes,
+        park: parkForNow,
+        protect: protectNow,
+        nextMove: move,
+      }));
+    } catch {
+      // The planner still opens if browser storage is unavailable.
+    }
+    window.location.assign(plannerHref);
+  };
+
+  return (
+    <div className="lp-landing">
+      <header className="lp-nav-wrap">
+        <nav className="lp-nav" aria-label="Main navigation">
+          <a className="lp-wordmark" href="/" aria-label="Life Pulse home">
+            <span className="lp-logo"><Activity size={22} strokeWidth={2.5} /></span>
+            <span>life<span>pulse</span></span>
+          </a>
+          <div className="lp-nav-links">
+            <a href="#quick-reset">Free reset</a>
+            <a href="#premium">Premium</a>
+          </div>
+          <a className="lp-nav-cta" href={resetCompletedAt ? '/app' : '#quick-reset'}>
+            {resetCompletedAt ? 'Open my planner' : 'Start free'} <ArrowRight size={15} />
+          </a>
+        </nav>
+      </header>
+
+      <main>
+        <section className="lp-hero lp-wrap">
+          <div className="lp-hero-copy">
+            <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> QUICK RELIEF · REAL-LIFE PROGRESS</div>
+            <h1>Your day went off track. <span>Recover what still matters.</span></h1>
+            <p className="lp-hero-lede">Choose what can wait, what to protect, and one next move that fits the time you have left. No catch-up marathon. No perfect routine.</p>
+            <div className="lp-hero-actions">
+              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Try the free reset <ArrowRight size={17} /></a>
+              <a className="lp-btn lp-btn-secondary" href="#premium">See Premium · $7.99/mo</a>
+            </div>
+            <div className="lp-trust-row">
+              <span><CheckCircle2 size={15} /> Try before signup</span>
+              <span><ShieldCheck size={15} /> No card to start</span>
+              <span><Clock3 size={15} /> No catch-up list</span>
+            </div>
+            <p className="lp-quiet-note">Use it when you need it. Missed days do not create a backlog.</p>
+          </div>
+
+          <div id="pulse-moment" className="lp-preview-wrap lp-pulse-moment-wrap" aria-label="Interactive Life Pulse Moment">
+            <div className="lp-preview-glow" />
+            <div className="lp-preview-card lp-recovery-preview lp-pulse-moment-card">
+              <div className="lp-preview-top">
+                <div><span className="lp-preview-kicker">A MOMENT JUST FOR YOU · FREE</span><h2>{pulseRevealed ? 'Stay with the lift.' : 'Let the day wait for a moment.'}</h2></div>
+                <span className="lp-preview-icon"><Sparkles size={19} /></span>
+              </div>
+              <button className={pulseRevealed ? 'lp-pulse-orb is-revealed' : 'lp-pulse-orb'} type="button" onClick={revealPulse} aria-label="Reveal or replay a Pulse Moment">
+                <span className="lp-pulse-orb-ring" /><span className="lp-pulse-orb-core"><Zap size={30} fill="currentColor" /></span><span className="lp-pulse-orb-spark">✦</span>
+              </button>
+              <div className="lp-pulse-message" aria-live="polite">
+                <span>{pulseRevealed ? 'YOUR PULSE MOMENT' : 'NO TASKS · NO SIGN-UP · NOTHING TO PROVE'}</span>
+                <strong>{pulseRevealed ? (currentPulseMessage?.message || pulseMessages[pulseIndex % pulseMessages.length]) : 'A little room to breathe before you do anything.'}</strong>
+                <small>{pulseRevealed ? (currentPulseMessage?.note || 'A positive pause. It does not award XP or create a task.') : 'Tap the glow. Let the next step wait.'}</small>
+              </div>
+              {pulseRevealed && (
+                <div className="lp-pulse-needs" role="group" aria-label="Choose what would help most right now">
+                  <span>WHAT WOULD HELP MOST RIGHT NOW?</span>
+                  <div>
+                    {([['relief', 'A little relief'], ['confidence', 'A confidence boost'], ['fresh-start', 'A fresh start'], ['joy', 'A moment of joy']] as const).map(([need, label]) => (
+                      <button key={need} type="button" className={pulseNeed === need ? 'selected' : ''} aria-pressed={pulseNeed === need} onClick={() => setPulseNeed(need)}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <button className="lp-pulse-replay" type="button" onClick={revealPulse}>{pulseRevealed ? 'One more spark' : 'Release my Pulse Moment'} <Sparkles size={15} /></button>
+              <p className="lp-pulse-honesty">Relief first. Progress when you are ready.</p>
+            </div>
+            <div className="lp-preview-floating"><span className="lp-float-signal" /><div><strong>One realistic move now. Better decisions over time.</strong><small>No perfect routine required</small></div></div>
+          </div>
+        </section>
+
+        <section id="quick-reset" className="lp-reset-section lp-wrap">
+          <div className="lp-section-heading">
+            <div className="lp-eyebrow">FREE · NO ACCOUNT REQUIRED</div>
+            <h2>What needs your attention?</h2>
+            <p>Pick the closest picture. We will make the next step clearer.</p>
+          </div>
+          {!resetCompletedAt && <div className="lp-reset-layout">
+            <div className="lp-reset-options" role="group" aria-label="Choose what you need help with">
+              {resetOptions.map(option => {
+                const Icon = option.icon;
+                return (
+                  <button key={option.id} type="button" className={`lp-reset-choice ${resetIntent === option.id ? 'selected' : ''}`} aria-pressed={resetIntent === option.id}
+                    onClick={() => { setResetIntent(option.id); setNextMove(''); setProtectedOutcome(''); void trackMetric('quick_reset_selected', { resetIntent: option.id }); }}>
+                    <span className="lp-reset-choice-icon"><Icon size={32} strokeWidth={1.8} /></span>
+                    <span className="lp-reset-choice-copy"><strong>{option.title}</strong><small>{option.detail}</small></span>
+                    <span className="lp-reset-choice-mark"><CheckCircle2 size={19} /></span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="lp-reset-result" aria-live="polite">
+              {selectedAdvice ? (
+                <>
+                  <div className="lp-reset-result-kicker"><Sparkles size={18} /> YOUR RESET</div>
+                  <h3>{selectedAdvice.title}</h3>
+                  <div className="lp-reset-visual-plan" aria-label="Your three-part reset">
+                    <article className="park">
+                      <span className="lp-reset-visual-icon"><RotateCcw size={28} /></span>
+                      <span className="lp-reset-visual-label">PARK</span>
+                      <strong>{parkForNow}</strong>
+                    </article>
+                    <article className="protect">
+                      <span className="lp-reset-visual-icon"><ShieldCheck size={28} /></span>
+                      <span className="lp-reset-visual-label">PROTECT</span>
+                      <strong>{protectNow}</strong>
+                    </article>
+                    <article className="move">
+                      <span className="lp-reset-visual-icon"><Target size={28} /></span>
+                      <span className="lp-reset-visual-label">DO NEXT</span>
+                      <strong>{nextMove.trim() || suggestedNextMove}</strong>
+                    </article>
+                  </div>
+                  <div className="lp-reset-time-choice" role="group" aria-label="Choose how much time you have">
+                    <span>YOUR TIME</span>
+                    {[5, 15, 30].map(minutes => (
+                      <button key={minutes} type="button" className={remainingMinutes === minutes ? 'selected' : ''} aria-pressed={remainingMinutes === minutes} onClick={() => setRemainingMinutes(minutes as 5 | 15 | 30)}>
+                        <strong>{minutes}</strong><small>MIN</small>
+                      </button>
+                    ))}
+                  </div>
+                  <details className="lp-reset-customize">
+                    <summary>Make it more personal <span>OPTIONAL</span></summary>
+                    <label className="lp-reset-task-label" htmlFor="lp-reset-protect">What must not slip?</label>
+                    <input id="lp-reset-protect" className="lp-reset-task-input" type="text" maxLength={160} value={protectedOutcome}
+                      onChange={event => setProtectedOutcome(event.target.value)} placeholder="One person, promise or outcome…" />
+                    <label className="lp-reset-task-label" htmlFor="lp-reset-next-move">Change the next move</label>
+                    <input id="lp-reset-next-move" className="lp-reset-task-input" type="text" maxLength={160} value={nextMove}
+                      onChange={event => setNextMove(event.target.value)} placeholder="Optional: write it your way…" />
+                  </details>
+                  <button className="lp-btn lp-btn-primary lp-btn-full" type="button" onClick={continueToPlanner}>Take this move to my planner <ArrowRight size={18} /></button>
+                  <small className="lp-reset-footnote">No account needed. Nothing is marked done until you do it.</small>
+                </>
+              ) : (
+                <>
+                  <div className="lp-reset-result-kicker"><Sparkles size={18} /> THREE SIMPLE STEPS</div>
+                  <h3>Pause. Protect. Move.</h3>
+                  <div className="lp-reset-preview-visuals" aria-label="Pause, protect, and take one move">
+                    <article><span><RotateCcw size={30} /></span><strong>PAUSE</strong></article>
+                    <article><span><ShieldCheck size={30} /></span><strong>PROTECT</strong></article>
+                    <article><span><Target size={30} /></span><strong>MOVE</strong></article>
+                  </div>
+                  <a className="lp-text-link" href="/app?mode=reset">Skip the reset <ArrowRight size={16} /></a>
+                </>
+              )}
+            </div>
+          </div>}
+          {resetCompletedAt && (
+            <div className="lp-reset-returning-card" role="status">
+              <div className="lp-reset-result-kicker"><CheckCircle2 size={16} /> YOUR FIRST RECOVERY IS COMPLETE</div>
+              <h3>Your recovery is ready in the planner.</h3>
+              <p>Pick up from today. You do not need to repeat the introduction or recreate yesterday’s decision.</p>
+              <div className="lp-reset-returning-actions">
+                <a className="lp-btn lp-btn-primary" href="/app">Open my planner <ArrowRight size={16} /></a>
+                <button className="lp-btn lp-btn-secondary" type="button" onClick={startFreshReset}>Start another reset <RotateCcw size={15} /></button>
+                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review · $7.99/mo</a>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <details className="lp-section lp-wrap lp-how-it-works" id="how-it-works">
+          <summary className="lp-section-heading lp-how-it-works-summary">
+            <span className="lp-eyebrow">HOW THE VALUE BUILDS</span>
+            <span className="lp-how-title" role="heading" aria-level={2}>A short loop. No daily attendance rule.</span>
+            <span className="lp-how-description">Reset when needed. Record what happened. Learn from real days. Adjust the next decision. Skip days without creating a backlog.</span>
+          </summary>
+          <div className="lp-steps-grid lp-steps-four">
+            <article className="lp-step-card"><div className="lp-step-top"><span>01</span><Target size={21} /></div><h3>Reset</h3><p>Choose one realistic move for the day you have.</p></article>
+            <article className="lp-step-card"><div className="lp-step-top"><span>02</span><CheckCircle2 size={21} /></div><h3>Record</h3><p>Mark what happened honestly. Misses are information, not judgment.</p></article>
+            <article className="lp-step-card"><div className="lp-step-top"><span>03</span><TrendingUp size={21} /></div><h3>Learn</h3><p>See repeated friction only after enough real history exists.</p></article>
+            <article className="lp-step-card"><div className="lp-step-top"><span>04</span><RotateCcw size={21} /></div><h3>Adjust</h3><p>Use the evidence to make the next move more realistic.</p></article>
+          </div>
+        </details>
+
+        <section className="lp-section lp-wrap lp-premium-section" id="premium">
+          <div className="lp-section-heading">
+            <div className="lp-eyebrow">FREE TO START · PREMIUM FOR THE FULL REVIEW</div>
+            <h2>Get a second mind on the decision that matters.</h2>
+            <p>The free reset helps with the immediate move. Premium challenges the options and trade-offs, recommends what to protect or postpone, then turns the decision into a seven-day experiment.</p>
+          </div>
+          <div className="lp-pricing-grid">
+            <article className="lp-price-card">
+              <div className="lp-price-top"><span>FREE</span><span className="lp-price-dot" /></div>
+              <h3>Make today more manageable.</h3>
+              <p>For a realistic next move and an honest record without a perfect routine.</p>
+              <div className="lp-price-amount">$0 <small>to start</small></div>
+              <ul>
+                <li><CheckCircle2 size={16} /> No-account Quick Reset</li>
+                <li><CheckCircle2 size={16} /> Daily check-ins and honest outcomes</li>
+                <li><CheckCircle2 size={16} /> Progress and earned milestones</li>
+              </ul>
+              <a className="lp-btn lp-btn-secondary lp-btn-full" href="/app">Start free <ArrowRight size={16} /></a>
+            </article>
+            <article className="lp-price-card lp-price-card-featured">
+              <div className="lp-price-top"><span>PREMIUM</span><span className="lp-best-value">DEEPER REASONING</span></div>
+              <h3>Turn a difficult choice into a tested direction.</h3>
+              <p>For a fuller review now, followed by learning from what actually happens.</p>
+              <div className="lp-price-amount">$7.99 <small>/ month</small></div>
+              <div className="lp-annual-note">Or $59.99/year · billed annually</div>
+              <ul>
+                <li><CheckCircle2 size={16} /> Deep Expert compares options and costs today</li>
+                <li><CheckCircle2 size={16} /> Clear recommendation: protect, park and first move</li>
+                <li><CheckCircle2 size={16} /> Editable seven-day Strategy Lab experiment</li>
+                <li><CheckCircle2 size={16} /> Replay and Monthly Direction Review from real records</li>
+              </ul>
+              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium <ArrowRight size={16} /></a>
+              <small className="lp-price-disclaimer">Recurring subscription. Cancel or manage billing through the secure customer portal. AI requests have usage limits.</small>
+            </article>
+          </div>
+          <p className="lp-pricing-honesty">Deep Expert works from day one. Personal patterns become more useful as your own sealed history grows.</p>
+        </section>
+
+        <section className="lp-faq-section">
+          <div className="lp-wrap lp-faq-layout">
+            <div className="lp-faq-intro"><div className="lp-eyebrow">BE CLEAR BEFORE YOU COMMIT</div><h2>Four useful answers.</h2><p>No inflated promises. See what the product does before you decide.</p></div>
+            <div className="lp-faq-list">{faqs.map(item => <details key={item.question}><summary>{item.question}<span>+</span></summary><p>{item.answer}</p></details>)}</div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="lp-footer lp-wrap">
+        <a className="lp-wordmark" href="/" aria-label="Life Pulse home"><span className="lp-logo"><Activity size={20} /></span><span>life<span>pulse</span></span></a>
+        <span>Feel lighter now. Build self-trust. Learn from real outcomes.</span>
+        <div><a href="/app">Open app</a><a href="#premium">Premium · $7.99/mo</a></div>
+      </footer>
+      <AnalyticsConsentNotice />
+    </div>
+  );
+}
