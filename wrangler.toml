@@ -5,12 +5,12 @@ compatibility_date = "2026-10-11"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "life-pulse-prod"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_name = "life-pulse-db"
+database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"
 
 [vars]
 # Must match the projectId used in the VITE_FIREBASE_* web configuration.
-FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+FIREBASE_PROJECT_ID = "life-pulse-a48a8"
 DODO_ENVIRONMENT = "test_mode"
 # Replace these with Dodo test-mode product IDs; use live-mode IDs before going live.
 DODO_PREMIUM_PRODUCT_ID = "pdt_0NksHal3sXrCqCRxf6I4N"
