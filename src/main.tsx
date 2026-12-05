@@ -4,6 +4,7 @@ import App from './App';
 import LandingPage from './LandingPage';
 import MetricsDashboard from './MetricsDashboard';
 import './styles.css';
+import './experienceRefresh.css';
 
 const isAppRoute = window.location.pathname === '/app' || window.location.pathname.startsWith('/app/');
 const isMetricsRoute = window.location.pathname === '/metrics' || window.location.pathname.startsWith('/metrics/');

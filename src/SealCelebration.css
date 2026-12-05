@@ -1,0 +1,63 @@
+.seal-celebration {
+  position: fixed;
+  z-index: 2100;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.seal-celebration-message {
+  position: absolute;
+  top: max(22px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 2;
+  max-width: calc(100% - 28px);
+  padding: 11px 17px;
+  border: 1px solid rgba(170, 255, 220, .3);
+  border-radius: 999px;
+  color: #eafff5;
+  background: rgba(7, 42, 41, .92);
+  box-shadow: 0 10px 35px rgba(0, 0, 0, .28), 0 0 25px rgba(94, 227, 183, .15);
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: .14em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: seal-message-out 1.75s ease forwards;
+}
+.seal-celebration-message i { color: #8bf0cb; font-style: normal; }
+.seal-ribbon {
+  position: absolute;
+  top: -28px;
+  width: 8px;
+  height: 19px;
+  border-radius: 3px;
+  opacity: 0;
+  transform-origin: center;
+  animation-name: seal-ribbon-fall;
+  animation-timing-function: cubic-bezier(.22,.62,.36,1);
+  animation-fill-mode: forwards;
+}
+.seal-ribbon-0 { background: #7ce7c1; }
+.seal-ribbon-1 { background: #82dfff; width: 6px; height: 22px; }
+.seal-ribbon-2 { background: #f5d889; width: 9px; height: 16px; }
+.seal-ribbon-3 { background: #c4a5ff; width: 6px; height: 20px; }
+.seal-ribbon-4 { background: #ff9fba; width: 8px; height: 15px; }
+.seal-ribbon-5 { background: #9af2df; width: 5px; height: 23px; }
+.seal-ribbon-6 { background: #fff0ac; width: 7px; height: 18px; }
+.seal-ribbon-7 { background: #8fb5ff; width: 9px; height: 20px; }
+@keyframes seal-ribbon-fall {
+  0% { opacity: 0; transform: translate3d(0, -14px, 0) rotate(0deg); }
+  10% { opacity: .95; }
+  72% { opacity: .9; }
+  100% { opacity: 0; transform: translate3d(18px, 105vh, 0) rotate(540deg); }
+}
+@keyframes seal-message-out {
+  0% { opacity: 0; transform: translate(-50%, -10px) scale(.94); }
+  14% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  72% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -7px) scale(.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seal-ribbon { display: none; animation: none; }
+  .seal-celebration-message { animation: none; opacity: 1; }
+}

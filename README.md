@@ -76,12 +76,12 @@ The product thesis is now **recover what matters when the day goes off track** r
 
 ## Current release focus
 
-This source includes the pleasure-first Pulse Moment, four-path daily check-in, fair rolling Continuity Score, and monthly Life History archive. See `docs/RELEASE_NOTES_2026-11-17.md` and `docs/SOURCE_PARITY_AUDIT_2026-11-17.md` for the exact scope, test results and remaining staging blockers.
+This source includes the pleasure-first Pulse Moment, planner-first Today experience, fair rolling Continuity Score, and monthly Life History archive. Today keeps planning immediately available; completed moves and XP come from genuine task outcomes, not self-reported wins. See `docs/RELEASE_NOTES_2026-11-17.md` and `docs/SOURCE_PARITY_AUDIT_2026-11-17.md` for historical scope, test results and remaining staging blockers.
 
 
 ## 20 November toolchain and parity update
 
-The current Cloudflare source includes the separate AppDeploy product experiences implemented natively for Pages: the connected daily check-in and recovery flows, a real-history Monthly Direction Review with lane distribution, consent-based pseudonymous funnel measurement and a private `/metrics` founder report. Renewal handling distinguishes payment attempts from subscription lifecycle events and fails closed when Dodo subscription references are malformed, multiple, or contradictory.
+The current Cloudflare source includes the recovery flows, a real-history Monthly Direction Review with lane distribution, consent-based pseudonymous funnel measurement and a private `/metrics` founder report. Legacy daily check-in records remain compatible with account sync. Renewal handling distinguishes payment attempts from subscription lifecycle events and fails closed when Dodo subscription references are malformed, multiple, or contradictory.
 
 The build toolchain uses Vite 8.3.8, `@vitejs/plugin-react` 6.3.0, React 19.3.1, current Cloudflare Workers types and Wrangler 4.166.0. Build and type-check must be completed by the included GitHub Actions workflow after the project dependencies are installed; this archive does not claim a dependency-backed build succeeded in the preparation environment.
 

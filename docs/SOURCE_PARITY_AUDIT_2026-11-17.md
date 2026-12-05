@@ -4,15 +4,15 @@
 
 - **AppDeploy:** Life Pulse v82 (`1794934100745`), deployed and reporting `ready`; the latest QA snapshot reported no frontend or network errors.
 - **Cloudflare source:** this ZIP contains the current React/Vite + Firebase + Cloudflare Pages Functions + D1 + Dodo source. It is not a Cloudflare production deployment.
-- **Objective work completed in both builds:** fair rolling Continuity scoring and a persistent monthly Life History archive. The Cloudflare source additionally now contains the pleasure-first landing Pulse Moment, the four-path Today check-in hub, and persistent landing reset choices that were present in the AppDeploy preview but missing from the earlier ZIP.
+- **Objective work completed in both builds:** fair rolling Continuity scoring and a persistent monthly Life History archive. The Cloudflare source also contains the pleasure-first landing Pulse Moment, a planner-first Today experience with an optional first-use Pulse Moment, and persistent landing recovery choices.
 
 ## User-facing feature parity
 
 | Area | AppDeploy v82 | Cloudflare source in this ZIP |
 |---|---|---|
 | Relief-first landing Pulse Moment, reveal and replay | Present | Present |
-| First-use Today Pulse Moment before planning | Present | Present |
-| Four daily paths: Take stock, Reset direction, Plan a move, Celebrate a win | Present | Present |
+| Planner-first Today with an optional first-use Pulse Moment | Not changed by this overlay | Present |
+| Real planner outcomes; no free-text self-reported win path | Not changed by this overlay | Present |
 | Landing reset intent/time persistence | Present | Present |
 | Rolling 30-day Continuity Score | Present | Present |
 | Recovery credit when there is no gap to recover from | Present | Present |

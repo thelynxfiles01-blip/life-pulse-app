@@ -1,9 +1,9 @@
 # Continuity and Life History update — 17 November 2026
 
-This release aligns the customer-facing desirability and continuity experience across the AppDeploy preview and Cloudflare/Firebase source.
+This historical release aligned the customer-facing desirability and continuity experience across the AppDeploy preview and Cloudflare/Firebase source. The current experience-refresh overlay updates this repository's Cloudflare source only; it does not change the separate AppDeploy preview.
 
 - A visitor receives a free, tap-revealed Pulse Moment before being asked to plan. It can be replayed and does not create tasks or award XP.
-- Today offers four connected daily paths: Take stock, Reset direction, Plan a move, and Celebrate a win. Daily check-ins persist locally and are included in account sync.
+- Today is planner-first: new visitors may reveal one optional Pulse Moment, then can use the real planner immediately without selecting a check-in path. Recommendations—not a manual Reset direction tile—guide the next move. Only real planner tasks marked `Did it` count as completed moves; no free-text self-reported win path exists. Legacy daily check-in records remain readable and included in account sync.
 - Landing reset intent and selected time choices persist across refresh; the landing-choice persistence does not store optional private free-text fields.
 - Continuity uses a rolling 30-calendar-day window of unique sealed-day records. Recorded-day rhythm contributes 65%, active weeks 25%, and recovery 10%.
 - Recovery is neutral/full when there was no 2+ day gap to recover from. When a gap occurred, the recovery component reflects the share of gaps followed by a completed move. A consistent user is not penalized for never needing recovery.

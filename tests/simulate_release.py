@@ -173,9 +173,9 @@ def main():
           "session-start metric is typed in the client and accepted by the API allow-list")
     check("Premium decision support is not configured yet" in API and "GROQ_API_KEY" in API and "GONKAROUTER_API_KEY" in API,
           "paid checkout is blocked unless at least one Premium AI provider is configured")
-    check("REPLACE_WITH_D1_DATABASE_ID" in (ROOT / "wrangler.toml").read_text() and 'DODO_ENVIRONMENT = "test_mode"' in (ROOT / "wrangler.toml").read_text(),
-          "package remains in test mode and still requires environment-specific setup")
     wrangler = (ROOT / "wrangler.toml").read_text()
+    check('database_name = "life-pulse-db"' in wrangler and 'database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"' in wrangler and 'DODO_ENVIRONMENT = "test_mode"' in wrangler,
+          "production D1 remains correctly configured while Dodo is kept in test mode")
     check('DODO_PREMIUM_PRODUCT_ID = "pdt_0NksHal3sXrCqCRxf6I4N"' in wrangler and "pdt_0NksHal3sXrCqCRxf6I4NN" not in wrangler,
           "monthly Dodo product ID matches the supplied identifier exactly")
     dev_vars_example = (ROOT / ".dev.vars.example").read_text()
@@ -211,8 +211,9 @@ def main():
           "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
     check(LANDING.count("question:") == 4,
           "landing FAQ is limited to four focused questions")
-    check(LANDING.find("lp-pulse-moment-wrap") < LANDING.find('id="quick-reset"') < LANDING.find('id="premium"') and "earnedBadgeIds" in APP and "Weekly Balance" in APP,
-          "first-visit sequence delivers relief before action, then earned progress and evidence-based protection")
+    check(LANDING.find("lp-pulse-moment-wrap") < LANDING.find('id="quick-reset"') < LANDING.find('id="premium"')
+          and "earnedBadgeIds" in APP and "Balance your week, not every minute." in APP,
+          "first-visit sequence delivers relief before action, then earned progress and weekly balance guidance")
     check('id="premium"' in LANDING and 'href="#premium"' in LANDING and "$59.99/year" in LANDING,
           "Premium pricing is reachable from the hero and shows both monthly and annual prices")
     check("lp-steps-four" in LANDING and "Reset" in LANDING and "Adjust" in LANDING,
@@ -231,8 +232,9 @@ def main():
           "recovery brief carries the protected outcome and chosen time window in same-tab session storage")
     check("nextMove.trim() || suggestedNextMove" in LANDING and "Take this move to my planner" in LANDING,
           "blank optional text still carries the time-sized suggested action into the planner")
-    check("EXAMPLE DATA · NOT A REAL USER" not in LANDING and "EXAMPLE DATA · NOT A REAL USER" in APP and "that is not proof of cause" in APP,
-          "public landing avoids sample statistics while the in-app illustrative Premium report is labelled honestly")
+    check("EXAMPLE DATA · NOT A REAL USER" not in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in APP
+          and "premium-example-report" not in APP,
+          "landing and Premium avoid static illustrative user statistics")
     handoff = (ROOT / "src/quickResetHandoff.ts").read_text()
     check("readQuickResetDraft" in handoff and "readQuickResetBrief" in handoff and "clearQuickResetHandoff" in handoff,
           "same-tab Quick Reset handoff uses separate pure readers and post-mount cleanup")
@@ -243,7 +245,7 @@ def main():
     check("const [resetRequested, setResetRequested]" in APP and "resetRequested || (!firstUseDismissed" in APP,
           "explicit Quick Reset also works for returning users whose day is not sealed")
     check("clearResetRoute();" in APP and "params.delete('mode')" in APP and "params.delete('intent')" in APP,
-          "dismissing or sealing a Quick Reset clears its URL state to prevent re-opening on refresh")
+          "saving a first move or sealing a Quick Reset clears its URL state to prevent re-opening on refresh")
     check("if (resetRequested && sealedToday) clearResetRoute()" in APP,
           "sealed-day reset links clear immediately and cannot unexpectedly reopen the next day")
     check("No catch-up list" in LANDING and "Missed days do not create a backlog" in LANDING,
@@ -252,26 +254,27 @@ def main():
           "product copy honestly acknowledges when a simpler alternative is enough")
     check("relief first" in LANDING.lower() and "self-trust" in LANDING.lower(),
           "intended emotional outcome is expressed as relief, agency and self-trust")
-    check("Life Score tracks recorded follow-through, not your worth." in APP and "Follow-through, not a grade of you" in APP,
+    check("Follow-through, not a grade of you" in APP and "Life Score" in APP,
           "Life Score is explicitly not framed as a whole-person worth score")
-    check("Weekly Balance" in APP and "there is no need to touch every lane daily" in APP,
+    check("Balance your week, not every minute." in APP and "You do <b>not</b> need all seven every day." in APP,
           "Balance is described as weekly coverage rather than a seven-task daily quota")
-    check("first-use-reset" in APP and "const isFirstUse = tab === 'today' && !sealedToday" in APP,
-          "fresh app sessions use a focused first-move flow instead of the complete dashboard")
+    check("daily-hub-pulse" in DAILY_HUB and "id=\"today-plan\"" in APP and "const isFirstUse = tab === 'today' && !sealedToday" in APP,
+          "fresh app sessions see an optional Pulse Moment and an immediately available first-move planner")
     check("!isFirstUse && (" in APP and "first-use-plan-panel .add-row" in (ROOT / "src/styles.css").read_text(),
           "first move hides priority configuration and keeps a compact responsive input row")
-    check("setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP,
-          "new users can skip the intro and keep that choice on the device")
+    check("saveDailyCheckIn('plan', 'Saved a move today')" in APP and "setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP,
+          "saving a first real move ends the first-use state and persists that state on the device")
     check("!isFirstUse && (" in APP and "((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)" in APP,
           "first-use seal action appears only after there is a real move/challenge and no pending outcomes")
-    check("isFirstUse && !(resetRequested && resetIntent)" in APP,
-          "planner does not repeat the intent chooser after the landing Quick Reset already selected one")
+    check("isFirstUse && !(resetRequested && resetIntent)" not in APP and "first-reset-options" not in APP,
+          "Today has no manual reset-intent chooser after the optional Pulse Moment")
     check("Your first move is saved." in APP and "Your recovery move is ready." in APP and "Now try the move—not another planning session." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
     check("{isFirstUse ? 'Use this move' : 'Add'}" in APP and "Move saved. Go try it; when you return" in APP,
           "first move CTA and post-save feedback make the next behavior clear")
-    check("premium-example-report" in APP and "EXAMPLE DATA · NOT A REAL USER" in APP and "that is not proof of cause" in APP,
-          "Premium screen demonstrates evidence, careful interpretation and an experiment without claiming causation")
+    check("premium-monthly-review" in APP and "latestLifeMonth.sealedDays" in APP
+          and "premium-example-report" not in APP,
+          "Premium history review uses recorded account evidence instead of static sample statistics")
     check("const XP_PER_COMPLETED_MOVE = 15" in APP and "updateXpLedger(current => current.rewardedTaskIds.includes(task.id)" in APP and "setRewardFlash({ amount: earned, label: 'REAL MOVE COMPLETE' })" in APP and "+${earned} XP earned" in APP,
           "completed move earns and visibly announces XP immediately, before day sealing")
     check("const XP_PER_CHALLENGE_COMPLETION = 50" in APP and "const XP_PER_SEALED_DAY = 25" in APP and "const dayXpEarned = todayCompleted * XP_PER_COMPLETED_MOVE" in APP and "xpEarned: dayXpEarned" in APP,
@@ -319,24 +322,30 @@ def main():
     reflection_start = APP.find('placeholder="End-of-day reflection (optional)', footer_start)
     check(carryover_start >= 0 and footer_guard > carryover_start and footer_start > footer_guard and reflection_start > footer_start,
           "first-use screen hides the weekly signal footer and reflection until the visitor is ready")
-    check("isFirstUse ? 'Start from where you are.'" in APP and "QUICK RESET · NO ACCOUNT NEEDED" in APP and "{isFirstUse ? (" in APP,
-          "first-use header uses clear language and hides navigation/account prompts until user skips")
-    check("first-use-premium-link" in APP and "Premium · $7.99/month" in APP and "setTab('premium')" in APP,
-          "first-use screen keeps Premium discoverable without crowding the first action")
-    check("Today’s next move uses your current workload and outcomes." in APP and "Tomorrow uses recorded outcomes—not a claimed pattern from missing data." in APP and "Weekly Balance; there is no need to touch every lane daily." in APP,
-          "daily return value is shown as today's action, tomorrow's evidence-based handoff, and weekly balance")
-    check("Premium gives you Deep Expert to challenge today’s trade-off" in APP and "Pattern Replay becomes personal only as your own sealed days accumulate." in APP,
-          "Premium is positioned around an immediate decision review while personal patterns remain evidence-limited")
+    check("isFirstUse ? 'Start from where you are.'" in APP and "ONE REAL MOVE · NO ACCOUNT NEEDED" in APP and "{isFirstUse ? (" in APP,
+          "first-use header uses clear language and hides navigation/account prompts until the first move is saved")
+    check("<PremiumInvite" in APP and "onUpgrade={() => void startCheckout('monthly')}" in APP
+          and APP.index('id="today-plan"') < APP.index("<PremiumInvite"),
+          "Today offers secure monthly Premium checkout only after the actual planner")
+    check("Life Pulse is using today's load and your recent evidence to decide what deserves attention first." in APP
+          and "Nothing is inferred from days you missed." in APP
+          and "Balance your week, not every minute." in APP,
+          "the Today recommendation and tomorrow handoff are grounded in real evidence, with weekly Balance guidance")
+    check("A second mind for the choices that matter." in APP
+          and "Deep Expert weighs your real options today. As your record grows, the guidance becomes more personal." in APP
+          and "Pattern Replay gets more specific as evidence grows." in APP,
+          "Premium has a concise current-decision message while personal patterns remain evidence-limited")
     check("base: '/'" in (ROOT / "vite.config.ts").read_text(),
           "build uses root-based assets so /app/ does not resolve assets beneath /app/")
     check("DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode." in API,
           "checkout refuses an ambiguous Dodo environment rather than silently defaulting to test")
     check("return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`" in API,
           "checkout success route returns to the planner Premium screen rather than the landing page")
-    check(APP.count("<section className={`premium-home-signal") == 1 and "Explore Premium · $7.99/month" in APP,
-          "Home contains one, not duplicated, Free/Premium return-value panel")
-    check("onClick={() => void askExpert()}" in APP and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : expertQuestion" in APP,
-          "Expert button clicks never pass React events into the text-question handler")
+    check("premium-home-signal" not in APP and "<PremiumInvite" in APP,
+          "Today uses the concise after-planner Premium invitation instead of a duplicate explanation panel")
+    check("askExpert(expertDraft, true)" in APP and "askExpert(decisionRoomDraft)" in APP
+          and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : ''" in APP,
+          "Expert forms pass question text explicitly without event-shaped handler arguments")
     check("typeof providerAdvice === 'string' && providerAdvice.trim()" in APP,
           "non-string AI advice is handled without a trim runtime exception")
     check((ROOT / "docs/COMPETITOR_AUDIT.md").exists() and (ROOT / "tests/20_SKEPTICAL_VIEWER_SIMULATIONS.md").exists(),
@@ -356,22 +365,38 @@ def main():
           "landing completion marker follows the authenticated account through the existing D1 memory sync")
     check('className="lp-section lp-wrap lp-how-it-works" id="how-it-works">' in LANDING and "A short loop. No daily attendance rule." in LANDING,
           "the four-step explainer is collapsed by default so visitors can act before reading the long explanation")
-    check("premium-decision-difference" in APP and "A fuller decision review" in APP and "opportunity costs" in API,
-          "Premium shows a concrete deeper-reasoning difference rather than only a feature list")
+    check("premium-decision-room" in APP and 'id="premium-plans"' in APP
+          and "premium-decision-difference" not in APP
+          and all(section not in APP for section in ["premium-wow", "premium-example-report", "premium-intelligence-preview", "premium-proof"])
+          and "onClick={() => void startCheckout('monthly')}" in APP
+          and "onClick={() => void startCheckout('annual')}" in APP,
+          "Premium keeps the Decision Room, direct plan checkout and pricing without redundant static promo sections")
     check("const synced = await syncAccountMemory(user)" in APP and "Premium checkout was paused because your existing Life Pulse could not be backed up yet" in APP,
           "existing local progress must sync successfully before a newly authenticated checkout proceeds")
     check("pulseNeedMessages" in LANDING and "A confidence boost" in LANDING and "A moment of joy" in LANDING,
           "first Pulse Moment allows a one-tap user-selected emotional need")
     check("new URL('/app', window.location.origin).toString()" in APP and "OPEN YOUR PLANNER" in APP and "url: plannerUrl" in APP and "navigator.canShare(shareData)" in APP,
           "share image includes a visible planner address and the native share payload carries a real URL")
-    check("conversation: expertTurns.slice(-8)" in APP and "premium-decision-room" in APP and "Get my free decision read" in APP,
-          "day-one free Decision Room and multi-turn Expert conversation are present")
+    check("conversation: expertTurns.slice(-8)" in APP and APP.count("expertTurns.slice(-2).map") == 2
+          and "premium-decision-room" in APP and "Get my free decision read" in APP,
+          "Decision Room preserves recent AI context while both transcripts show only the latest question and answer")
     check("outcome: task.outcome" in APP and "conversationSummary" in API and "slice(0, 30)" in API,
           "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
-    check("daily-hub-pulse" in DAILY_HUB and all(label in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"]),
-          "Today presents the Pulse Moment before four connected daily paths")
-    check("does not award points" in DAILY_HUB and "Missed days do not create a catch-up list" in DAILY_HUB,
-          "Pulse Moment does not award points and missed days create no catch-up list")
+    check("daily-hub-pulse" in DAILY_HUB and "Reveal a Pulse Moment" in DAILY_HUB
+          and 'id="today-plan"' in APP and "<PremiumInvite" in APP
+          and APP.index('id="today-plan"') < APP.index("<PremiumInvite"),
+          "the optional first-use Pulse Moment leads directly to the real planner and the Premium invite follows it")
+    check(all(label not in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"])
+          and "recordPastWin" not in APP and "expert-questions" not in APP and "tune-panel" not in APP,
+          "retired check-in paths, self-reported wins and automatic Expert quick questions are absent")
+    seal_start = APP.index("const sealDay = () => {")
+    seal_end = APP.index("\n  const buildWeek", seal_start)
+    seal_action = APP[seal_start:seal_end]
+    check(seal_action.index("if (pendingOutcomes") < seal_action.index("setSealCelebration(true)")
+          and "playSealHurray()" in seal_action and "haptic([28, 24, 18, 36, 48])" in seal_action
+          and "haptic(outcome === 'did' ? [16, 25, 12] : [9])" in APP
+          and "onPointerDown" not in APP,
+          "only a validated seal celebrates, and haptics are action-specific rather than global")
     check("daily-checkins-v1" in APP and "dailyCheckIns" in APP and "remote.dailyCheckIns" in APP,
           "daily check-in records persist locally and restore through account sync")
     check("recordLifeHistoryDay" in APP and "lifeHistoryArchive" in APP and "remote.lifeHistoryArchive" in APP,

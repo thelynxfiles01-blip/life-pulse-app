@@ -29,7 +29,7 @@ The public landing page is deliberately shorter: a concrete off-track-day promis
 
 ## Updated first-session and continuity experience
 
-The first screen now offers a pleasure-first Pulse Moment: a tap-revealed positive pause with replay, no task creation, no XP award, and no sign-up requirement. The Today workspace then offers four connected paths: Take stock, Reset direction, Plan a move, and Celebrate a win. Check-ins are saved locally and included in signed-in account sync. Landing recovery intent and time choices persist across refresh; personal free-text fields are not stored by that landing-choice persistence.
+The first screen offers an optional, tap-revealed Pulse Moment; the real planner is immediately available without choosing a check-in path. Life Pulse recommendations adjust direction instead of a manual Reset direction tile, and a completed move is recorded only from a real planner task marked `Did it`—there is no self-reported win form. Existing daily check-in records remain readable and included in signed-in account sync. Landing recovery intent and time choices persist across refresh; personal free-text fields are not stored by that landing-choice persistence.
 
 The Journey screen now explains a fair rolling 30-day Continuity Score. It uses recorded days, active weeks and successful return wins after gaps. When no recovery gap occurred, the recovery component is neutral/full rather than a penalty. Display credits are capped at 12 recorded days and four active weeks, while the actual counts remain visible. Missed days do not remove XP or lifetime milestones.
 

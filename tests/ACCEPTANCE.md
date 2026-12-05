@@ -5,13 +5,14 @@
 - [ ] The decision displays “Park for now / Protect / Next N minutes” and creates one concrete first action.
 - [ ] Leaving optional text blank still carries the suggested action into the planner.
 - [ ] The same-tab handoff transfers the brief and action without putting private task text in the URL or analytics.
-- [ ] On a fresh account/device, Today first shows the free Pulse Moment before tasks or planning; after reveal, the four paths (Take stock, Reset direction, Plan a move, Celebrate a win) are available, and the advanced dashboard/challenge panels remain secondary.
+- [ ] On a fresh account/device, Today may show one optional Pulse Moment, and the real planner is immediately available without a check-in selection; there are no four-path tiles, manual reset menu or self-reported win form.
 - [ ] A landing-page intent is not asked again in the planner; the transferred Park / Protect / Next Move brief appears above the task input and explains that the move is ready.
 - [ ] “Use this move” saves a real action and explains that the next step is to try it and later record the honest outcome.
 - [ ] The first day can still be completed and sealed while the starter flow is visible, but the primary seal action is hidden until a move/challenge exists and every task outcome is resolved.
-- [ ] User can skip onboarding and open the full planner; the choice persists on that device.
+- [ ] The Pulse Moment is optional and does not gate planning; returning visitors land on the normal Today view.
 - [ ] The first Pulse Moment can be replayed, creates no task and grants no XP; reduced-motion preferences disable non-essential orb animation.
-- [ ] Landing reset intent/time choices and daily check-in records survive reload; check-ins restore through account sync without syncing private free-text landing fields.
+- [ ] Landing recovery intent/time choices and legacy daily check-in records survive reload; legacy check-ins restore through account sync without syncing private free-text landing fields.
+- [ ] Completed moves and XP come only from genuine planner outcomes; no manually typed accomplishment can create a completed task or XP.
 - [ ] Daily planning is explicitly optional; no missing-day catch-up list, streak threat, or guilt copy is introduced.
 - [ ] Life Score is explained as follow-through, not a measure of worth, health, happiness or identity.
 - [ ] Balance is explained as a weekly signal; no daily requirement to touch all seven life areas.

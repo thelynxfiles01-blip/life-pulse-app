@@ -1,0 +1,92 @@
+/* Global UX polish. Import after src/styles.css so these focused overrides win. */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 18px;
+}
+
+.glass {
+  border-radius: 28px;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+
+/* The Life Score / Balance donut gets a genuinely rounded progress endpoint. */
+.donut {
+  --donut-cap-offset: 68px;
+  isolation: isolate;
+}
+.donut::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  border-radius: 50%;
+  opacity: var(--cap-opacity, 1);
+  background: #59ddff;
+  box-shadow: 0 0 9px rgba(89, 221, 255, .55), 0 0 18px rgba(89, 221, 255, .24);
+  transform: rotate(var(--progress-angle, 0deg)) translateY(calc(-1 * var(--donut-cap-offset)));
+  pointer-events: none;
+}
+.balance-donut::before {
+  background: #5ce6b2;
+  box-shadow: 0 0 9px rgba(92, 230, 178, .58), 0 0 18px rgba(92, 230, 178, .24);
+}
+
+/* Compact optional Expert disclosure when App.tsx places it below the planner. */
+.expert-disclosure {
+  overflow: hidden;
+  border: 1px solid rgba(150, 190, 207, .14);
+  border-radius: 24px;
+  background: rgba(7, 20, 33, .72);
+}
+.expert-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 54px;
+  padding: 15px 18px;
+  color: #c7e6e0;
+  font-size: 12px;
+  font-weight: 850;
+  cursor: pointer;
+  list-style: none;
+}
+.expert-disclosure > summary::-webkit-details-marker { display: none; }
+.expert-disclosure > summary::after { content: '+'; color: #89e8c8; font-size: 20px; line-height: 1; }
+.expert-disclosure[open] > summary::after { content: '−'; }
+.expert-disclosure .expert-panel-content { padding: 0 16px 16px; }
+.expert-disclosure .expert-panel-content > p { color: #9fb5c2; font-size: 12px; line-height: 1.5; }
+.expert-disclosure .expert-chat-thread,
+.expert-disclosure .premium-chat-thread { max-height: 360px; overflow: auto; overscroll-behavior: contain; }
+
+.premium-page .premium-hero-copy { max-width: 640px; }
+.premium-page .premium-hero-cta { margin-top: 18px; }
+.premium-page .premium-decision-room { border-radius: 28px; }
+.premium-page .premium-decision-form textarea { border-radius: 18px; }
+.premium-page .premium-plan-card { border-radius: 27px; }
+
+/* Lower repaint cost while scrolling on smaller devices. */
+@media (max-width: 760px) {
+  html { scroll-padding-top: 12px; }
+  .glass {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .stack { gap: 12px; }
+  .grid2 { gap: 12px; }
+  .score-stack .donut {
+    width: min(150px, 43vw);
+    --donut-cap-offset: calc(min(150px, 43vw) / 2 - 6.5px);
+  }
+  .panel { border-radius: 25px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .premium-invite-cta { transition: none; }
+}
