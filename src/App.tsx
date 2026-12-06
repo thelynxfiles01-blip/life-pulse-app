@@ -9,7 +9,7 @@ import PremiumInvite from './PremiumInvite';
 import SealCelebration from './SealCelebration';
 import { buildLifeHistoryArchive, recordLifeHistoryDay, summarizeLifeHistory, type LifeHistoryMonth } from './lifeHistory';
 import { auth, createAccount, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
-import { DEFAULT_ROAST_MODE, normalizeRoastMode, type RoastMode } from './personality';
+import { DEFAULT_ROAST_MODE, lifePulseRecordedLine, normalizeRoastMode, type RoastMode } from './personality';
 import {
   BarChart3,
   CalendarDays,
@@ -317,9 +317,19 @@ const dailyBrief = (
   completed: number,
   load: number,
   balance: number | null,
-  score: number
+  score: number,
+  roastMode: RoastMode
 ) => {
   const seed = daySeed() + history.length * 17 + tasks.length * 11 + completed * 23;
+  const missed = tasks.filter(isMissedTask).length;
+  const pending = tasks.filter(isPendingTask).length;
+  const recordedLine = lifePulseRecordedLine(roastMode, {
+    completed,
+    missed,
+    pending,
+    sealedDays: history.length,
+    load,
+  });
   const lead = tasks.find(task => isPendingTask(task) && task.priority === 'high') ||
     tasks.find(task => isPendingTask(task));
 
@@ -352,8 +362,8 @@ const dailyBrief = (
         seed
       ),
       detail: lead
-        ? `Start with “${lead.text}”. The rest can stay visible without all becoming urgent.`
-        : 'Use Optimize My Day to protect the few moves that deserve the first part of your attention.',
+        ? `${recordedLine ? `${recordedLine} ` : ''}Start with “${lead.text}”. The rest can stay visible without all becoming urgent.`
+        : `${recordedLine ? `${recordedLine} ` : ''}Use Optimize My Day to protect the few moves that deserve the first part of your attention.`,
     };
   }
 
@@ -365,9 +375,9 @@ const dailyBrief = (
       ),
       detail: seededPick(
         [
-          `${completed} win${completed === 1 ? '' : 's'} are logged across ${Math.max(1, new Set(tasks.filter(isDidTask).map(task => task.area)).size)} lane${new Set(tasks.filter(isDidTask).map(task => task.area)).size === 1 ? '' : 's'}. Your next move should build on that, not restart the plan.`,
-          `Your current score is ${score}. Keep the useful part of today's plan and change only what the evidence says is not working.`,
-          `The Engine now has a real result from today. Protect the next meaningful win instead of adding work just to make the list look busy.`,
+          `${recordedLine ? `${recordedLine} ` : ''}${completed} win${completed === 1 ? '' : 's'} are logged across ${Math.max(1, new Set(tasks.filter(isDidTask).map(task => task.area)).size)} lane${new Set(tasks.filter(isDidTask).map(task => task.area)).size === 1 ? '' : 's'}. Your next move should build on that, not restart the plan.`,
+          `${recordedLine ? `${recordedLine} ` : ''}Your current score is ${score}. Keep the useful part of today's plan and change only what the evidence says is not working.`,
+          `${recordedLine ? `${recordedLine} ` : ''}The Engine now has a real result from today. Protect the next meaningful win instead of adding work just to make the list look busy.`,
         ],
         seed + 1
       ),
@@ -382,9 +392,9 @@ const dailyBrief = (
       ),
       detail: seededPick(
         [
-          `Yesterday moved Life Score ${history[0].scoreDelta}. Start with a smaller win before you try to make up ground.`,
-          'The last sealed day gave the Engine a reason to reduce friction first. One clean win is more valuable than a heroic list.',
-          `Your current balance is ${balance}. Keep today's plan practical and let the score recover through real execution.`,
+          `${recordedLine ? `${recordedLine} ` : ''}Yesterday moved Life Score ${history[0].scoreDelta}. Start with a smaller win before you try to make up ground.`,
+          `${recordedLine ? `${recordedLine} ` : ''}The last sealed day gave the Engine a reason to reduce friction first. One clean win is more valuable than a heroic list.`,
+          `${recordedLine ? `${recordedLine} ` : ''}Your current balance is ${balance}. Keep today's plan practical and let the score recover through real execution.`,
         ],
         seed + 1
       ),
@@ -1383,8 +1393,16 @@ export default function App() {
     tasks.filter(isDidTask).length,
     currentLoad(tasks),
     measuredBalance,
-    life.score
+    life.score,
+    roastMode
   );
+  const resetRecordedLine = lifePulseRecordedLine(roastMode, {
+    completed: todayCompleted,
+    missed: todayMissed,
+    pending: tasks.filter(isPendingTask).length,
+    sealedDays: history.length,
+    load: currentLoad(tasks),
+  });
   const sealedToday = history[0]?.date === today();
   const isFirstUse = tab === 'today' && !sealedToday && (
     resetRequested || (!firstUseDismissed && history.length === 0)
@@ -2651,6 +2669,7 @@ export default function App() {
             {isFirstUse && recoveryBrief && (
               <section className="first-use-recovery glass panel" aria-label="Your three-part recovery decision">
                 <div className="eyebrow"><Sparkles size={16} /> YOUR RESET IS READY</div>
+                {resetRecordedLine && <p className="reset-recorded-line">{resetRecordedLine}</p>}
                 <div className="first-use-recovery-grid">
                   <article className="park">
                     <span className="first-use-recovery-icon"><RotateCcw size={28} /></span>

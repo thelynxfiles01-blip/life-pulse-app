@@ -30,3 +30,37 @@ export function lifePulseRoastPolicy(mode: RoastMode): string {
     'Vary phrasing; do not repeat a canned line. Never use shame, threats, guilt, fake urgency, or engagement pressure.',
   ].join(' ');
 }
+
+export type LifePulseRecordedContext = {
+  completed: number;
+  missed: number;
+  pending: number;
+  sealedDays: number;
+  load: number;
+  vulnerability?: boolean;
+};
+
+export function lifePulseRecordedLine(mode: RoastMode, context: LifePulseRecordedContext): string | null {
+  if (mode === 'off') return null;
+  if (context.vulnerability) return null;
+
+  if (context.completed > 0 && context.missed === 0) {
+    return mode === 'sharp'
+      ? 'Earned momentum deserves the headline; protect it with one clear move, not an encore committee meeting.'
+      : 'The real win is logged. Give it a worthy next move.';
+  }
+  if (context.missed > 0 && context.pending > 0) {
+    return mode === 'sharp'
+      ? 'You have recorded the miss and kept the task alive. That is not a personality flaw; it is a scheduling problem. Stop renegotiating the first five minutes.'
+      : 'The miss is recorded honestly, and the task is still waiting. Start smaller than your excuses usually require.';
+  }
+  if (context.pending >= 3 && context.completed === 0 && context.load >= 18) {
+    return mode === 'sharp'
+      ? 'The list is doing more committee work than you are. Stop expanding the plan and protect one move.'
+      : 'The plan is crowded. One small finish will help more than another long setup.';
+  }
+  if (context.sealedDays >= 3 && context.missed > context.completed) {
+    return 'Three or more sealed days show a drift worth correcting; lower friction before adding ambition.';
+  }
+  return null;
+}

@@ -379,6 +379,10 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('shared Life Pulse voice separates real evidence from invented history and uses a concrete next move', personalityModule.exports.lifePulseVoicePolicy.includes('recorded facts') && personalityModule.exports.lifePulseVoicePolicy.includes('one useful next move'));
   check('roast preference is bounded and can disable teasing while retaining the safe base voice', personalityModule.exports.normalizeRoastMode('sharp') === 'sharp' && personalityModule.exports.normalizeRoastMode('unknown') === 'playful' && personalityModule.exports.lifePulseRoastPolicy('off').includes('Do not roast or use teasing humor.'));
   check('sharp roast policy targets recorded behavior and softens for vulnerability', personalityModule.exports.lifePulseRoastPolicy('sharp').includes('explicitly recorded') && personalityModule.exports.lifePulseRoastPolicy('sharp').includes('drop the roast'));
+  const realisticMissLine = personalityModule.exports.lifePulseRecordedLine('sharp', { completed: 0, missed: 2, pending: 3, sealedDays: 4, load: 20 });
+  check('Daily Pulse and Quick Reset can use a sharp but recorded-context line', typeof realisticMissLine === 'string' && /recorded|scheduling|committee|plan|five minutes/i.test(realisticMissLine));
+  const gentleContext = personalityModule.exports.lifePulseRecordedLine('sharp', { completed: 0, missed: 1, pending: 2, sealedDays: 2, load: 16, vulnerability: true });
+  check('vulnerable recorded context suppresses roast lines instead of attacking identity or circumstance', gentleContext === null);
 
   // Consent-based pseudonymous analytics: strict allow-list, idempotency, opt-out and founder key.
   const analyticsVisitor = 'a1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c';
