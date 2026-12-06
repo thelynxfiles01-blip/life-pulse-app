@@ -19,6 +19,17 @@ The project is configured for Pages Git integration or Wrangler deployment, not 
 2. Confirm Cloudflare account identity and Pages project `life-pulse-app`. Confirm the D1 database name and ID match the root `wrangler.toml`; do not print secret values.
 3. Check migration state and apply migrations in order only to the independently verified target:
 
+   Before application, take a D1 export/back-up when available:
+
+   ```bash
+   npx wrangler d1 export life-pulse-db --remote --output life-pulse-db-before-0006.sql
+   ```
+
+   If export is unavailable, record the database name/ID, migration list, and row counts for
+   `user_state`, `entitlements`, `dodo_events`, `ai_daily_usage`, `ai_monthly_usage`,
+   `analytics_visitors`, and `analytics_daily` before proceeding. Migration 0006 is additive
+   and does not require deleting or resetting any of these records.
+
    ```bash
    npx wrangler d1 migrations list life-pulse-db --remote
    npx wrangler d1 migrations apply life-pulse-db --remote

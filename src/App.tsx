@@ -1384,6 +1384,8 @@ export default function App() {
   const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
   const balanceEvidenceReady = history.length >= 3 && history.some(day => day.areas.length > 0);
   const measuredBalance = balanceEvidenceReady ? life.balance : null;
+  const todayCompleted = tasks.filter(isDidTask).length;
+  const todayMissed = tasks.filter(isMissedTask).length;
   const mode = modeFor(mood, tasks, history, measuredBalance, strategyIntent);
   const decision = engineDecision(mode, tasks, history, measuredBalance);
   const stage = evidenceStage(history);
@@ -1408,8 +1410,6 @@ export default function App() {
     resetRequested || (!firstUseDismissed && history.length === 0)
   );
   const lifeHistorySummary = summarizeLifeHistory(lifeHistoryArchive);
-  const todayCompleted = tasks.filter(isDidTask).length;
-  const todayMissed = tasks.filter(isMissedTask).length;
   const pendingOutcomes = tasks.filter(isPendingTask).length;
   const todayTaskLanes = useMemo(
     () => [...new Set(tasks.filter(isDidTask).map(task => task.area))],
