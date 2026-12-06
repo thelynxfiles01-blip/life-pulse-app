@@ -43,7 +43,7 @@ def sim_monthly_reserve(db, month, reserve, budget, request_limit):
 
 def main():
     db = sqlite3.connect(":memory:")
-    for migration in ["migrations/0001_initial.sql", "migrations/0002_ai_provider_usage.sql", "migrations/0003_subscription_event_ordering.sql", "migrations/0004_subscription_renewal_recovery.sql", "migrations/0005_consent_analytics.sql"]:
+    for migration in ["migrations/0001_initial.sql", "migrations/0002_ai_provider_usage.sql", "migrations/0003_subscription_event_ordering.sql", "migrations/0004_subscription_renewal_recovery.sql", "migrations/0005_consent_analytics.sql", "migrations/0006_shared_feed_paid_through_and_risk.sql"]:
         db.executescript((ROOT / migration).read_text())
     check(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='entitlements'").fetchone()[0] == 1,
           "migrations create entitlements table")
@@ -56,6 +56,11 @@ def main():
           "third migration adds subscription event ordering")
     check({"billing_status", "past_due_ends_at", "last_payment_failed_at", "payment_retry_attempt", "last_payment_event_at"} <= entitlement_columns,
           "fourth migration adds provider-aligned renewal recovery and payment-attempt ordering fields")
+    check("access_until_at" in entitlement_columns,
+          "sixth migration persists the paid-through end for scheduled cancellation")
+    billing_tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    check({"pulse_feed", "dodo_payment_subscriptions", "dodo_risk_events", "dodo_risk_cases"} <= billing_tables,
+          "sixth migration creates the shared daily feed and provider payment/risk audit tables")
     analytics_tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     check({"analytics_visitors", "analytics_daily", "analytics_event_receipts"} <= analytics_tables,
           "fifth migration creates consent-based analytics tables")
@@ -98,6 +103,15 @@ def main():
     db.execute("UPDATE entitlements SET active=0, updated_at=?, last_event_at=? WHERE user_id=? AND subscription_id=? AND (last_event_at IS NULL OR last_event_at < ?)", ("t4", "2026-10-21T00:00:03.000Z", "ordered-user", "sub-first", "2026-10-21T00:00:03.000Z"))
     check(db.execute("SELECT active, subscription_id FROM entitlements WHERE user_id='ordered-user'").fetchone() == (1, "sub-second"),
           "real SQLite subscription-scoped cancellation cannot disable a replacement")
+    db.execute("UPDATE entitlements SET active=1, billing_status='cancelled', access_until_at=?, last_event_at=? WHERE user_id=? AND subscription_id=?",
+               ("2030-01-01T00:00:00.000Z", "2026-10-21T00:00:04.000Z", "ordered-user", "sub-second"))
+    check(db.execute("SELECT active, billing_status, access_until_at FROM entitlements WHERE user_id='ordered-user'").fetchone()
+          == (1, "cancelled", "2030-01-01T00:00:00.000Z"),
+          "scheduled cancellation preserves active entitlement through its provider-paid date")
+    db.execute("""INSERT INTO dodo_risk_cases(case_id, risk_type, payment_id, subscription_id, user_id, status, updated_at)
+                  VALUES('case-1','dispute','pay-1','sub-second','ordered-user','open','2026-10-21T00:00:05.000Z')""")
+    risk_blocked = db.execute("SELECT COUNT(*) FROM dodo_risk_cases WHERE subscription_id='sub-second' AND status IN ('review','open','lost')").fetchone()[0]
+    check(risk_blocked == 1, "open dispute is represented as an entitlement-risk case")
 
     # Duplicate webhook delivery is idempotent via the primary key and INSERT OR IGNORE.
     first = db.execute("INSERT OR IGNORE INTO dodo_events(event_id, event_type, received_at) VALUES('evt-1', 'subscription.active', 'now')")
@@ -141,10 +155,28 @@ def main():
           "Deep Expert route is gated by server-side active Premium entitlement")
     check("AI_MONTHLY_REQUEST_LIMIT" in API and "reserved_cost_usd" in API and "estimated_cost_usd = estimated_cost_usd + ?" in API,
           "global monthly attempts and conservative cost reservation are implemented")
-    check("possibleProviderAttempts" in API and "? 2 : 1" in API,
-          "fallback-enabled AI reserves for a possible second provider attempt")
+    check("estimateAttemptCost(env, { ...estimatedTokens, provider: 'Groq' })" in API
+          and "estimateAttemptCost(env, { ...estimatedTokens, provider: 'GonkaRouter' })" in API
+          and "result.providerAttempts.reduce" in API,
+          "AI budget and actual cost estimates account for each configured provider attempt separately")
     check("payment.failed" in API and "payment.succeeded" in API and "if (isPaymentEvent)" in API and "statusIsInactive" in API,
           "payment-attempt events are separated from subscription lifecycle revocation")
+    check("request.headers.get('webhook-id')" in API and "Webhook body must be a JSON object" in API
+          and "verifyDodoSignature(rawBody, request" in API,
+          "raw-body signature and the authoritative webhook delivery header gate well-shaped events")
+    check("cancel_at_next_billing_date === true" in API and "access_until_at" in API
+          and "accessEnd <= now" in API and "Boolean(scheduledEnd)" in API,
+          "only explicitly scheduled cancellation retains Premium through Dodo's future paid-through date")
+    check("dodo_risk_cases" in API and "refund.succeeded" in API and "dispute.opened" in API and "dispute.won" in API,
+          "refund/dispute events are audited and active risk cases block Premium until resolved")
+    check("path === '/api/pulse/feed'" in API and "INSERT INTO pulse_feed" in API and "shared:pulse-feed" in API
+          and "generated: false" in API,
+          "the shared daily feed is cached and metered, with an explicit non-AI fallback state")
+    check("history.length >= 3 && hasRecordedLaneActivity" in APP
+          and "history.length >= 3 && history.some(day => day.areas.length > 0)" in APP
+          and "measuredBalance = balanceEvidenceReady ? life.balance : null" in APP
+          and "not measured yet; no sealed-day evidence" in API,
+          "Balance and historical lane claims require recorded evidence, and AI is told when Balance is not measured")
     check("data.subscription_ids" in API and "data.is_multi_subscription === true" in API and "paymentSubscriptionIds.length > 1" in API and "new Set(allPaymentReferences).size > 1" in API,
           "Dodo top-level Payment subscription IDs fail closed for multiple or conflicting references")
     check("past_due_ends_at" in API and "hasPremiumAccess" in API and "graceEnd > now" in API,
@@ -174,8 +206,8 @@ def main():
     check("Premium decision support is not configured yet" in API and "GROQ_API_KEY" in API and "GONKAROUTER_API_KEY" in API,
           "paid checkout is blocked unless at least one Premium AI provider is configured")
     wrangler = (ROOT / "wrangler.toml").read_text()
-    check('database_name = "life-pulse-db"' in wrangler and 'database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"' in wrangler and 'DODO_ENVIRONMENT = "test_mode"' in wrangler,
-          "production D1 remains correctly configured while Dodo is kept in test mode")
+    check('database_name = "life-pulse-db"' in wrangler and 'database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"' in wrangler and 'DODO_ENVIRONMENT = "live_mode"' in wrangler,
+          "production D1 remains correctly configured and Dodo uses Live mode")
     check('DODO_PREMIUM_PRODUCT_ID = "pdt_0NksHal3sXrCqCRxf6I4N"' in wrangler and "pdt_0NksHal3sXrCqCRxf6I4NN" not in wrangler,
           "monthly Dodo product ID matches the supplied identifier exactly")
     dev_vars_example = (ROOT / ".dev.vars.example").read_text()

@@ -8,7 +8,7 @@
     "build": "vite build && node scripts/generate-seo.mjs",
     "preview": "vite preview",
     "dev:cloudflare": "npm run build && wrangler pages dev dist",
-    "deploy:cloudflare": "npm run build && wrangler pages deploy dist",
+    "deploy:cloudflare": "npm run build && wrangler pages deploy dist --project-name life-pulse-app",
     "typecheck": "tsc --noEmit",
     "typecheck:cloudflare": "tsc --noEmit -p tsconfig.cloudflare.json",
     "test:routes": "node tests/simulate_routes.cjs",

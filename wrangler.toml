@@ -11,15 +11,15 @@ database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"
 [vars]
 # Must match the projectId used in the VITE_FIREBASE_* web configuration.
 FIREBASE_PROJECT_ID = "life-pulse-a48a8"
-DODO_ENVIRONMENT = "test_mode"
-# Replace these with Dodo test-mode product IDs; use live-mode IDs before going live.
+DODO_ENVIRONMENT = "live_mode"
+# These supplied recurring product IDs are for the confirmed Live launch.
 DODO_PREMIUM_PRODUCT_ID = "pdt_0NksHal3sXrCqCRxf6I4N"
 DODO_ANNUAL_PRODUCT_ID = "pdt_0NkuPkdN95tA8tTDURZEA"
 GROQ_MODEL = "openai/gpt-oss-20b"
-GROQ_INPUT_PRICE_PER_MILLION = "0.075"
-GROQ_OUTPUT_PRICE_PER_MILLION = "0.30"
+GROQ_INPUT_PRICE_PER_MILLION = "0.17"
+GROQ_OUTPUT_PRICE_PER_MILLION = "0.36"
 GONKAROUTER_MODEL = "MiniMaxAI/MiniMax-M2.7"
-# Budget at 2x the currently observed $0.006/1M price; actual broker pricing changes. Verify before enabling.
+# Conservative planning estimate only; verify current broker pricing before enabling fallback.
 GONKAROUTER_PRICE_PER_MILLION = "0.012"
 AI_USER_DAILY_FREE_REQUESTS = "3"
 AI_USER_DAILY_PREMIUM_REQUESTS = "12"
@@ -47,8 +47,8 @@ DODO_ENVIRONMENT = "test_mode"
 DODO_PREMIUM_PRODUCT_ID = "REPLACE_WITH_DODO_TEST_PREMIUM_PRODUCT_ID"
 DODO_ANNUAL_PRODUCT_ID = "REPLACE_WITH_DODO_TEST_ANNUAL_PRODUCT_ID"
 GROQ_MODEL = "openai/gpt-oss-20b"
-GROQ_INPUT_PRICE_PER_MILLION = "0.075"
-GROQ_OUTPUT_PRICE_PER_MILLION = "0.30"
+GROQ_INPUT_PRICE_PER_MILLION = "0.17"
+GROQ_OUTPUT_PRICE_PER_MILLION = "0.36"
 GONKAROUTER_MODEL = "MiniMaxAI/MiniMax-M2.7"
 GONKAROUTER_PRICE_PER_MILLION = "0.012"
 AI_USER_DAILY_FREE_REQUESTS = "3"

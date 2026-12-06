@@ -70,6 +70,39 @@ html {
 .premium-page .premium-decision-form textarea { border-radius: 18px; }
 .premium-page .premium-plan-card { border-radius: 27px; }
 
+.shared-pulse-feed-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.shared-pulse-feed-grid article {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid rgba(150, 190, 207, .14);
+  border-radius: 18px;
+  background: rgba(7, 20, 33, .54);
+}
+.shared-pulse-feed-grid strong { color: #b7f4df; font-size: 13px; }
+.shared-pulse-feed-grid p,
+.roast-preference small { color: #9fb5c2; font-size: 12px; line-height: 1.5; }
+.roast-preference {
+  display: grid;
+  grid-template-columns: auto minmax(0, 240px);
+  align-items: center;
+  gap: 8px 12px;
+  margin: 14px 0;
+}
+.roast-preference label { color: #d3e6e8; font-size: 12px; font-weight: 750; }
+.roast-preference select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid rgba(150, 190, 207, .2);
+  border-radius: 12px;
+  color: #d3e6e8;
+  background: #0c1c2a;
+}
+.roast-preference small { grid-column: 1 / -1; }
+
 /* Lower repaint cost while scrolling on smaller devices. */
 @media (max-width: 760px) {
   html { scroll-padding-top: 12px; }
@@ -84,6 +117,8 @@ html {
     --donut-cap-offset: calc(min(150px, 43vw) / 2 - 6.5px);
   }
   .panel { border-radius: 25px; }
+  .shared-pulse-feed-grid { grid-template-columns: 1fr; }
+  .roast-preference { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,9 +2,9 @@
 
 Dashboard: https://app.dodopayments.com/
 
-The two recurring products have already been created in your Dodo account and their IDs are wired into this source package. Before testing, verify that the Monthly product is a **$7.99 USD/month subscription** and the Annual product is a **$59.99 USD/year subscription** (not one-time purchases). The repo defaults to `DODO_ENVIRONMENT = test_mode`; use product IDs and keys from the same Dodo environment.
+The supplied monthly and annual Live product IDs are wired into this source package. Production uses `DODO_ENVIRONMENT = live_mode`; Preview is separately configured for `test_mode`. Source configuration does not prove a product's current price, billing cadence, or that a successful live checkout has been tested. Verify those details in Dodo without creating an unnecessary Live subscription.
 
-## Product 1 — Monthly plan
+## Product 1 — Monthly plan (verify current Dodo settings)
 
 - **Dodo product name supplied:** `Life Pulse Premium` (confirm it is configured as monthly recurring)
 - **Billing type:** Subscription / recurring
@@ -24,7 +24,7 @@ The two recurring products have already been created in your Dodo account and th
 
 > Create a premium 1:1 square SaaS product image, 1024×1024, for “Life Pulse Premium Monthly”. Deep graphite and midnight-navy background, a precise luminous mint-green pulse line passing through three elegant translucent rings, the rings subtly connected by fine data pathways, visual metaphor for daily actions turning into useful evidence and a clearer next decision. Sophisticated minimal product art, high contrast, controlled glow, refined glass-and-matte materials, excellent small-thumbnail readability, quiet premium software aesthetic. Centered composition, generous dark negative space, no people, no text, no letters, no numerals, no dollar signs, no calendars, no checkmark icons, no fake interface screenshot, no stock-photo look, no watermark, no mockup frame.
 
-## Product 2 — Life Pulse Premium Annual
+## Product 2 — Life Pulse Premium Annual (verify current Dodo settings)
 
 - **Product name:** `Life Pulse Premium Annual`
 - **Billing type:** Subscription / recurring
@@ -50,15 +50,15 @@ The two supplied product IDs are prefilled in `wrangler.toml`. `.dev.vars.exampl
 
 Before testing, confirm in the Dodo dashboard that the monthly product is actually configured as **$7.99 USD/month** and the annual product as **$59.99 USD/year**. A product ID does not prove its current price or billing cadence. Keep the API key and webhook signing secret out of chat and GitHub.
 
-Then create an API key in Dodo for **test mode first** and copy the webhook signing secret. Store secrets only in Cloudflare Pages → Settings → Variables and Secrets (or Wrangler secret configuration), never in source code or GitHub.
+Production Live API and webhook keys are configured as Cloudflare Pages secrets. Do not copy, print, or commit them. For Preview testing, configure separate Dodo Test keys and Test product IDs in the Preview environment.
 
 ## Dodo webhook configuration
 
-Set webhook endpoint to:
+Set the webhook endpoint to the verified production HTTPS origin plus:
 
-`https://YOUR-CLOUDFLARE-DOMAIN/api/dodo/webhook`
+`/api/dodo/webhook`
 
-Enable the subscription lifecycle and payment events your Dodo dashboard exposes. The current handler recognises the following subscription lifecycle events (confirm the exact event names available in your Dodo dashboard):
+Enable the subscription lifecycle and payment events your Dodo dashboard exposes. The handler recognizes the following documented lifecycle events:
 
 - `subscription.active`
 - `subscription.renewed`
@@ -71,27 +71,40 @@ Enable the subscription lifecycle and payment events your Dodo dashboard exposes
 - `subscription.on_hold`
 - `subscription.paused`
 - `subscription.past_due` (also inspect the actual `data.status` value on `subscription.updated`)
+- `subscription.update_payment_method`
 
 Also enable these payment-attempt events so Life Pulse can show a recovery notice without treating a failed charge as a cancelled subscription:
 
 - `payment.failed`
 - `payment.succeeded`
 
-Apply D1 migrations in order, including `0003_subscription_event_ordering.sql` and `0004_subscription_renewal_recovery.sql`. Migration 0004 stores billing status, the actual Dodo grace deadline, and separate payment-attempt timestamps. A `payment.failed` event never revokes Premium by itself. A `subscription.past_due` event retains access only until Dodo's supplied `past_due_ends_at`; with no valid future grace deadline, access is not extended. `subscription.on_hold`, cancelled, expired, failed or paused events disable Premium. A later verified `subscription.renewed`, `subscription.active` or `subscription.unpaused` event restores active billing state.
+Also enable the refund and dispute events if they are available for the endpoint:
+
+- `refund.succeeded`
+- `refund.failed`
+- `dispute.opened`, `dispute.challenged`, `dispute.accepted`, `dispute.cancelled`, `dispute.expired`, `dispute.won`, `dispute.lost`
+
+Apply D1 migrations in order through `0006_shared_feed_paid_through_and_risk.sql` before deploying the code that uses it. Migration 0004 stores the provider-supplied `past_due_ends_at` and payment-attempt timestamps. Migration 0006 stores the paid-through cancellation date, one shared daily feed, payment-to-subscription links and refund/dispute audit state.
+
+A `payment.failed` event never revokes Premium by itself. A `subscription.past_due` event retains access only until Dodo's documented `past_due_ends_at`; without a valid future deadline, access is not extended. `subscription.on_hold`, paused, failed, expired, or immediate cancellation disables Premium. A verified `subscription.renewed`, `subscription.active`, or `subscription.unpaused` event restores active billing state.
+
+Dodo subscription payloads provide `cancel_at_next_billing_date` and `next_billing_date` (the end of the current billing period). Life Pulse persists a future `next_billing_date` when cancellation is scheduled and enforces the end on every entitlement read. A cancellation explicitly marked immediate revokes access immediately. A later `subscription.expired` event is terminal. Do not change the Dodo cancellation event mapping without retaining these distinctions.
+
+Successful refunds pause Premium for review and are audited. Failed refunds are audited but do not change access. An open/challenged dispute pauses Premium; `dispute.won` or `dispute.cancelled` resolves the block, while accepted, expired, or lost disputes remain blocked. Refund review currently requires an operator to resolve the risk case in D1 after checking the Dodo dashboard; no self-service review tool is provided. Do not claim refund/dispute events are handled unless they are selected on the webhook endpoint.
 
 In Dodo subscription settings, enable automatic retries/dunning where available and choose the grace-period behavior your business intends. The code does not invent a grace period or configure Dodo's retry schedule for you; it respects the provider's signed lifecycle event and deadline. Do not use the browser return URL itself to activate Premium; the backend waits for a verified webhook and stores the entitlement in D1. During test mode, confirm that the relevant subscription event contains the `app_user_id` and `plan` checkout metadata. If Dodo's event payload does not preserve those keys for your selected flow, do not switch to live mode until a Dodo-supported mapping is implemented and verified.
 
 ## Test checklist
 
-1. Confirm these two product IDs belong to the same Dodo environment as the API key. Use test-mode IDs + test key with `DODO_ENVIRONMENT=test_mode`; for live products, use matching live IDs + live key and set `DODO_ENVIRONMENT=live_mode` only after test checkout/webhook checks pass.
+1. In Preview, confirm test product IDs match the Dodo Test key and use `DODO_ENVIRONMENT=test_mode`. Production is configured to use the supplied Live product IDs and `DODO_ENVIRONMENT=live_mode`; verify product settings in Dodo without initiating an unnecessary Live charge.
 2. Make a new account and start Monthly Premium.
 3. Complete a Dodo test checkout.
 4. Confirm `/api/premium/status` reports `level: premium` only after the subscription webhook is accepted.
 5. Confirm the Today page changes to the Premium adaptive-engine state, and Deep Expert responds.
 6. Open **Manage subscription** and confirm the Dodo customer portal opens.
-7. Cancel the test subscription through the portal; confirm the cancellation webhook turns off Premium according to Dodo's event/status semantics.
+7. Cancel a Preview test subscription through the portal; verify that a scheduled cancellation retains Premium through `next_billing_date`, while an immediate cancellation ends access at once.
 8. Test a failed/abandoned checkout. It must not unlock Premium.
 9. Trigger a recurring charge failure for an already-active test subscription. Confirm `payment.failed` records a billing notice but leaves access active; confirm a `payment.succeeded` clears the notice.
 10. Test Dodo's configured grace period. Confirm `subscription.past_due` keeps access only until the exact `past_due_ends_at`; after expiry, Deep Expert and Premium AI limits must be denied even if a later `on_hold` event is delayed.
 11. Confirm `subscription.renewed` clears the grace marker and the member can still open the billing portal.
-12. Only after these pass should test keys/product IDs be replaced by live-mode ones and `DODO_ENVIRONMENT` changed to `live_mode`.
+12. Keep Production on the Live API, Live product IDs, and `DODO_ENVIRONMENT=live_mode`. Preview remains isolated on Test credentials and Test product IDs. Never use a browser redirect as proof of entitlement.

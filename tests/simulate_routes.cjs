@@ -14,6 +14,14 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const root = path.resolve(__dirname, '..');
 const sourcePath = path.join(root, 'functions', 'api', '[[path]].ts');
 const source = fs.readFileSync(sourcePath, 'utf8');
+const personalityPath = path.join(root, 'src', 'personality.ts');
+const personalitySource = fs.readFileSync(personalityPath, 'utf8');
+const personalityCompiled = ts.transpileModule(personalitySource, {
+  fileName: personalityPath,
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const personalityModule = { exports: {} };
+new Function('exports', 'module', personalityCompiled)(personalityModule.exports, personalityModule);
 const compiled = ts.transpileModule(source, {
   fileName: sourcePath,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -22,7 +30,10 @@ const compiled = ts.transpileModule(source, {
 const syntaxErrors = (compiled.diagnostics || []).filter(x => x.category === ts.DiagnosticCategory.Error);
 assert.equal(syntaxErrors.length, 0, 'Cloudflare API source must transpile without syntax errors');
 const moduleObj = { exports: {} };
-new Function('exports', 'module', compiled.outputText)(moduleObj.exports, moduleObj);
+new Function('exports', 'module', 'require', compiled.outputText)(moduleObj.exports, moduleObj, request => {
+  if (request === '../../src/personality') return personalityModule.exports;
+  throw new Error(`Unexpected module import in route simulation: ${request}`);
+});
 const onRequest = moduleObj.exports.onRequest;
 assert.equal(typeof onRequest, 'function', 'exported Pages Functions handler exists');
 
@@ -30,7 +41,7 @@ const b64url = value => Buffer.from(value).toString('base64url');
 const enc = new TextEncoder();
 
 class MockD1 {
-  constructor() { this.entitlements = new Map(); this.events = new Map(); this.states = new Map(); this.daily = new Map(); this.monthly = new Map(); this.analyticsVisitors = new Map(); this.analyticsDaily = new Map(); this.analyticsReceipts = new Map(); this.failNextEntitlementWrite = false; }
+  constructor() { this.entitlements = new Map(); this.events = new Map(); this.states = new Map(); this.daily = new Map(); this.monthly = new Map(); this.analyticsVisitors = new Map(); this.analyticsDaily = new Map(); this.analyticsReceipts = new Map(); this.paymentSubscriptions = new Map(); this.riskEvents = new Map(); this.riskCases = new Map(); this.pulseFeeds = new Map(); this.failNextEntitlementWrite = false; }
   prepare(sql) {
     const owner = this;
     return { first: async () => owner.first(sql, []), run: async () => owner.run(sql, []), all: async () => owner.all(sql, []), bind(...args) { return { first: async () => owner.first(sql, args), run: async () => owner.run(sql, args), all: async () => owner.all(sql, args) }; } };
@@ -57,15 +68,23 @@ class MockD1 {
     if (/SELECT COUNT\(\*\) AS eligible, COALESCE\(SUM\(returned_d1\)/.test(sql)) return { eligible: 0, returned: 0 };
     if (/SELECT COUNT\(\*\) AS eligible, COALESCE\(SUM\(returned_d7\)/.test(sql)) return { eligible: 0, returned: 0 };
     if (/SELECT name FROM sqlite_master/.test(sql)) return { name: 'entitlements' };
+    if (/SELECT subscription_id, user_id FROM dodo_payment_subscriptions WHERE payment_id/.test(sql)) {
+      const row = this.paymentSubscriptions.get(a[0]);
+      return row ? { subscription_id: row.subscription_id, user_id: row.user_id } : null;
+    }
+    if (/SELECT status, content, provider, lease_until FROM pulse_feed/.test(sql)) return this.pulseFeeds.get(a[0]) || null;
     if (/SELECT user_id, plan, active, last_event_at FROM entitlements WHERE subscription_id/.test(sql)) {
       for (const e of this.entitlements.values()) {
         if (e.subscription_id === a[0]) return { user_id: e.user_id, plan: e.plan, active: e.active, last_event_at: e.last_event_at || null };
       }
       return null;
     }
-    if (/SELECT user_id, level, active, plan, subscription_id, customer_id, updated_at, last_event_at, billing_status, past_due_ends_at, last_payment_failed_at, payment_retry_attempt, last_payment_event_at FROM entitlements WHERE user_id/.test(sql)) {
+    if (/SELECT user_id, level, active, plan, subscription_id, customer_id, updated_at, last_event_at, billing_status, past_due_ends_at, last_payment_failed_at, payment_retry_attempt, last_payment_event_at, access_until_at/.test(sql)) {
       const row = this.entitlements.get(a[0]);
-      return row ? { billing_status: 'active', payment_retry_attempt: 0, ...row } : null;
+      const riskBlocked = [...this.riskCases.values()].some(item =>
+        item.subscription_id === row?.subscription_id && ['review', 'open', 'lost'].includes(item.status)
+      );
+      return row ? { billing_status: 'active', payment_retry_attempt: 0, access_until_at: null, risk_blocked: 0, ...row, risk_blocked: riskBlocked ? 1 : 0 } : null;
     }
     if (/SELECT state_json, updated_at FROM user_state WHERE user_id/.test(sql)) return this.states.get(a[0]) || null;
     if (/SELECT request_count FROM ai_monthly_usage/.test(sql)) return this.monthly.get(a[0]) || null;
@@ -125,13 +144,45 @@ class MockD1 {
       return { meta: { changes: 1 } };
     }
     if (/DELETE FROM dodo_events WHERE event_id/.test(sql)) return { meta: { changes: this.events.delete(a[0]) ? 1 : 0 } };
+    if (/INSERT INTO dodo_payment_subscriptions/.test(sql)) {
+      if (this.paymentSubscriptions.has(a[0])) return { meta: { changes: 0 } };
+      this.paymentSubscriptions.set(a[0], { payment_id: a[0], subscription_id: a[1], user_id: a[2], recorded_at: a[3] });
+      return { meta: { changes: 1 } };
+    }
+    if (/INSERT INTO dodo_risk_events/.test(sql)) {
+      const [eventId, eventType, caseId, paymentId, subscriptionId, userId, eventAt, outcome] = a;
+      this.riskEvents.set(eventId, { event_id: eventId, event_type: eventType, case_id: caseId, payment_id: paymentId, subscription_id: subscriptionId, user_id: userId, event_at: eventAt, outcome });
+      return { meta: { changes: 1 } };
+    }
+    if (/INSERT INTO dodo_risk_cases/.test(sql)) {
+      const [caseId, riskType, paymentId, subscriptionId, userId, status, updatedAt] = a;
+      const previous = this.riskCases.get(caseId);
+      if (!previous || previous.updated_at < updatedAt) this.riskCases.set(caseId, { case_id: caseId, risk_type: riskType, payment_id: paymentId, subscription_id: subscriptionId, user_id: userId, status, updated_at: updatedAt });
+      return { meta: { changes: 1 } };
+    }
+    if (/INSERT INTO pulse_feed/.test(sql)) {
+      const [date, updatedAt, leaseUntil, now] = a;
+      const previous = this.pulseFeeds.get(date);
+      if (previous?.status === 'ready' || previous?.status === 'unavailable' || (previous?.status === 'generating' && previous.lease_until > now)) return { meta: { changes: 0 } };
+      this.pulseFeeds.set(date, { status: 'generating', content: null, provider: null, updated_at: updatedAt, lease_until: leaseUntil });
+      return { meta: { changes: 1 } };
+    }
+    if (/UPDATE pulse_feed SET/.test(sql)) {
+      const [content, providerOrUpdated, updatedOrDate, maybeDate] = a;
+      const feedDate = maybeDate || updatedOrDate;
+      const row = this.pulseFeeds.get(feedDate);
+      if (!row) return { meta: { changes: 0 } };
+      if (/status='ready'/.test(sql)) Object.assign(row, { status: 'ready', content, provider: providerOrUpdated, updated_at: updatedOrDate, lease_until: null });
+      else Object.assign(row, { status: 'unavailable', content, provider: 'local', updated_at: providerOrUpdated, lease_until: null });
+      return { meta: { changes: 1 } };
+    }
     if (/INSERT INTO entitlements\(/.test(sql)) {
-      const [uid, plan, subscription_id, customer_id, updated_at, last_event_at] = a;
+      const [uid, plan, subscription_id, customer_id, updated_at, last_event_at, access_until_at] = a;
       const previous = this.entitlements.get(uid);
       if (previous?.last_event_at && previous.last_event_at >= last_event_at) return { meta: { changes: 0 } };
       this.entitlements.set(uid, { user_id: uid, level: 'premium', active: 1, plan, billing_status: 'active', past_due_ends_at: null, last_payment_failed_at: null, payment_retry_attempt: 0,
         subscription_id: subscription_id || previous?.subscription_id || null,
-        customer_id: customer_id || previous?.customer_id || null, updated_at, last_event_at });
+        customer_id: customer_id || previous?.customer_id || null, updated_at, last_event_at, access_until_at: access_until_at || null });
       return { meta: { changes: 1 } };
     }
     if (/UPDATE entitlements SET last_payment_failed_at=\?, payment_retry_attempt=\?, last_payment_event_at=\?, updated_at=\?/.test(sql)) {
@@ -155,10 +206,17 @@ class MockD1 {
       }
       return { meta: { changes: 0 } };
     }
+    if (/UPDATE entitlements SET active=1, billing_status='cancelled'/.test(sql)) {
+      const [accessUntilAt, updatedAt, lastEventAt, uid, sub, comparison] = a; const e = this.entitlements.get(uid);
+      if (e && e.subscription_id === sub && (!e.last_event_at || e.last_event_at < comparison)) {
+        e.active = 1; e.billing_status = 'cancelled'; e.past_due_ends_at = null; e.access_until_at = accessUntilAt; e.updated_at = updatedAt; e.last_event_at = lastEventAt; return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 0 } };
+    }
     if (/UPDATE entitlements SET active=0, billing_status=\?, past_due_ends_at=NULL/.test(sql)) {
       const [billingStatus, updatedAt, lastEventAt, uid, sub, comparison] = a; const e = this.entitlements.get(uid);
       if (e && e.subscription_id === sub && (!e.last_event_at || e.last_event_at < comparison)) {
-        e.active = 0; e.billing_status = billingStatus; e.past_due_ends_at = null; e.updated_at = updatedAt; e.last_event_at = lastEventAt; return { meta: { changes: 1 } };
+        e.active = 0; e.billing_status = billingStatus; e.past_due_ends_at = null; e.access_until_at = null; e.updated_at = updatedAt; e.last_event_at = lastEventAt; return { meta: { changes: 1 } };
       }
       return { meta: { changes: 0 } };
     }
@@ -169,10 +227,10 @@ class MockD1 {
       }
       return { meta: { changes: 0 } };
     }
-    if (/UPDATE entitlements SET billing_status='active', past_due_ends_at=NULL, last_payment_failed_at=NULL/.test(sql)) {
-      const [updatedAt, lastEventAt, uid, sub, comparison] = a; const e = this.entitlements.get(uid);
+    if (/UPDATE entitlements SET billing_status='active', past_due_ends_at=NULL, access_until_at=\?, last_payment_failed_at=NULL/.test(sql)) {
+      const [accessUntilAt, updatedAt, lastEventAt, uid, sub, comparison] = a; const e = this.entitlements.get(uid);
       if (e && e.subscription_id === sub && e.active === 1 && (!e.last_event_at || e.last_event_at < comparison)) {
-        e.billing_status = 'active'; e.past_due_ends_at = null; e.last_payment_failed_at = null; e.payment_retry_attempt = 0; e.updated_at = updatedAt; e.last_event_at = lastEventAt; return { meta: { changes: 1 } };
+        e.billing_status = 'active'; e.past_due_ends_at = null; e.access_until_at = accessUntilAt; e.last_payment_failed_at = null; e.payment_retry_attempt = 0; e.updated_at = updatedAt; e.last_event_at = lastEventAt; return { meta: { changes: 1 } };
       }
       return { meta: { changes: 0 } };
     }
@@ -278,6 +336,8 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const calls = [];
   const providerCalls = [];
   let groqMode = 'success';
+  let gonkaMode = 'success';
+  let feedMode = 'normal';
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     if (url.includes('securetoken@system.gserviceaccount.com')) return Response.json({ keys: [keyPair.publicJwk] });
@@ -287,11 +347,18 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
     }
     if (url.includes('api.groq.com')) {
       providerCalls.push('Groq');
+      const requestBody = JSON.parse(init.body);
+      if (requestBody.messages?.[1]?.content?.includes('Create three fresh reusable Pulse cards')) {
+        if (feedMode === 'duplicate') return Response.json({ choices: [{ message: { content: '[{"title":"Same","text":"Choose one useful move."},{"title":"Same","text":"Choose a different useful move."},{"title":"Third","text":"Notice what changed."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
+        if (feedMode === 'unsafe') return Response.json({ choices: [{ message: { content: '[{"title":"A next move","text":"You are worthless unless you finish this."},{"title":"Keep it small","text":"Choose one useful action."},{"title":"Reset","text":"Take one quiet minute."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
+        return Response.json({ choices: [{ message: { content: '[{"title":"Pick the real move","text":"Choose one useful action you can finish before the next hour is gone."},{"title":"No committee meeting","text":"If a task is already clear, give it five honest minutes instead of reopening the debate."},{"title":"Keep room to breathe","text":"A good plan leaves space for the parts of life that do not fit neatly in a list."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
+      }
       if (groqMode === 'rate-limit') return Response.json({ error: { message: 'simulated rate limit' } }, { status: 429 });
       return Response.json({ choices: [{ message: { content: 'WHAT I SEE: simulated evidence. WHY IT MATTERS: one clear signal. DO THIS NEXT: choose one small action.' } }], usage: { prompt_tokens: 120, completion_tokens: 80, total_tokens: 200 } });
     }
     if (url.includes('api.gonkarouter.io')) {
       providerCalls.push('GonkaRouter');
+      if (gonkaMode === 'failure') return Response.json({ error: { message: 'simulated fallback outage' } }, { status: 503 });
       return Response.json({ choices: [{ message: { content: 'WHAT I SEE: fallback evidence. WHY IT MATTERS: provider fallback worked. DO THIS NEXT: continue with one small action.' } }], usage: { prompt_tokens: 130, completion_tokens: 70, total_tokens: 200 } });
     }
     throw new Error(`Unexpected external request during simulation: ${url}`);
@@ -308,6 +375,10 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const tests = [];
   const check = (name, condition) => { assert.ok(condition, name); tests.push(name); console.log(`PASS  ${name}`); };
   let r;
+
+  check('shared Life Pulse voice separates real evidence from invented history and uses a concrete next move', personalityModule.exports.lifePulseVoicePolicy.includes('recorded facts') && personalityModule.exports.lifePulseVoicePolicy.includes('one useful next move'));
+  check('roast preference is bounded and can disable teasing while retaining the safe base voice', personalityModule.exports.normalizeRoastMode('sharp') === 'sharp' && personalityModule.exports.normalizeRoastMode('unknown') === 'playful' && personalityModule.exports.lifePulseRoastPolicy('off').includes('Do not roast or use teasing humor.'));
+  check('sharp roast policy targets recorded behavior and softens for vulnerability', personalityModule.exports.lifePulseRoastPolicy('sharp').includes('explicitly recorded') && personalityModule.exports.lifePulseRoastPolicy('sharp').includes('drop the roast'));
 
   // Consent-based pseudonymous analytics: strict allow-list, idempotency, opt-out and founder key.
   const analyticsVisitor = 'a1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c';
@@ -383,7 +454,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/premium/status', { headers: authHeaders }));
   const failedPaymentStatus = await r.json();
   check('billing status endpoint reports payment attention while preserving Premium entitlement', failedPaymentStatus.active === true && Boolean(failedPaymentStatus.lastPaymentFailedAt) && failedPaymentStatus.paymentRetryAttempt === 2);
-  const paymentRecoveredEvent = { type: 'payment.succeeded', timestamp: new Date(Date.now() + 1500).toISOString(), data: { status: 'succeeded', subscription_ids: ['sub-new'], is_multi_subscription: false, metadata: { app_user_id: 'sim-user-1' } } };
+  const paymentRecoveredEvent = { type: 'payment.succeeded', timestamp: new Date(Date.now() + 1500).toISOString(), data: { status: 'succeeded', payment_id: 'pay-life-1', subscription_ids: ['sub-new'], is_multi_subscription: false, metadata: { app_user_id: 'sim-user-1' } } };
   r = await invoke(await signedWebhook(body(paymentRecoveredEvent), 'evt-payment-recovered'));
   check('successful payment attempt clears the payment warning without granting or changing lifecycle access', r.status === 200 && DB.entitlements.get('sim-user-1')?.active === 1 && DB.entitlements.get('sim-user-1')?.last_payment_failed_at === null);
   const ambiguousSinglePayment = { type: 'payment.failed', timestamp: new Date(Date.now() + 1600).toISOString(), data: { status: 'failed', subscription_ids: ['sub-new'], is_multi_subscription: true, retry_attempt: 8, metadata: { app_user_id: 'sim-user-1' } } };
@@ -435,6 +506,10 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const invalidReq = new Request('https://life-pulse.test/api/dodo/webhook', { method: 'POST', body: activeRaw, headers: { 'webhook-id': 'evt-forged', 'webhook-timestamp': String(Math.floor(Date.now() / 1000)), 'webhook-signature': 'v1,ZmFrZQ==' } });
   r = await invoke(invalidReq);
   check('invalid Dodo webhook signature cannot grant Premium', r.status === 401 && !DB.events.has('evt-forged'));
+  r = await invoke(await signedWebhook('{', 'evt-malformed-json'));
+  check('signed malformed webhook JSON receives a client error instead of an unexpected server error', r.status === 400);
+  r = await invoke(await signedWebhook('[]', 'evt-invalid-top-level'));
+  check('signed valid JSON with an invalid top-level shape receives a client error', r.status === 400);
 
   const oldCancel = { type: 'subscription.cancelled', timestamp: new Date().toISOString(), data: { status: 'cancelled', subscription_id: 'sub-old', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-1', plan: 'monthly' } } };
   r = await invoke(await signedWebhook(body(oldCancel), 'evt-old-cancel'));
@@ -465,6 +540,17 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const incompleteResurrection = { type: 'subscription.active', timestamp: new Date(orderingBase + 4000).toISOString(), data: { status: 'active', subscription_id: 'sim-missing-product', metadata: { app_user_id: 'sim-user-7', plan: 'monthly' } } };
   r = await invoke(await signedWebhook(body(incompleteResurrection), 'evt-missing-product-resurrection'));
   check('active event without product ID cannot resurrect an inactive subscription', r.status === 200 && DB.entitlements.get('sim-user-7')?.active === 0);
+
+  const immediateCancelStart = { type: 'subscription.active', timestamp: new Date(Date.now() - 3000).toISOString(), data: { status: 'active', subscription_id: 'sim-immediate-cancel', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-9', plan: 'monthly' } } };
+  r = await invoke(await signedWebhook(body(immediateCancelStart), 'evt-immediate-start'));
+  const immediateCancel = { type: 'subscription.cancelled', timestamp: new Date(Date.now() + 1000).toISOString(), data: { status: 'cancelled', cancel_at_next_billing_date: false, next_billing_date: new Date(Date.now() + 30 * 86400000).toISOString(), expires_at: new Date().toISOString(), subscription_id: 'sim-immediate-cancel', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-9', plan: 'monthly' } } };
+  r = await invoke(await signedWebhook(body(immediateCancel), 'evt-immediate-cancel'));
+  check('explicit immediate cancellation revokes access even when the ordinary next billing date is later', r.status === 200 && DB.entitlements.get('sim-user-9')?.active === 0);
+  const ambiguousCancelStart = { type: 'subscription.active', timestamp: new Date(Date.now() - 3000).toISOString(), data: { status: 'active', subscription_id: 'sim-ambiguous-cancel', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-10', plan: 'monthly' } } };
+  r = await invoke(await signedWebhook(body(ambiguousCancelStart), 'evt-ambiguous-cancel-start'));
+  const ambiguousCancel = { type: 'subscription.cancelled', timestamp: new Date(Date.now() + 1000).toISOString(), data: { status: 'cancelled', next_billing_date: new Date(Date.now() + 30 * 86400000).toISOString(), subscription_id: 'sim-ambiguous-cancel', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-10', plan: 'monthly' } } };
+  r = await invoke(await signedWebhook(body(ambiguousCancel), 'evt-ambiguous-cancel'));
+  check('cancellation without Dodo’s scheduled-cancellation flag does not infer paid-through access from the ordinary next billing date', r.status === 200 && DB.entitlements.get('sim-user-10')?.active === 0);
 
   const retryableActivation = { type: 'subscription.active', timestamp: new Date(orderingBase).toISOString(), data: { status: 'active', subscription_id: 'sim-retry-sub', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-8', plan: 'monthly' } } };
   const retryableActivationRaw = body(retryableActivation);
@@ -508,11 +594,18 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/ai/usage', { headers: authHeadersUser4 }));
   check('Premium AI limits return to Free limits immediately after provider grace expires', r.status === 200 && (await r.json()).daily.limit === 3);
 
-  const cancel = { type: 'subscription.cancelled', timestamp: new Date(Date.now() + 5000).toISOString(), data: { status: 'cancelled', subscription_id: 'sub-new', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-1', plan: 'monthly' } } };
+  const scheduleUpdate = { type: 'subscription.updated', timestamp: new Date(Date.now() + 3000).toISOString(), data: { status: 'active', cancel_at_next_billing_date: true, next_billing_date: new Date(Date.now() + 30 * 86400000).toISOString(), subscription_id: 'sub-new', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-1', plan: 'monthly' } } };
+  r = await invoke(await signedWebhook(body(scheduleUpdate), 'evt-scheduled-cancel-update'));
+  const scheduledEnd = DB.entitlements.get('sim-user-1')?.access_until_at;
+  const cancel = { type: 'subscription.cancelled', timestamp: new Date(Date.now() + 5000).toISOString(), data: { status: 'cancelled', cancel_at_next_billing_date: true, next_billing_date: scheduledEnd, subscription_id: 'sub-new', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-1', plan: 'monthly' } } };
   r = await invoke(await signedWebhook(body(cancel), 'evt-cancel-current'));
-  check('matching subscription cancellation deactivates Premium', r.status === 200 && DB.entitlements.get('sim-user-1')?.active === 0);
+  check('scheduled cancellation preserves Premium through Dodo next_billing_date', r.status === 200 && DB.entitlements.get('sim-user-1')?.active === 1 && DB.entitlements.get('sim-user-1')?.billing_status === 'cancelled' && DB.entitlements.get('sim-user-1')?.access_until_at === scheduledEnd);
   r = await invoke(request('/api/premium/status', { headers: authHeaders }));
-  check('Premium status reflects cancellation and returns the account to Free', r.status === 200 && (await r.json()).level === 'free');
+  const scheduledStatus = await r.json();
+  check('Premium status exposes the scheduled paid-through date while access remains active', r.status === 200 && scheduledStatus.level === 'premium' && scheduledStatus.accessUntilAt === scheduledEnd);
+  DB.entitlements.get('sim-user-1').access_until_at = new Date(Date.now() - 1000).toISOString();
+  r = await invoke(request('/api/premium/status', { headers: authHeaders }));
+  check('stored scheduled-cancellation access expires at its paid-through date on status reads', r.status === 200 && (await r.json()).level === 'free');
 
   r = await invoke(request('/api/expert/deep', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ question: 'Can I use Deep Expert?' }) }));
   check('Free account is blocked from Deep Expert by server-side entitlement check', r.status === 403);
@@ -563,7 +656,18 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const fallbackResult = await r.json();
   const paidMonth = paidDB.monthly.get(new Date().toISOString().slice(0, 7));
   check('retryable Groq rate limit can route to the configured fallback', r.status === 200 && fallbackResult.provider === 'GonkaRouter');
-  check('paid fallback consumes a conservative estimated-cost reservation', paidMonth?.gonka_request_count === 1 && paidMonth?.estimated_cost_usd > 0 && paidMonth?.reserved_cost_usd === 0);
+  check('fallback accounting records both actual provider attempts and their conservative cost', paidMonth?.groq_request_count === 1 && paidMonth?.gonka_request_count === 1 && paidMonth?.estimated_cost_usd > 0 && paidMonth?.reserved_cost_usd === 0);
+
+  const unavailableDB = new MockD1();
+  const unavailableEnv = { ...env, DB: unavailableDB, GONKAROUTER_API_KEY: 'gonka-test-key', AI_MONTHLY_BUDGET_USD: '1' };
+  const unavailableInvoke = req => onRequest({ request: req, env: unavailableEnv, params: {}, waitUntil() {}, passThroughOnException() {} });
+  groqMode = 'rate-limit';
+  gonkaMode = 'failure';
+  r = await unavailableInvoke(request('/api/expert/pulse', { method: 'POST', headers: { ...guestHeaders, 'CF-Connecting-IP': '203.0.113.11' }, body: body({ question: 'Both providers unavailable?' }) }));
+  const unavailableMonth = unavailableDB.monthly.get(new Date().toISOString().slice(0, 7));
+  check('both provider failures are reported without a success-shaped fallback', r.status === 503 && unavailableMonth?.groq_request_count === 1 && unavailableMonth?.gonka_request_count === 1 && unavailableMonth?.estimated_cost_usd > 0);
+  groqMode = 'success';
+  gonkaMode = 'success';
 
   groqMode = 'success';
   const zeroBudgetDB = new MockD1();
@@ -575,6 +679,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
 
   // Simulate an active Premium entitlement to check that the server can serve the gated route.
   DB.entitlements.get('sim-user-1').active = 1;
+  DB.entitlements.get('sim-user-1').access_until_at = null;
   r = await invoke(request('/api/expert/deep', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ question: 'Use my sealed evidence' }) }));
   check('active Premium account can use Deep Expert under the configured daily limits', r.status === 200 && (await r.json()).depth === 'deep');
 
@@ -588,6 +693,58 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const callsBeforePremiumLimit = providerCalls.length;
   r = await premiumLimitInvoke(deepRequest());
   check('Premium daily AI cap blocks excess Deep Expert calls server-side', r.status === 429 && providerCalls.length === callsBeforePremiumLimit);
+
+  const feedCallsBefore = providerCalls.length;
+  r = await invoke(request('/api/pulse/feed'));
+  const firstFeed = await r.json();
+  check('shared daily feed is generated through the existing metered provider route and marked as generated', r.status === 200 && firstFeed.generated === true && firstFeed.cards.length === 3 && providerCalls.length === feedCallsBefore + 1);
+  r = await invoke(request('/api/pulse/feed'));
+  const cachedFeed = await r.json();
+  check('shared daily feed is served from one daily cache rather than generating per visitor', r.status === 200 && cachedFeed.generated === true && cachedFeed.cached === true && providerCalls.length === feedCallsBefore + 1);
+  const fallbackDB = new MockD1();
+  const fallbackEnv = { ...env, DB: fallbackDB, GROQ_API_KEY: undefined, GONKAROUTER_API_KEY: undefined };
+  const fallbackInvoke = req => onRequest({ request: req, env: fallbackEnv, params: {}, waitUntil() {}, passThroughOnException() {} });
+  r = await fallbackInvoke(request('/api/pulse/feed'));
+  const localFeed = await r.json();
+  check('shared feed degrades to clearly labelled local copy when providers are unavailable', r.status === 200 && localFeed.generated === false && localFeed.source === 'local' && localFeed.cards.length === 3);
+  feedMode = 'duplicate';
+  const duplicateFeedDB = new MockD1();
+  const duplicateFeedInvoke = req => onRequest({ request: req, env: { ...env, DB: duplicateFeedDB }, params: {}, waitUntil() {}, passThroughOnException() {} });
+  r = await duplicateFeedInvoke(request('/api/pulse/feed'));
+  const rejectedDuplicateFeed = await r.json();
+  check('shared feed rejects duplicate cards and caches only labelled local fallback', r.status === 200 && rejectedDuplicateFeed.generated === false && rejectedDuplicateFeed.source === 'local');
+  feedMode = 'unsafe';
+  const unsafeFeedDB = new MockD1();
+  const unsafeFeedInvoke = req => onRequest({ request: req, env: { ...env, DB: unsafeFeedDB }, params: {}, waitUntil() {}, passThroughOnException() {} });
+  r = await unsafeFeedInvoke(request('/api/pulse/feed'));
+  const rejectedUnsafeFeed = await r.json();
+  check('shared feed rejects known unsafe content instead of distributing it as generated output', r.status === 200 && rejectedUnsafeFeed.generated === false && rejectedUnsafeFeed.source === 'local');
+  feedMode = 'normal';
+
+  const failedRefund = { type: 'refund.failed', timestamp: new Date(Date.now() + 6000).toISOString(), data: { refund_id: 'rf-failed-1', payment_id: 'pay-life-1', subscription_id: 'sub-new' } };
+  r = await invoke(await signedWebhook(body(failedRefund), 'evt-refund-failed'));
+  check('failed refund is audited without revoking an otherwise active subscription', r.status === 200 && !DB.riskCases.has('rf-failed-1') && DB.entitlements.get('sim-user-1')?.active === 1);
+  const disputeOpened = { type: 'dispute.opened', timestamp: new Date(Date.now() + 7000).toISOString(), data: { dispute_id: 'dp-life-1', payment_id: 'pay-life-1', subscription_id: 'sub-new' } };
+  r = await invoke(await signedWebhook(body(disputeOpened), 'evt-dispute-open'));
+  r = await invoke(request('/api/premium/status', { headers: authHeaders }));
+  const disputedStatus = await r.json();
+  check('open dispute is persisted, audited, and blocks Premium access pending outcome', r.status === 200 && disputedStatus.level === 'free' && disputedStatus.riskReviewRequired === true && DB.riskEvents.has('evt-dispute-open'));
+  const disputeWon = { type: 'dispute.won', timestamp: new Date(Date.now() + 8000).toISOString(), data: { dispute_id: 'dp-life-1', payment_id: 'pay-life-1', subscription_id: 'sub-new' } };
+  r = await invoke(await signedWebhook(body(disputeWon), 'evt-dispute-won'));
+  r = await invoke(request('/api/premium/status', { headers: authHeaders }));
+  check('a later documented dispute-won outcome resolves the risk block', r.status === 200 && (await r.json()).level === 'premium');
+  const refundSucceeded = { type: 'refund.succeeded', timestamp: new Date(Date.now() + 9000).toISOString(), data: { refund_id: 'rf-success-1', payment_id: 'pay-life-1', subscription_id: 'sub-new' } };
+  r = await invoke(await signedWebhook(body(refundSucceeded), 'evt-refund-success'));
+  r = await invoke(request('/api/premium/status', { headers: authHeaders }));
+  check('successful refund is audited and pauses Premium for review rather than silently granting access', r.status === 200 && (await r.json()).riskReviewRequired === true && DB.riskEvents.has('evt-refund-success'));
+  const replacedSubDB = new MockD1();
+  replacedSubDB.entitlements.set('sim-user-1', { ...DB.entitlements.get('sim-user-1'), active: 1, subscription_id: 'sub-current-after-replace', access_until_at: null });
+  replacedSubDB.paymentSubscriptions.set('pay-old-subscription', { payment_id: 'pay-old-subscription', subscription_id: 'sub-old-subscription', user_id: 'sim-user-1' });
+  const replacedSubEnv = { ...env, DB: replacedSubDB };
+  const replacedSubInvoke = req => onRequest({ request: req, env: replacedSubEnv, params: {}, waitUntil() {}, passThroughOnException() {} });
+  const oldSubscriptionRefund = { type: 'refund.succeeded', timestamp: new Date(Date.now() + 10000).toISOString(), data: { refund_id: 'rf-old-subscription', payment_id: 'pay-old-subscription', subscription_id: 'sub-old-subscription' } };
+  r = await replacedSubInvoke(await signedWebhook(body(oldSubscriptionRefund), 'evt-refund-old-subscription'));
+  check('refunds for a replaced subscription remain auditable without blocking the current subscription', r.status === 200 && replacedSubDB.riskEvents.has('evt-refund-old-subscription') && replacedSubDB.riskCases.has('rf-old-subscription') && replacedSubDB.entitlements.get('sim-user-1')?.active === 1);
 
   r = await invoke(request('/api/sync/core', { method: 'PUT', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ score: 65, userId: 'attacker-supplied-id' }) }));
   check('sync attaches state to verified account UID and ignores client-supplied userId', r.status === 200 && DB.states.has('sim-user-1') && !DB.states.has('attacker-supplied-id'));

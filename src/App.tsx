@@ -9,6 +9,7 @@ import PremiumInvite from './PremiumInvite';
 import SealCelebration from './SealCelebration';
 import { buildLifeHistoryArchive, recordLifeHistoryDay, summarizeLifeHistory, type LifeHistoryMonth } from './lifeHistory';
 import { auth, createAccount, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
+import { DEFAULT_ROAST_MODE, normalizeRoastMode, type RoastMode } from './personality';
 import {
   BarChart3,
   CalendarDays,
@@ -52,7 +53,7 @@ type Mode =
 type Tab = 'today' | 'journey' | 'premium';
 type StrategyIntent = 'Stabilize' | 'Accelerate' | 'Rebalance' | null;
 type PremiumLevel = 'free' | 'premium';
-type PremiumBillingState = { billingStatus: string; pastDueEndsAt: string | null; lastPaymentFailedAt: string | null; paymentRetryAttempt: number };
+type PremiumBillingState = { billingStatus: string; pastDueEndsAt: string | null; accessUntilAt: string | null; riskReviewRequired: boolean; lastPaymentFailedAt: string | null; paymentRetryAttempt: number };
 type ResetIntent = 'overloaded' | 'stuck' | 'off-track' | 'balance' | null;
 
 const isResetIntent = (value: string | null): value is Exclude<ResetIntent, null> =>
@@ -73,6 +74,7 @@ type PatternIntelligence = {
   headline: string;
   nextMove: string;
 };
+type SharedPulseFeed = { date: string; cards: Array<{ title: string; text: string }>; source: string; generated: boolean };
 
 type TaskOutcome = 'pending' | 'did' | 'missed';
 
@@ -314,7 +316,7 @@ const dailyBrief = (
   tasks: Task[],
   completed: number,
   load: number,
-  balance: number,
+  balance: number | null,
   score: number
 ) => {
   const seed = daySeed() + history.length * 17 + tasks.length * 11 + completed * 23;
@@ -389,7 +391,7 @@ const dailyBrief = (
     };
   }
 
-  if (balance < 60) {
+  if (balance !== null && history.length >= 3 && balance < 60) {
     return {
       title: seededPick(
         ['Protect the life outside the loudest task.', 'Do not let one lane eat the whole week.', 'Your week needs a wider signal.'],
@@ -414,7 +416,9 @@ const dailyBrief = (
       [
         `${tasks.length} task${tasks.length === 1 ? '' : 's'} are currently in play. Life Pulse is using today's load and your recent evidence to decide what deserves attention first.`,
         'Nothing here needs a fake productivity speech. Use the recommendation, make a real move, then give the Engine better evidence.',
-        `Current signal: ${balance}/100 balance with ${history.length} sealed day${history.length === 1 ? '' : 's'}. The next win updates what Life Pulse can recommend later.`,
+        balance === null
+          ? 'There is not enough sealed history to measure Balance yet. Record real days before treating any lane as a pattern.'
+          : `Current signal: ${balance}/100 balance with ${history.length} sealed day${history.length === 1 ? '' : 's'}. The next win updates what Life Pulse can recommend later.`,
       ],
       seed + 1
     ),
@@ -647,9 +651,10 @@ const balanceImpact = (
   const recentCounts = weeklyLaneCounts(history);
   const neglectedDays = areas.filter(area => recentCounts[area] === 0).length;
   const lanesToday = lanes.size;
+  const hasRecordedLaneActivity = Object.values(recentCounts).some(count => count > 0);
 
   let delta = lanesToday >= 4 ? 5 : lanesToday === 3 ? 3 : lanesToday === 2 ? 1 : 0;
-  if (neglectedDays >= 4 && lanesToday <= 1) delta -= 2;
+  if (history.length >= 3 && hasRecordedLaneActivity && neglectedDays >= 4 && lanesToday <= 1) delta -= 2;
   return Math.max(-4, Math.min(6, delta));
 };
 const reflectionSignal = (text: string) => {
@@ -667,7 +672,7 @@ const modeFor = (
   mood: Mood | null,
   tasks: Task[],
   history: Day[],
-  balanceScore: number,
+  balanceScore: number | null,
   strategyIntent: StrategyIntent = null
 ): Mode => {
   const open = tasks.filter(isPendingTask).length;
@@ -683,10 +688,10 @@ const modeFor = (
     return 'RECOVER';
   }
   if (load >= 18 || tasks.length > 9) return 'PROTECT';
-  if (strategyIntent === 'Rebalance' && balanceScore < 70) return 'BALANCE';
+  if (strategyIntent === 'Rebalance' && history.length >= 3 && balanceScore !== null && balanceScore < 70) return 'BALANCE';
   if (strategyIntent === 'Stabilize' && load >= 8) return 'PROTECT';
   if (strategyIntent === 'Accelerate' && open > 0 && load < 18 && done >= 1) return 'PUSH';
-  if (balanceScore < 45 && tasks.length >= 3) return 'BALANCE';
+  if (balanceScore !== null && balanceScore < 45 && tasks.length >= 3) return 'BALANCE';
   if (history.length >= 7 && avg >= 74 && done >= 2 && open <= 5) {
     return 'GROW';
   }
@@ -703,19 +708,20 @@ const engineDecision = (
   mode: Mode,
   tasks: Task[],
   history: Day[],
-  balanceScore: number
+  balanceScore: number | null
 ) => {
   const open = tasks.filter(isPendingTask);
   const counts = weeklyLaneCounts(history);
-  const quietLane = areas
-    .slice()
-    .sort((a, b) => counts[a] - counts[b])[0];
   const protectedTask =
     tasks.find(task => task.protected && isPendingTask(task)) ||
     [...open].sort((a, b) => weights[b.priority] - weights[a.priority])[0];
 
   const recentRate = Math.round(recentCompletionRate(history) * 100);
   const load = currentLoad(tasks);
+  const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0);
+  const quietLane = hasLaneEvidence
+    ? areas.slice().sort((a, b) => counts[a] - counts[b])[0]
+    : null;
 
   const decisions: Record<Mode, { title: string; why: string; action: string }> = {
     PUSH: {
@@ -736,9 +742,11 @@ const engineDecision = (
       action: protectedTask?.text || 'Choose one 15-minute useful win.',
     },
     BALANCE: {
-      title: `Wake up ${quietLane}.`,
-      why: `Your recent week has given ${quietLane} less attention than the other lanes. You do not need every lane every day; this one simply should not disappear.`,
-      action: `Touch ${quietLane} with one meaningful action.`,
+      title: quietLane ? `Wake up ${quietLane}.` : 'Build a wider signal.',
+      why: quietLane
+        ? `Your recent week has given ${quietLane} less attention than the other lanes. You do not need every lane every day; this one simply should not disappear.`
+        : 'There is not enough sealed history to identify a quieter lane. Choose an area that matters to you; Life Pulse will wait for recorded evidence.',
+      action: quietLane ? `Touch ${quietLane} with one meaningful action.` : 'Choose one meaningful action in an area you care about.',
     },
     GROW: {
       title: 'Raise the ceiling.',
@@ -757,7 +765,7 @@ const engineDecision = (
     },
     STEADY: {
       title: 'Keep the rhythm.',
-      why: balanceScore < 60
+      why: hasLaneEvidence && balanceScore !== null && balanceScore < 60 && quietLane
         ? `Your execution can stay steady while you gradually wake up ${quietLane}.`
         : 'Nothing needs dramatic optimization right now. Consistency is the win.',
       action: protectedTask?.text || 'Complete one meaningful move.',
@@ -823,9 +831,10 @@ const buildPatternIntelligence = (history: Day[]): PatternIntelligence => {
   const laneEntries = areas
     .map(area => [area, counts[area]] as const)
     .sort((a, b) => b[1] - a[1]);
-  const strongestLane = laneEntries[0]?.[1] > 0 ? laneEntries[0][0] : null;
+  const strongestLane = days.length >= 3 && laneEntries[0]?.[1] > 0 ? laneEntries[0][0] : null;
   const quietestEntry = [...laneEntries].sort((a, b) => a[1] - b[1])[0];
-  const quietestLane = quietestEntry && quietestEntry[1] < Math.max(1, days.length / 7)
+  const hasRecordedLaneActivity = laneEntries.some(([, count]) => count > 0);
+  const quietestLane = days.length >= 3 && hasRecordedLaneActivity && quietestEntry && quietestEntry[1] < Math.max(1, days.length / 7)
     ? quietestEntry[0]
     : null;
 
@@ -991,6 +1000,10 @@ export default function App() {
   const [mood, setMood] = useState<Mood | null>(() =>
     read(KEY + '-mood', read(LEGACY + '-mood', null))
   );
+  const [roastMode, setRoastMode] = useState<RoastMode>(() =>
+    normalizeRoastMode(read<unknown>(KEY + '-roastMode', DEFAULT_ROAST_MODE))
+  );
+  const [sharedPulseFeed, setSharedPulseFeed] = useState<SharedPulseFeed | null>(null);
   const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'premium' ? 'premium' : 'today');
   const [resetIntent] = useState<ResetIntent>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1070,7 +1083,7 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [premiumLevel, setPremiumLevel] = useState<PremiumLevel>('free');
-  const [premiumBilling, setPremiumBilling] = useState<PremiumBillingState>({ billingStatus: 'none', pastDueEndsAt: null, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
+  const [premiumBilling, setPremiumBilling] = useState<PremiumBillingState>({ billingStatus: 'none', pastDueEndsAt: null, accessUntilAt: null, riskReviewRequired: false, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
   const [premiumLoading, setPremiumLoading] = useState(true);
   const [checkoutPlan, setCheckoutPlan] = useState<'monthly' | 'annual' | null>(null);
   const [portalBusy, setPortalBusy] = useState(false);
@@ -1085,6 +1098,7 @@ export default function App() {
     write(KEY + '-state', life);
   }, [life]);
   useEffect(() => write(KEY + '-mood', mood), [mood]);
+  useEffect(() => write(KEY + '-roastMode', roastMode), [roastMode]);
   useEffect(() => write(KEY + '-strategyIntent', strategyIntent), [strategyIntent]);
   useEffect(() => write(KEY + '-selectedScenario', selectedScenario), [selectedScenario]);
   useEffect(() => write(KEY + '-badges', earnedBadgeIds), [earnedBadgeIds]);
@@ -1111,7 +1125,7 @@ export default function App() {
   useEffect(() => {
     if (!authUser) {
       setPremiumLevel('free');
-      setPremiumBilling({ billingStatus: 'none', pastDueEndsAt: null, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
+      setPremiumBilling({ billingStatus: 'none', pastDueEndsAt: null, accessUntilAt: null, riskReviewRequired: false, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
       setPremiumLoading(false);
       return;
     }
@@ -1124,12 +1138,14 @@ export default function App() {
         setPremiumBilling({
           billingStatus: String(response.data?.billingStatus || 'none'),
           pastDueEndsAt: typeof response.data?.pastDueEndsAt === 'string' ? response.data.pastDueEndsAt : null,
+          accessUntilAt: typeof response.data?.accessUntilAt === 'string' ? response.data.accessUntilAt : null,
+          riskReviewRequired: response.data?.riskReviewRequired === true,
           lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
           paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
         });
       })
       .catch(() => {
-        if (alive) { setPremiumLevel('free'); setPremiumBilling({ billingStatus: 'unknown', pastDueEndsAt: null, lastPaymentFailedAt: null, paymentRetryAttempt: 0 }); }
+        if (alive) { setPremiumLevel('free'); setPremiumBilling({ billingStatus: 'unknown', pastDueEndsAt: null, accessUntilAt: null, riskReviewRequired: false, lastPaymentFailedAt: null, paymentRetryAttempt: 0 }); }
       })
       .finally(() => {
         if (alive) setPremiumLoading(false);
@@ -1150,6 +1166,8 @@ export default function App() {
         setPremiumBilling({
           billingStatus: String(response.data?.billingStatus || 'none'),
           pastDueEndsAt: typeof response.data?.pastDueEndsAt === 'string' ? response.data.pastDueEndsAt : null,
+          accessUntilAt: typeof response.data?.accessUntilAt === 'string' ? response.data.accessUntilAt : null,
+          riskReviewRequired: response.data?.riskReviewRequired === true,
           lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
           paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
         });
@@ -1184,6 +1202,8 @@ export default function App() {
         setPremiumBilling({
           billingStatus: String(response.data?.billingStatus || 'none'),
           pastDueEndsAt: typeof response.data?.pastDueEndsAt === 'string' ? response.data.pastDueEndsAt : null,
+          accessUntilAt: typeof response.data?.accessUntilAt === 'string' ? response.data.accessUntilAt : null,
+          riskReviewRequired: response.data?.riskReviewRequired === true,
           lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
           paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
         });
@@ -1281,7 +1301,10 @@ export default function App() {
     setDecisionRoomDraft(monthlyReviewPrompt);
     setTab('premium');
   };
-  const billingNeedsAttention = premiumBilling.billingStatus === 'past_due' || premiumBilling.billingStatus === 'on_hold' || (premiumBilling.billingStatus === 'active' && Boolean(premiumBilling.lastPaymentFailedAt));
+  const billingNeedsAttention = premiumBilling.riskReviewRequired ||
+    (premiumBilling.billingStatus === 'cancelled' && Boolean(premiumBilling.accessUntilAt && Date.parse(premiumBilling.accessUntilAt) > Date.now())) ||
+    premiumBilling.billingStatus === 'past_due' || premiumBilling.billingStatus === 'on_hold' ||
+    (premiumBilling.billingStatus === 'active' && Boolean(premiumBilling.lastPaymentFailedAt));
 
   useEffect(() => {
     const recordCurrentTab = () => {
@@ -1306,6 +1329,38 @@ export default function App() {
     return () => { alive = false; };
   }, [authUser, premiumLevel]);
 
+  useEffect(() => {
+    if (tab !== 'today') return;
+    let alive = true;
+    void api.get('/api/pulse/feed')
+      .then(response => {
+        const data = response.data as Partial<SharedPulseFeed>;
+        if (!alive || !Array.isArray(data.cards)) return;
+        const cards = data.cards.filter((card): card is { title: string; text: string } =>
+          Boolean(card && typeof card.title === 'string' && typeof card.text === 'string')
+        ).slice(0, 3);
+        if (cards.length === 3) setSharedPulseFeed({
+          date: typeof data.date === 'string' ? data.date : today(),
+          cards,
+          source: typeof data.source === 'string' ? data.source : 'local',
+          generated: data.generated === true,
+        });
+      })
+      .catch(() => {
+        if (alive) setSharedPulseFeed({
+          date: today(),
+          source: 'local',
+          generated: false,
+          cards: [
+            { title: 'Find the next signal', text: 'Which small thing would make the next hour feel more deliberate?' },
+            { title: 'Keep it human-sized', text: 'A useful reset does not need to solve the whole week. Choose one move you can actually finish.' },
+            { title: 'Notice what changed', text: 'Look for one real thing that is different now, then decide what deserves your attention next.' },
+          ],
+        });
+      });
+    return () => { alive = false; };
+  }, [tab]);
+
   const refreshAIUsage = async () => {
     if (!authUser) return;
     try {
@@ -1317,15 +1372,17 @@ export default function App() {
   };
 
   const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
-  const mode = modeFor(mood, tasks, history, life.balance, strategyIntent);
-  const decision = engineDecision(mode, tasks, history, life.balance);
+  const balanceEvidenceReady = history.length >= 3 && history.some(day => day.areas.length > 0);
+  const measuredBalance = balanceEvidenceReady ? life.balance : null;
+  const mode = modeFor(mood, tasks, history, measuredBalance, strategyIntent);
+  const decision = engineDecision(mode, tasks, history, measuredBalance);
   const stage = evidenceStage(history);
   const daily = dailyBrief(
     history,
     tasks,
     tasks.filter(isDidTask).length,
     currentLoad(tasks),
-    life.balance,
+    measuredBalance,
     life.score
   );
   const sealedToday = history[0]?.date === today();
@@ -1697,8 +1754,9 @@ export default function App() {
         question: asked,
         mode: sealedToday && history[0] ? history[0].mode : mode,
         mood: sealedToday && history[0] ? history[0].mood : mood,
+        roastMode,
         score: life.score,
-        balance: life.balance,
+        balance: measuredBalance,
         load: sealedToday ? 0 : load,
         completedToday: sealedToday && history[0] ? history[0].completed : todayCompleted,
         todayLanes: sealedToday && history[0] ? history[0].areas : todayLanes,
@@ -1945,9 +2003,10 @@ export default function App() {
 
   const buildWeek = () => {
     const counts = weeklyLaneCounts(history);
-    const quietLane = areas.slice().sort((a, b) => counts[a] - counts[b])[0];
+    const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0);
+    const quietLane = hasLaneEvidence ? areas.slice().sort((a, b) => counts[a] - counts[b])[0] : 'an area you choose';
     const strategy: Exclude<StrategyIntent, null> =
-      life.balance < 60 ? 'Rebalance' : weeklyAverage >= 75 ? 'Accelerate' : 'Stabilize';
+      hasLaneEvidence && life.balance < 60 ? 'Rebalance' : weeklyAverage >= 75 ? 'Accelerate' : 'Stabilize';
     const plan = strategy === 'Rebalance'
       ? [
           `Give ${quietLane} one deliberate touch early in the week.`,
@@ -1989,7 +2048,7 @@ export default function App() {
     const invitation = `Open the Life Pulse planner: ${plannerUrl}`;
     if (kind === 'pulse') {
       const latestBadge = earnedBadges[earnedBadges.length - 1];
-      return `My Life Pulse is ${life.score}/100 with a ${life.balance}/100 balance signal. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
+      return `My Life Pulse is ${life.score}/100${measuredBalance === null ? '' : ` with a ${measuredBalance}/100 recorded Balance signal`}. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
     }
     if (kind === 'challenge') {
       return `I'm taking on today's Life Pulse challenge: ${challenge.title}. Take it with me.\n\n${invitation}`;
@@ -2056,7 +2115,7 @@ export default function App() {
       ctx.fillText(`${life.score}`, 72, 265);
       ctx.fillStyle = '#9fb5c5';
       ctx.font = '600 23px Inter, Arial, sans-serif';
-      ctx.fillText(`LIFE SCORE        ${life.balance} BALANCE`, 76, 310);
+      ctx.fillText(`LIFE SCORE        ${measuredBalance === null ? 'BALANCE BUILDING' : `${measuredBalance} BALANCE`}`, 76, 310);
       ctx.fillText(`${streak ? `${streak}-DAY STREAK` : 'BUILDING THE STREAK'}        ${mode}`, 76, 352);
       const latestBadge = earnedBadges[earnedBadges.length - 1];
       if (latestBadge) {
@@ -2112,6 +2171,7 @@ export default function App() {
     landingProgress: read('life-pulse-landing-progress-v1', { intent: null, minutes: 15, completedAt: null }),
     life,
     mood,
+    roastMode,
     weekPlan,
     strategyIntent,
     selectedScenario,
@@ -2163,6 +2223,7 @@ export default function App() {
       }
     }
     if (remote.mood === null || typeof remote.mood === 'string') setMood(remote.mood as Mood | null);
+    if (remote.roastMode === 'off' || remote.roastMode === 'playful' || remote.roastMode === 'sharp') setRoastMode(remote.roastMode);
     if (Array.isArray(remote.weekPlan)) setWeekPlan(remote.weekPlan.filter(item => typeof item === 'string') as string[]);
     if (remote.strategyIntent === null || remote.strategyIntent === 'Stabilize' || remote.strategyIntent === 'Accelerate' || remote.strategyIntent === 'Rebalance') {
       setStrategyIntent(remote.strategyIntent as StrategyIntent);
@@ -2496,6 +2557,26 @@ export default function App() {
               isFirstUse={isFirstUse}
               onLift={revealDailyMoment}
             />
+            {sharedPulseFeed && (
+              <section className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
+                <div className="section-head compact">
+                  <div>
+                    <div className="eyebrow">SHARED PULSE FEED</div>
+                    <h3>A fresh signal for today</h3>
+                    <p>{sharedPulseFeed.generated ? 'One shared feed, generated and cached for everyone today.' : 'Local prompts are available while shared generation is unavailable.'}</p>
+                  </div>
+                  <small>{sharedPulseFeed.generated ? `Generated · ${sharedPulseFeed.source}` : 'Local fallback'}</small>
+                </div>
+                <div className="shared-pulse-feed-grid">
+                  {sharedPulseFeed.cards.map(card => (
+                    <article key={card.title}>
+                      <strong>{card.title}</strong>
+                      <p>{card.text}</p>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
             {!isFirstUse && (
             <section className="hero glass">
               <div className="hero-copy">
@@ -2551,16 +2632,16 @@ export default function App() {
                   className="donut balance-donut donut-react"
                   style={
                     {
-                      '--progress': `${life.balance}%`,
-                      '--progress-angle': `${life.balance * 3.6}deg`,
-                      '--cap-opacity': life.balance > 0 ? 1 : 0,
+                      '--progress': `${measuredBalance ?? 0}%`,
+                      '--progress-angle': `${(measuredBalance ?? 0) * 3.6}deg`,
+                      '--cap-opacity': measuredBalance !== null && measuredBalance > 0 ? 1 : 0,
                     } as CSSProperties
                   }
                 >
                   <div className="donut-core">
-                    <b>{life.balance}</b>
+                    <b>{measuredBalance === null ? '—' : measuredBalance}</b>
                     <span>Balance</span>
-                    <small>{weeklyActiveLanes}/7 lanes active this week</small>
+                    <small>{measuredBalance === null ? 'Needs 3 sealed days with recorded lane activity' : `${weeklyActiveLanes}/7 lanes active this week`}</small>
                   </div>
                 </div>
               </div>
@@ -3084,7 +3165,7 @@ export default function App() {
                   </p>
                 </div>
                 <div className="mini-score">
-                  <b>{life.balance}</b>
+                  <b>{measuredBalance === null ? '—' : measuredBalance}</b>
                   <span>Balance</span>
                 </div>
               </div>
@@ -3370,10 +3451,12 @@ export default function App() {
                 <div>
                   <span className="micro">WATCHING</span>
                   <strong>
-                    {life.balance < 60 ? 'Balance' : load > 18 ? 'Overload' : 'Consistency'}
+                    {!balanceEvidenceReady ? 'Evidence' : life.balance < 60 ? 'Balance' : load > 18 ? 'Overload' : 'Consistency'}
                   </strong>
                   <p>
-                    {life.balance < 60
+                    {!balanceEvidenceReady
+                      ? 'Seal at least three real days with recorded lane activity before Life Pulse makes a Balance or historical lane-drift claim.'
+                      : life.balance < 60
                       ? 'Some life lanes are getting less attention across the week.'
                       : load > 18
                         ? 'Your current plan is carrying too much critical work.'
@@ -3517,9 +3600,13 @@ export default function App() {
               <section className="glass panel premium-billing-notice" role="status" aria-live="polite">
                 <div>
                   <div className="eyebrow">BILLING ATTENTION</div>
-                  <h3>{premiumBilling.billingStatus === 'past_due' ? 'Your renewal needs attention.' : premiumBilling.billingStatus === 'on_hold' ? 'Your subscription is on hold.' : 'We could not confirm a recent payment.'}</h3>
+                  <h3>{premiumBilling.riskReviewRequired ? 'Billing is under review.' : premiumBilling.billingStatus === 'cancelled' ? 'Your subscription is scheduled to end.' : premiumBilling.billingStatus === 'past_due' ? 'Your renewal needs attention.' : premiumBilling.billingStatus === 'on_hold' ? 'Your subscription is on hold.' : 'We could not confirm a recent payment.'}</h3>
                   <p>
-                    {premiumBilling.billingStatus === 'past_due' && premiumBilling.pastDueEndsAt && premiumActive
+                    {premiumBilling.riskReviewRequired
+                      ? 'A refund or dispute event requires review, so Premium access is paused. Contact Life Pulse support if you believe this is incorrect.'
+                      : premiumBilling.billingStatus === 'cancelled' && premiumBilling.accessUntilAt && premiumActive
+                        ? `Your cancellation is scheduled. Premium remains active through ${new Date(premiumBilling.accessUntilAt).toLocaleString()}.`
+                      : premiumBilling.billingStatus === 'past_due' && premiumBilling.pastDueEndsAt && premiumActive
                       ? `Your Premium access remains available during the payment grace period ending ${new Date(premiumBilling.pastDueEndsAt).toLocaleString()}. Update your payment method before then to avoid interruption.`
                       : premiumBilling.billingStatus === 'past_due'
                         ? 'The provider grace period has ended or no valid grace deadline was supplied, so Premium access is paused. Update your payment method in the secure billing portal to recover the subscription.'
@@ -3529,7 +3616,7 @@ export default function App() {
                   </p>
                   {premiumBilling.paymentRetryAttempt > 0 && <small>Payment retry attempt recorded: {premiumBilling.paymentRetryAttempt}.</small>}
                 </div>
-                <button className="primary" onClick={() => void manageSubscription()} disabled={portalBusy}>{portalBusy ? 'Opening billing…' : 'Update payment method'}</button>
+                <button className="primary" onClick={() => void manageSubscription()} disabled={portalBusy}>{portalBusy ? 'Opening billing…' : premiumBilling.billingStatus === 'cancelled' ? 'Manage subscription' : 'Update payment method'}</button>
               </section>
             )}
 
@@ -3555,6 +3642,15 @@ export default function App() {
                   <h3>{premiumActive ? 'Bring the decision you want Deep Expert to challenge.' : 'Try a real decision before choosing Premium.'}</h3>
                   <p>{premiumActive ? 'Deep Expert continues from the earlier conversation and can compare your current trade-off with up to 30 recent sealed days.' : 'Get a useful read from today’s workload and priorities, without inventing a personal history.'}</p>
                 </div>
+              </div>
+              <div className="roast-preference">
+                <label htmlFor="life-pulse-roast-mode">Personality</label>
+                <select id="life-pulse-roast-mode" value={roastMode} onChange={event => setRoastMode(normalizeRoastMode(event.target.value))}>
+                  <option value="off">No roasting</option>
+                  <option value="playful">Playful</option>
+                  <option value="sharp">Sharp, still respectful</option>
+                </select>
+                <small>This changes Decision Room tone. Only recorded behavior can be teased; Life Pulse gets gentler when you say you are struggling. The shared feed stays nonpersonalized.</small>
               </div>
               <form className="premium-decision-form" onSubmit={event => { event.preventDefault(); void askExpert(decisionRoomDraft); }}>
                 <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
