@@ -4,6 +4,17 @@ export type LocalClockSnapshot = {
   period: 'Morning' | 'Afternoon' | 'Evening' | 'Night';
 };
 
+export function isSealedToday(
+  currentDate: string,
+  authenticated: boolean,
+  serverStatus: { date: string; sealed: boolean } | null,
+  latestLocalSealDate?: string,
+): boolean {
+  return authenticated
+    ? serverStatus?.date === currentDate && serverStatus.sealed
+    : latestLocalSealDate === currentDate;
+}
+
 export function getLocalClockSnapshot(date: Date, timezone: string): LocalClockSnapshot {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,

@@ -16,6 +16,7 @@
     "test:release": "python tests/simulate_release.py && npm run test:syntax && node tests/simulate_routes.cjs && npm run test:unit && node tests/test_seo.mjs",
     "test:continuity": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/continuity.ts src/lifeHistory.ts && node tests/continuity.test.mjs",
     "test:intelligence": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/coreSync.ts src/balanceEvidence.ts src/localTime.ts src/weeklyStrategy.ts src/personality.ts && node tests/coreSync.test.mjs && node tests/intelligence.test.mjs",
+    "test:auth": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/lib/authErrors.ts && node tests/authErrors.test.mjs",
     "test:life-history": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/continuity.ts src/lifeHistory.ts && node tests/lifeHistory.test.mjs",
     "test:unit": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/continuity.ts src/lifeHistory.ts && node tests/continuity.test.mjs && node tests/lifeHistory.test.mjs && npm run test:handoff",
     "test:syntax": "node tests/check_ts_syntax.cjs",

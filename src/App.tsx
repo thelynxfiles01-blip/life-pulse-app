@@ -8,10 +8,10 @@ import DailyCheckInHub, { type DailyCheckInMode, type DailyCheckInRecord } from 
 import PremiumInvite from './PremiumInvite';
 import SealCelebration from './SealCelebration';
 import { buildLifeHistoryArchive, recordLifeHistoryDay, summarizeLifeHistory, type LifeHistoryMonth } from './lifeHistory';
-import { auth, createAccount, firebaseAuthErrorMessage, getIdToken, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
-import { mergeCoreSnapshots } from './coreSync';
+import { auth, createAccount, firebaseAuthErrorCode, firebaseAuthErrorMessage, getAuthPersistenceMode, getIdToken, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
+import { mergeCoreSnapshots, saveBeforeSignOut, selectLocalCoreSnapshot } from './coreSync';
 import { buildWeeklyStrategy } from './weeklyStrategy';
-import { calendarDayNumber, getLocalClockSnapshot } from './localTime';
+import { calendarDayNumber, getLocalClockSnapshot, isSealedToday } from './localTime';
 import { calculateBalanceDelta, getRecordedBalance, LIFE_AREAS } from './balanceEvidence';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import {
@@ -56,8 +56,24 @@ type ResetIntent = 'overloaded' | 'stuck' | 'off-track' | 'balance' | null;
 const isResetIntent = (value: string | null): value is Exclude<ResetIntent, null> =>
   value === 'overloaded' || value === 'stuck' || value === 'off-track' || value === 'balance';
 
-type UserProfile = { userId: string; email?: string; name?: string };
+type UserProfile = { userId: string; email?: string; name?: string; emailVerified: boolean };
 type AIUsageSummary = { daily: { used: number; limit: number; remaining: number; tokens: number; tokenLimit: number; remainingTokens: number }; premiumActive?: boolean };
+type AccountFlowStatus = 'idle' | 'authenticating' | 'authenticated' | 'connecting' | 'synced' | 'sync-needed' | 'error';
+
+const syncFailureMessage = (cause: unknown): string => {
+  const error = cause as { status?: number; category?: string; message?: string };
+  const code = firebaseAuthErrorCode(cause);
+  if (code.startsWith('auth/')) return `Firebase could not provide an account token (${code}). ${firebaseAuthErrorMessage(cause)}`;
+  if (error.category === 'd1_read_failed') return 'Cloudflare could not read your saved memory from D1. Your local records remain unchanged; retry when the database is available.';
+  if (error.category === 'd1_write_failed') return 'Cloudflare could not save your memory to D1. Your local records remain unchanged; retry when the database is available.';
+  if (error.category === 'firebase_token_expired') return 'Cloudflare rejected the refreshed Firebase token. Sign out only after saving is confirmed; retry sync or sign in again.';
+  if (error.category?.startsWith('firebase_token') || error.category === 'firebase_project_mismatch') return 'Cloudflare rejected the Firebase account token. Your account is still signed in; retry sync or contact support if it continues.';
+  if (error.status === 401) return 'Cloudflare rejected the account token (HTTP 401). Your local records remain unchanged; retry sync or sign in again.';
+  if (error.status === 403) return 'Cloudflare denied access to account memory (HTTP 403). Your local records remain unchanged; contact support if this is unexpected.';
+  if (typeof error.status === 'number' && error.status >= 500) return `Cloudflare could not complete cloud sync (HTTP ${error.status}). Your local records remain unchanged; retry shortly.`;
+  if (cause instanceof TypeError) return 'The network could not reach Cloudflare. Your local records remain unchanged; check your connection and retry.';
+  return 'Cloud sync failed for an unclassified reason. Your local records remain unchanged; retry sync before signing out.';
+};
 
 async function authTokenFor(profile: UserProfile): Promise<string> {
   const token = await getIdToken(profile.userId);
@@ -246,6 +262,24 @@ type LifeState = {
 
 const KEY = 'life-pulse-engine-v8';
 const LEGACY = 'life-pulse-engine-v7';
+const accountSnapshotKey = (userId: string) => `${KEY}-accountSnapshot-${userId}`;
+const emptyAccountSnapshot = () => ({
+  tasks: [],
+  carryoverTasks: [],
+  history: [],
+  pulseStartedOn: today(),
+  lifeHistoryArchive: [],
+  dailyCheckIns: [],
+  landingProgress: { intent: null, minutes: 15, completedAt: null },
+  life: { score: 50, balance: 50, totalSeals: 0, bestScore: 50, lastSealDate: null },
+  mood: null,
+  roastMode: DEFAULT_ROAST_MODE,
+  weekPlan: [],
+  strategyIntent: null,
+  selectedScenario: 'Stabilize',
+  xpLedger: { total: 0, rewardedTaskIds: [], rewardedChallengeKeys: [], sealedDates: [] },
+  earnedBadgeIds: [],
+});
 
 const areas: Area[] = [...LIFE_AREAS];
 
@@ -1071,16 +1105,26 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const syncAttemptedUserRef = useRef<string | null>(null);
   const syncInFlightRef = useRef<{ userId: string; promise: Promise<boolean> } | null>(null);
+  const autoSaveInFlightRef = useRef<Promise<void> | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const signOutInProgressRef = useRef(false);
+  const privateStateEpochRef = useRef(0);
+  const coreSnapshotRef = useRef<Record<string, unknown>>({});
+  const observedAuthUserIdRef = useRef<string | null>(null);
   const [syncReadyUserId, setSyncReadyUserId] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountMode, setAccountMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
   const [accountBusy, setAccountBusy] = useState(false);
+  const [accountFlowStatus, setAccountFlowStatus] = useState<AccountFlowStatus>('idle');
+  const [accountFlowMessage, setAccountFlowMessage] = useState('');
   const [accountIntent, setAccountIntent] = useState<'sync' | 'checkout' | null>(null);
   const [pendingCheckoutPlan, setPendingCheckoutPlan] = useState<'monthly' | 'annual' | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [syncErrorMessage, setSyncErrorMessage] = useState('');
   const [premiumLevel, setPremiumLevel] = useState<PremiumLevel>('free');
   const [premiumBilling, setPremiumBilling] = useState<PremiumBillingState>({ billingStatus: 'none', pastDueEndsAt: null, accessUntilAt: null, riskReviewRequired: false, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
   const [premiumLoading, setPremiumLoading] = useState(true);
@@ -1120,17 +1164,48 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = subscribeAuth(user => {
       const savedOwner = read<string | null>(KEY + '-accountOwner', null);
-      const isSigningOut = !user && Boolean(savedOwner);
-      const isSwitchingAccounts = Boolean(user && savedOwner && savedOwner !== user.userId);
+      const previousUserId = observedAuthUserIdRef.current;
+      const isSigningOut = !user && Boolean(savedOwner || previousUserId);
+      const isSwitchingAccounts = Boolean(user && (
+        (previousUserId && previousUserId !== user.userId) ||
+        (savedOwner && savedOwner !== user.userId)
+      ));
       if (isSigningOut || isSwitchingAccounts) {
+        privateStateEpochRef.current += 1;
+        const departingOwner = previousUserId || savedOwner;
+        if (departingOwner) write(accountSnapshotKey(departingOwner), coreSnapshotRef.current);
         const guestSnapshot = read<Record<string, unknown> | null>(KEY + '-guestSnapshot', null);
-        if (guestSnapshot && typeof guestSnapshot === 'object') applyCoreSnapshot(guestSnapshot);
+        const accountSnapshot = user
+          ? read<Record<string, unknown> | null>(accountSnapshotKey(user.userId), null)
+          : null;
+        const nextSnapshot = accountSnapshot || guestSnapshot || emptyAccountSnapshot();
+        applyCoreSnapshot(nextSnapshot);
+        setReflection('');
+        setDraft('');
+        setOptimizationNote('');
+        setChallengeJoined(false);
+        setChallengeDone(false);
+        setChallengeProof('');
+        setChallengeStart(null);
+        localStorage.removeItem(KEY + '-challengeStart');
+        localStorage.removeItem(KEY + '-challenge');
         setExpertTurns([]);
+        setExpertLoading(false);
         setExpertDraft('');
         setDecisionRoomDraft('');
         if (isSigningOut) localStorage.removeItem(KEY + '-accountOwner');
+        setAccountEmail(user?.email || '');
+        setAccountFlowStatus('idle');
+        setAccountFlowMessage('');
+        setSyncErrorMessage('');
       }
-      setAuthUser(user ? { userId: user.userId, email: user.email, name: user.name } : null);
+      observedAuthUserIdRef.current = user?.userId || null;
+      setAuthUser(user ? {
+        userId: user.userId,
+        email: user.email,
+        name: user.name,
+        emailVerified: user.emailVerified,
+      } : null);
       setSyncReadyUserId(current => current === user?.userId ? current : null);
       if (user?.userId !== syncAttemptedUserRef.current) syncAttemptedUserRef.current = null;
       setAuthLoading(false);
@@ -1473,11 +1548,7 @@ export default function App() {
     sealedDays: history.length,
     load: currentLoad(tasks),
   });
-  const sealedToday = authUser
-    ? serverSealStatus
-      ? serverSealStatus.date === today() && serverSealStatus.sealed
-      : history[0]?.date === today()
-    : history[0]?.date === today();
+  const sealedToday = isSealedToday(today(), Boolean(authUser), serverSealStatus, history[0]?.date);
   const timezoneSealBlocked = Boolean(
     authUser && serverSealStatus?.date === today() && serverSealStatus.timezoneChangeBlocked
   );
@@ -1854,6 +1925,7 @@ export default function App() {
   const askExpert = async (question?: string, scrollToExpert = false) => {
     const asked = (typeof question === 'string' ? question : '').trim() || 'What should I do next?';
     const depth = premiumActive ? 'deep' : 'standard';
+    const requestEpoch = privateStateEpochRef.current;
     haptic(10);
     setExpertLoading(true);
     setToast(premiumActive ? 'Pulse Expert is reasoning across your full history…' : 'Evidence Read is using your live signal…');
@@ -1892,6 +1964,7 @@ export default function App() {
           areas: day.areas,
         })),
       }, requestToken);
+      if (requestEpoch !== privateStateEpochRef.current) return;
       const providerAdvice = response.data?.advice;
       void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
       const finalAdvice = typeof providerAdvice === 'string' && providerAdvice.trim() ? providerAdvice.trim() : localExpertAnswer(asked);
@@ -1901,6 +1974,7 @@ export default function App() {
       void refreshAIUsage();
       setToast(premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
     } catch (cause) {
+      if (requestEpoch !== privateStateEpochRef.current) return;
       const fallback = asked.toLowerCase().includes('pattern')
         ? history.length >= 3
           ? `${pattern.headline} Next: ${pattern.nextMove}`
@@ -1927,7 +2001,7 @@ export default function App() {
         setToast(premiumActive ? 'Deep Expert is temporarily unavailable; showing your local evidence fallback.' : 'AI is temporarily unavailable; showing your local evidence read instead.');
       }
     } finally {
-      setExpertLoading(false);
+      if (requestEpoch === privateStateEpochRef.current) setExpertLoading(false);
     }
   };
 
@@ -2305,6 +2379,7 @@ export default function App() {
     earnedBadgeIds,
     updatedAt: new Date().toISOString(),
   });
+  coreSnapshotRef.current = buildCoreSnapshot();
 
   const applyCoreSnapshot = (remote: Record<string, unknown>) => {
     const remoteStartDate = remote.pulseStartedOn;
@@ -2389,6 +2464,7 @@ export default function App() {
     const promise = (async (): Promise<boolean> => {
       setSyncBusy(true);
       setSyncStatus('syncing');
+      setSyncErrorMessage('');
       try {
         const token = await getIdToken(profile.userId);
         if (!token) throw new Error('The active Firebase account changed before sync could start. Try syncing again.');
@@ -2396,29 +2472,54 @@ export default function App() {
         const guestKey = KEY + '-guestSnapshot';
         const savedOwner = read<string | null>(ownerKey, null);
         const guestSnapshot = read<Record<string, unknown> | null>(guestKey, null);
-        const localSnapshot = savedOwner && savedOwner !== profile.userId && guestSnapshot
-          ? guestSnapshot
-          : buildCoreSnapshot();
+        const accountSnapshot = savedOwner && savedOwner !== profile.userId
+          ? read<Record<string, unknown> | null>(accountSnapshotKey(profile.userId), null)
+          : null;
+        const localSnapshot = selectLocalCoreSnapshot(
+          profile.userId,
+          savedOwner,
+          accountSnapshot,
+          guestSnapshot,
+          buildCoreSnapshot(),
+          emptyAccountSnapshot(),
+        );
         if (!savedOwner) write(guestKey, localSnapshot);
 
         const remoteResponse = await api.get('/api/sync/core', token);
         const remote = remoteResponse.data?.state as Record<string, unknown> | null | undefined;
-        const mergedSnapshot = mergeCoreSnapshots(localSnapshot, remote || {});
+        let mergedSnapshot = mergeCoreSnapshots(localSnapshot, remote || {});
         const hadRemoteHistory = Boolean(remote && Array.isArray(remote.history) && remote.history.length);
-        write(ownerKey, profile.userId);
+        const sentSnapshot = JSON.stringify({ ...coreSnapshotRef.current, updatedAt: null });
+        const writeSnapshot = async (snapshot: Record<string, unknown>) => {
+          const response = await api.put('/api/sync/core', snapshot, token);
+          if (response.data?.synced !== true) throw new Error('Cloudflare did not confirm the memory write.');
+        };
+        await writeSnapshot(mergedSnapshot);
+        const currentSnapshot = coreSnapshotRef.current;
+        if (JSON.stringify({ ...currentSnapshot, updatedAt: null }) !== sentSnapshot) {
+          mergedSnapshot = mergeCoreSnapshots(currentSnapshot, mergedSnapshot);
+          await writeSnapshot(mergedSnapshot);
+          if (JSON.stringify({ ...coreSnapshotRef.current, updatedAt: null }) !== JSON.stringify({ ...currentSnapshot, updatedAt: null })) {
+            throw new Error('Local records changed during sync. Retry so the newest snapshot can be confirmed.');
+          }
+        }
+        if ((await auth.getUser())?.userId !== profile.userId) return false;
         applyCoreSnapshot(mergedSnapshot);
-
-        await api.put('/api/sync/core', mergedSnapshot, token);
+        write(ownerKey, profile.userId);
+        write(accountSnapshotKey(profile.userId), mergedSnapshot);
         write(KEY + '-syncUpdatedAt', Date.now());
         setSyncReadyUserId(profile.userId);
         setSyncStatus('synced');
+        setSyncErrorMessage('');
         setToast(hadRemoteHistory
           ? 'Account memory restored and merged. Existing cloud history was preserved.'
           : 'Account memory synced. Your current Life Pulse is backed up.');
         return true;
-      } catch {
+      } catch (error) {
+        const message = syncFailureMessage(error);
         setSyncStatus('error');
-        setToast('Account sync could not finish. Your local Life Pulse is still safe on this device.');
+        setSyncErrorMessage(message);
+        setToast("You're signed in. Your cloud sync needs attention.");
         return false;
       } finally {
         setSyncBusy(false);
@@ -2443,22 +2544,38 @@ export default function App() {
   }, [authUser]);
 
   useEffect(() => {
-    if (!authUser || syncReadyUserId !== authUser.userId || syncBusy) return;
+    if (!authUser || syncReadyUserId !== authUser.userId || syncBusy || signOutInProgressRef.current) return;
     const snapshot = buildCoreSnapshot();
     const timer = window.setTimeout(() => {
-      void (async () => {
+      if (saveTimerRef.current === timer) saveTimerRef.current = null;
+      const saving = (async () => {
+        setSyncStatus('syncing');
+        setSyncErrorMessage('');
         try {
           const token = await authTokenFor(authUser);
-          await api.put('/api/sync/core', snapshot, token);
+          const response = await api.put('/api/sync/core', snapshot, token);
+          if (response.data?.synced !== true) throw new Error('Cloudflare did not confirm the memory write.');
+          if ((await auth.getUser())?.userId !== authUser.userId) return;
           write(KEY + '-syncUpdatedAt', Date.now());
+          write(accountSnapshotKey(authUser.userId), snapshot);
           setSyncStatus('synced');
-        } catch {
+        } catch (error) {
+          const message = syncFailureMessage(error);
           setSyncStatus('error');
-          setToast('A Life Pulse change could not reach the cloud yet. Your local records remain saved; reconnect to sync again.');
+          setSyncErrorMessage(message);
+          setToast(message);
         }
       })();
+      autoSaveInFlightRef.current = saving;
+      void saving.finally(() => {
+        if (autoSaveInFlightRef.current === saving) autoSaveInFlightRef.current = null;
+      });
     }, 700);
-    return () => window.clearTimeout(timer);
+    saveTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      if (saveTimerRef.current === timer) saveTimerRef.current = null;
+    };
   }, [
     authUser,
     syncReadyUserId,
@@ -2492,16 +2609,54 @@ export default function App() {
   };
 
   const signOut = async () => {
-    if (syncBusy) return;
+    if (syncBusy || signOutBusy || !authUser) return;
+    if (!window.confirm(`Sign out of ${authUser.email || 'this account'} on this device? Life Pulse will save your latest memory to the cloud first.`)) return;
+    signOutInProgressRef.current = true;
+    setSignOutBusy(true);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     try {
-      await auth.signOut();
+      await autoSaveInFlightRef.current;
+      const signedOut = await saveBeforeSignOut(
+        () => syncAccountMemory(authUser),
+        () => auth.signOut(),
+      );
+      if (!signedOut) {
+        setToast("You're still signed in. Cloud sync needs attention; retry before signing out.");
+        return;
+      }
       syncAttemptedUserRef.current = null;
       setPremiumLevel('free');
       setSyncStatus('idle');
-      setToast('Signed out. Your local Life Pulse remains on this device.');
-    } catch {
-      setToast('Sign-out could not finish. Please try again.');
+      setSyncErrorMessage('');
+      setToast('Signed out. This device returned to its separate guest memory; your account history remains in the cloud.');
+    } catch (error) {
+      setToast(`Sign-out could not finish. ${firebaseAuthErrorMessage(error)}`);
+    } finally {
+      signOutInProgressRef.current = false;
+      setSignOutBusy(false);
     }
+  };
+
+  const retryAccountSync = async () => {
+    if (!authUser || syncBusy) return;
+    setAccountFlowStatus('connecting');
+    setAccountFlowMessage('CONNECTING CLOUD MEMORY');
+    const synced = await syncAccountMemory(authUser);
+    if (!synced) {
+      setAccountFlowStatus('sync-needed');
+      setAccountFlowMessage("You're signed in. Your cloud sync needs attention.");
+      return;
+    }
+    setAccountFlowStatus('synced');
+    setAccountFlowMessage('CLOUD SYNCED');
+    setAccountOpen(false);
+    setAccountIntent(null);
+    const checkout = pendingCheckoutPlan;
+    setPendingCheckoutPlan(null);
+    if (checkout) await executeCheckout(checkout);
   };
 
   const executeCheckout = async (plan: 'monthly' | 'annual') => {
@@ -2566,6 +2721,8 @@ export default function App() {
     event.preventDefault();
     if (accountBusy) return;
     setAccountBusy(true);
+    setAccountFlowStatus(accountMode === 'reset' ? 'idle' : 'authenticating');
+    setAccountFlowMessage(accountMode === 'reset' ? '' : 'AUTHENTICATING');
     try {
       if (accountMode === 'reset') {
         await sendResetEmail(accountEmail);
@@ -2577,32 +2734,47 @@ export default function App() {
         ? await createAccount(accountEmail, accountPassword)
         : await signInWithEmail(accountEmail, accountPassword);
       setAccountPassword('');
-      setAccountOpen(false);
+      setAccountFlowStatus('authenticated');
+      setAccountFlowMessage('FIREBASE AUTHENTICATED');
+      const sessionNotice = getAuthPersistenceMode() === 'session'
+        ? ' This browser session will not survive closing the browser.'
+        : '';
       const wasSignup = accountMode === 'signup';
       if (wasSignup) {
         setToast(user.verificationEmailSent === false
           ? 'Account created, but Firebase could not send the verification email. Check Firebase Authentication email templates and try resending.'
-          : 'Account created. Check your inbox for the verification email. Your progress is connecting now.');
+          : `Account created. Check your inbox for the verification email. Your progress is connecting now.${sessionNotice}`);
       } else {
-        setToast('Signed in. Connecting your recorded progress…');
+        setToast(`Firebase authenticated. Connecting cloud memory…${sessionNotice}`);
       }
       syncAttemptedUserRef.current = user.userId;
+      setAccountFlowStatus('connecting');
+      setAccountFlowMessage('CONNECTING CLOUD MEMORY');
       const synced = await syncAccountMemory(user);
       const checkout = pendingCheckoutPlan;
       const intent = accountIntent;
+      if (!synced) {
+        setAccountFlowStatus('sync-needed');
+        setAccountFlowMessage("You're signed in. Your cloud sync needs attention.");
+        setToast("You're signed in. Your cloud sync needs attention.");
+        return;
+      }
+      setAccountFlowStatus('synced');
+      setAccountFlowMessage('CLOUD SYNCED');
+      setAccountOpen(false);
       setPendingCheckoutPlan(null);
       setAccountIntent(null);
       if (checkout) {
-        if (!synced) {
-          setToast('Premium checkout was paused because your existing Life Pulse could not be backed up yet. Your local records are still safe; reconnect and sync before paying.');
-          return;
-        }
         await executeCheckout(checkout);
       } else if (intent === 'sync' && synced) {
         setToast('Signed in and your local/cloud progress is merged.');
       }
     } catch (error) {
-      setToast(firebaseAuthErrorMessage(error));
+      const code = firebaseAuthErrorCode(error);
+      const message = firebaseAuthErrorMessage(error);
+      setAccountFlowStatus('error');
+      setAccountFlowMessage(code ? `Firebase authentication failed (${code}): ${message}` : message);
+      setToast(code ? `Firebase authentication failed (${code}): ${message}` : message);
     } finally {
       setAccountBusy(false);
     }
@@ -2627,6 +2799,7 @@ export default function App() {
   };
 
   const scenario = scenarios[selectedScenario];
+  const accountUserSignedInNeedsSync = Boolean(authUser && accountFlowStatus === 'sync-needed');
 
   const applyScenario = () => {
     const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
@@ -2685,20 +2858,28 @@ export default function App() {
               <div className="account-actions" aria-label="Account and memory">
                 {authUser ? (
                   <>
-                    <span className="account-status">
-                      {syncStatus === 'syncing' ? 'SYNCING…' : syncStatus === 'synced' ? 'SYNCED' : 'ACCOUNT'}
-                    </span>
-                    <button className="account-button" onClick={() => void syncAccountMemory()} disabled={syncBusy}>
-                      {syncBusy ? 'Syncing…' : 'Sync now'}
+                    <div className="account-identity" aria-live="polite">
+                      <span className="account-identity-label">FIREBASE AUTHENTICATED</span>
+                      <strong>{authUser.email || 'Signed-in account'}</strong>
+                      <small>{authUser.emailVerified ? 'EMAIL VERIFIED' : 'EMAIL NOT VERIFIED'}</small>
+                      <span className={`account-status ${syncStatus === 'synced' ? 'status-synced' : syncStatus === 'error' ? 'status-error' : ''}`}>
+                        {syncStatus === 'syncing' ? 'SYNCING' : syncStatus === 'synced' ? 'CLOUD SYNCED' : syncStatus === 'error' ? 'SYNC NEEDS ATTENTION' : 'CHECKING CLOUD SYNC'}
+                      </span>
+                    </div>
+                    <button className="account-button account-sync" onClick={() => void syncAccountMemory()} disabled={syncBusy || signOutBusy} aria-label={syncStatus === 'error' ? 'Retry cloud sync' : 'Sync cloud memory now'}>
+                      {syncBusy ? 'Syncing…' : syncStatus === 'error' ? 'Retry Sync' : 'Sync now'}
                     </button>
-                    <button className="account-button muted-account" onClick={() => void signOut()} disabled={syncBusy}>
-                      Sign out
+                    <button className="account-button account-signout" onClick={() => void signOut()} disabled={syncBusy || signOutBusy}>
+                      {signOutBusy ? 'Saving before sign out…' : 'Sign out of this device'}
                     </button>
                   </>
                 ) : (
-                  <button className="account-button" onClick={() => void signInAndSync()} disabled={syncBusy || authLoading}>
-                    {authLoading ? 'Checking account…' : syncBusy ? 'Connecting…' : 'Sign in & Sync'}
-                  </button>
+                  <>
+                    <span className="account-status" aria-live="polite">{authLoading ? 'CHECKING ACCOUNT' : 'GUEST · NOT SYNCED'}</span>
+                    <button className="account-button account-sync" onClick={() => void signInAndSync()} disabled={syncBusy || authLoading}>
+                      {authLoading ? 'Checking account…' : 'Sign in & Sync'}
+                    </button>
+                  </>
                 )}
               </div>
             </>
@@ -2908,6 +3089,9 @@ export default function App() {
                             ? 'Seal My Day'
                             : 'Add a Move to Seal'}
                   </button>
+                )}
+                {sealedToday && (
+                  <p className="sealed-day-note">Today's progress is sealed. Come back tomorrow to set up your new day.</p>
                 )}
                 {timezoneSealBlocked && (
                   <p className="seal-timezone-note" role="status">
@@ -3941,26 +4125,42 @@ export default function App() {
         {accountOpen && (
           <div className="account-overlay" role="dialog" aria-modal="true" aria-labelledby="account-title">
             <form className="account-dialog glass" onSubmit={submitAccount}>
-              <button type="button" className="account-dialog-close" aria-label="Close account panel" onClick={() => { setAccountOpen(false); setPendingCheckoutPlan(null); setAccountIntent(null); }}>×</button>
+              <button type="button" className="account-dialog-close" aria-label="Close account panel" onClick={() => { setAccountOpen(false); setPendingCheckoutPlan(null); setAccountIntent(null); setAccountFlowStatus('idle'); setAccountFlowMessage(''); }}>×</button>
               <div className="eyebrow">LIFE PULSE ACCOUNT</div>
-              <h2 id="account-title">{accountMode === 'signup' ? 'Create your account' : accountMode === 'reset' ? 'Reset your password' : 'Welcome back'}</h2>
-              <p>{accountMode === 'signup' ? 'Your tasks stay local unless you choose to sync. An account lets you bring your sealed history to another device.' : accountMode === 'reset' ? 'We’ll send a secure password reset link to your email address.' : 'Sign in to sync your history, keep Premium tied to your account, and restore your progress on another device.'}</p>
+              <h2 id="account-title">{accountUserSignedInNeedsSync ? 'Finish cloud sync' : accountMode === 'signup' ? 'Create your account' : accountMode === 'reset' ? 'Reset your password' : 'Welcome back'}</h2>
+              <p>{accountUserSignedInNeedsSync ? 'Firebase authentication is confirmed. Retry cloud sync before signing out so your latest account memory is saved.' : accountMode === 'signup' ? 'Your tasks stay local unless you choose to sync. An account lets you bring your sealed history to another device.' : accountMode === 'reset' ? 'We’ll send a secure password reset link to your email address.' : 'Sign in to sync your history, keep Premium tied to your account, and restore your progress on another device.'}</p>
               {!isFirebaseConfigured && <div className="account-config-warning">Account management needs Firebase web configuration in your Cloudflare build variables. Local Life Pulse remains usable until that is added.</div>}
-              <label htmlFor="account-email">Email address</label>
-              <input id="account-email" type="email" autoComplete="email" required value={accountEmail} onChange={event => setAccountEmail(event.target.value)} placeholder="you@example.com" />
-              {accountMode !== 'reset' && <>
-                <label htmlFor="account-password">Password</label>
-                <input id="account-password" type="password" minLength={6} autoComplete={accountMode === 'signup' ? 'new-password' : 'current-password'} required value={accountPassword} onChange={event => setAccountPassword(event.target.value)} placeholder="At least 6 characters" />
-              </>}
-              <button className="primary account-submit" type="submit" disabled={accountBusy || !isFirebaseConfigured}>{accountBusy ? 'Please wait…' : accountMode === 'signup' ? 'Create account' : accountMode === 'reset' ? 'Send reset link' : 'Sign in securely'}</button>
-              <div className="account-switches">
-                {accountMode === 'signin' && <>
-                  <button type="button" onClick={() => setAccountMode('signup')}>Create an account</button>
-                  <button type="button" onClick={() => setAccountMode('reset')}>Forgot password?</button>
-                </>}
-                {accountMode !== 'signin' && <button type="button" onClick={() => setAccountMode('signin')}>Back to sign in</button>}
-                {authUser && <button type="button" onClick={async () => { try { await resendVerificationEmail(); setToast('Verification email sent.'); } catch (error) { setToast((error as { message?: string }).message || 'Could not send verification email.'); } }}>Resend verification email</button>}
-              </div>
+              {accountUserSignedInNeedsSync ? (
+                <div className="account-sync-needed" role="status" aria-live="polite">
+                  <strong>You're signed in. Your cloud sync needs attention.</strong>
+                  <p>{syncErrorMessage}</p>
+                  <button className="primary account-submit" type="button" onClick={() => void retryAccountSync()} disabled={syncBusy}>Retry Sync</button>
+                </div>
+              ) : (
+                <>
+                  {accountFlowMessage && (
+                    <div className={`account-flow-state ${accountFlowStatus === 'error' ? 'flow-error' : ''}`} role={accountFlowStatus === 'error' ? 'alert' : 'status'} aria-live="polite">
+                      <strong>{accountFlowStatus === 'error' ? 'FIREBASE AUTHENTICATION NEEDS ATTENTION' : accountFlowMessage}</strong>
+                      {accountFlowStatus === 'error' && <p>{accountFlowMessage}</p>}
+                    </div>
+                  )}
+                  <label htmlFor="account-email">Email address</label>
+                  <input id="account-email" type="email" autoComplete="email" required value={accountEmail} onChange={event => setAccountEmail(event.target.value)} placeholder="you@example.com" />
+                  {accountMode !== 'reset' && <>
+                    <label htmlFor="account-password">Password</label>
+                    <input id="account-password" type="password" minLength={6} autoComplete={accountMode === 'signup' ? 'new-password' : 'current-password'} required value={accountPassword} onChange={event => setAccountPassword(event.target.value)} placeholder="At least 6 characters" />
+                  </>}
+                  <button className="primary account-submit" type="submit" disabled={accountBusy || !isFirebaseConfigured}>{accountBusy ? accountFlowStatus === 'connecting' ? 'Connecting cloud memory…' : 'Authenticating…' : accountMode === 'signup' ? 'Create account' : accountMode === 'reset' ? 'Send reset link' : 'Sign in securely'}</button>
+                  <div className="account-switches">
+                    {accountMode === 'signin' && <>
+                      <button type="button" onClick={() => { setAccountMode('signup'); setAccountFlowStatus('idle'); setAccountFlowMessage(''); }}>Create an account</button>
+                      <button type="button" onClick={() => { setAccountMode('reset'); setAccountFlowStatus('idle'); setAccountFlowMessage(''); }}>Forgot password?</button>
+                    </>}
+                    {accountMode !== 'signin' && <button type="button" onClick={() => { setAccountMode('signin'); setAccountFlowStatus('idle'); setAccountFlowMessage(''); }}>Back to sign in</button>}
+                    {authUser && <button type="button" onClick={async () => { try { await resendVerificationEmail(); setToast('Verification email sent.'); } catch (error) { setToast(firebaseAuthErrorMessage(error)); } }}>Resend verification email</button>}
+                  </div>
+                </>
+              )}
               <small>Never share your password. Life Pulse never asks for your Dodo API key or payment details in chat.</small>
             </form>
           </div>

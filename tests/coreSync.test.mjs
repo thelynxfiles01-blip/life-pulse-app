@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mergeCoreSnapshots } from '../.test-build/coreSync.js';
+import { mergeCoreSnapshots, saveBeforeSignOut, selectLocalCoreSnapshot } from '../.test-build/coreSync.js';
 
 const remote = {
   history: [{ id: 'seal-1', date: '2026-12-01', score: 61, balance: 54, completed: 2 }],
@@ -37,5 +37,37 @@ assert.equal(merged.life.score, 58, 'life score follows the newest sealed record
 assert.equal(merged.life.totalSeals, 2);
 assert.equal(merged.xpLedger.total, 40);
 assert.deepEqual(new Set(merged.earnedBadgeIds), new Set(['first-move', 'three-wins']));
+
+const isolated = selectLocalCoreSnapshot(
+  'account-b',
+  'account-a',
+  null,
+  { history: [{ id: 'guest', date: '2026-12-03' }] },
+  { history: [{ id: 'account-a', date: '2026-12-04' }] },
+  { history: [] },
+);
+assert.equal(isolated.history[0].id, 'guest', 'switching accounts never reuses the previous account snapshot');
+const cached = selectLocalCoreSnapshot(
+  'account-b',
+  'account-a',
+  { history: [{ id: 'account-b', date: '2026-12-05' }] },
+  { history: [{ id: 'stale-guest', date: '2026-12-03' }] },
+  { history: [{ id: 'account-a', date: '2026-12-04' }] },
+  { history: [] },
+);
+assert.equal(cached.history[0].id, 'account-b', 'an account cache takes priority over an old guest snapshot');
+
+const failedSignOutOrder = [];
+assert.equal(await saveBeforeSignOut(
+  async () => { failedSignOutOrder.push('sync'); return false; },
+  async () => { failedSignOutOrder.push('signOut'); },
+), false);
+assert.deepEqual(failedSignOutOrder, ['sync'], 'Firebase sign-out is blocked when cloud save fails');
+const successfulSignOutOrder = [];
+assert.equal(await saveBeforeSignOut(
+  async () => { successfulSignOutOrder.push('sync'); return true; },
+  async () => { successfulSignOutOrder.push('signOut'); },
+), true);
+assert.deepEqual(successfulSignOutOrder, ['sync', 'signOut'], 'the confirmed sync precedes Firebase sign-out');
 
 console.log('PASS  core account sync preserves cloud history and merges guest records safely');

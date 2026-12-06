@@ -124,7 +124,9 @@ function copyToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 }
-function error(message: string, status = 400) { return json({ error: message }, status); }
+function error(message: string, status = 400, category?: string) {
+  return json({ error: message, ...(category ? { category } : {}) }, status);
+}
 
 async function readLimitedText(request: Request, maxBytes: number): Promise<string | null> {
   const lengthHeader = request.headers.get('content-length');
@@ -176,34 +178,54 @@ async function getFirebaseKeys(): Promise<FirebaseJsonWebKey[]> {
   jwksCache = { keys: body.keys, expiresAt: Date.now() + 30 * 60 * 1000 };
   return body.keys;
 }
-async function verifyFirebaseToken(request: Request, env: Env): Promise<UserContext | null> {
+type FirebaseVerification = {
+  user: UserContext | null;
+  category?: 'firebase_token_missing' | 'firebase_token_invalid' | 'firebase_project_mismatch' | 'firebase_token_expired' | 'firebase_key_unavailable';
+};
+async function verifyFirebaseToken(request: Request, env: Env): Promise<FirebaseVerification> {
   const authorization = request.headers.get('Authorization') || '';
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
-  if (!token) return null;
+  if (!token) return { user: null, category: 'firebase_token_missing' };
   if (!env.FIREBASE_PROJECT_ID) throw new Error('Firebase project ID is not configured in Cloudflare.');
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) return { user: null, category: 'firebase_token_invalid' };
+  let header: { alg?: string; kid?: string };
+  let claims: FirebaseClaims;
   try {
-    const header = decodeJwtPart<{ alg?: string; kid?: string }>(parts[0]);
-    const claims = decodeJwtPart<FirebaseClaims>(parts[1]);
-    if (header.alg !== 'RS256' || !header.kid || claims.aud !== env.FIREBASE_PROJECT_ID || claims.iss !== `https://securetoken.google.com/${env.FIREBASE_PROJECT_ID}` || !claims.sub || claims.sub.length > 128) return null;
-    const now = Math.floor(Date.now() / 1000);
-    if (!claims.exp || claims.exp <= now || !claims.iat || claims.iat > now + 60 || !claims.auth_time || claims.auth_time > now + 60) return null;
-    const jwk = (await getFirebaseKeys()).find(key => key.kid === header.kid && key.kty === 'RSA');
-    if (!jwk) return null;
+    header = decodeJwtPart<{ alg?: string; kid?: string }>(parts[0]);
+    claims = decodeJwtPart<FirebaseClaims>(parts[1]);
+  } catch {
+    return { user: null, category: 'firebase_token_invalid' };
+  }
+  if (header.alg !== 'RS256' || !header.kid || !claims.sub || claims.sub.length > 128) return { user: null, category: 'firebase_token_invalid' };
+  if (claims.aud !== env.FIREBASE_PROJECT_ID || claims.iss !== `https://securetoken.google.com/${env.FIREBASE_PROJECT_ID}`) return { user: null, category: 'firebase_project_mismatch' };
+  const now = Math.floor(Date.now() / 1000);
+  if (!claims.exp || claims.exp <= now) return { user: null, category: 'firebase_token_expired' };
+  if (!claims.iat || claims.iat > now + 60 || !claims.auth_time || claims.auth_time > now + 60) return { user: null, category: 'firebase_token_invalid' };
+  let keys: FirebaseJsonWebKey[];
+  try {
+    keys = await getFirebaseKeys();
+  } catch {
+    return { user: null, category: 'firebase_key_unavailable' };
+  }
+  const jwk = keys.find(key => key.kid === header.kid && key.kty === 'RSA');
+  if (!jwk) return { user: null, category: 'firebase_token_invalid' };
+  try {
     const publicKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, copyToArrayBuffer(base64UrlToBytes(parts[2])), encoder.encode(`${parts[0]}.${parts[1]}`));
-    if (!valid) return null;
-    return { uid: claims.sub, email: claims.email, name: claims.name, emailVerified: claims.email_verified === true };
+    if (!valid) return { user: null, category: 'firebase_token_invalid' };
   } catch {
-    return null;
+    return { user: null, category: 'firebase_token_invalid' };
   }
+  return { user: { uid: claims.sub, email: claims.email, name: claims.name, emailVerified: claims.email_verified === true } };
 }
 async function requireUser(request: Request, env: Env): Promise<UserContext | Response> {
-  let user: UserContext | null;
-  try { user = await verifyFirebaseToken(request, env); }
-  catch { return error('Account verification is temporarily unavailable. Check the Firebase project configuration.', 503); }
-  return user || error('Sign in to continue.', 401);
+  let result: FirebaseVerification;
+  try { result = await verifyFirebaseToken(request, env); }
+  catch { return error('Account verification is temporarily unavailable. Check the Firebase project configuration.', 503, 'firebase_project_misconfigured'); }
+  if (result.user) return result.user;
+  if (result.category === 'firebase_key_unavailable') return error('Account verification is temporarily unavailable because Firebase signing keys could not be reached.', 503, result.category);
+  return error(result.category === 'firebase_token_missing' ? 'Sign in to continue.' : 'Firebase rejected this account token. Sign in again and retry.', 401, result.category || 'firebase_token_invalid');
 }
 function isResponse(value: UserContext | Response): value is Response { return value instanceof Response; }
 function getDodoBase(env: Env) {
@@ -384,8 +406,8 @@ function hasPremiumAccess(entitlement: Entitlement | null, now = Date.now()) {
   return true;
 }
 type AIProviderName = 'Groq' | 'GonkaRouter';
-type AIProviderAttempt = { provider: AIProviderName; inputTokens: number; outputTokens: number };
-type AIProviderResult = { text: string; inputTokens: number; outputTokens: number; provider: AIProviderName; providerAttempts: AIProviderAttempt[] };
+type AIProviderAttempt = { provider: AIProviderName; model: string; inputTokens: number; outputTokens: number };
+type AIProviderResult = { text: string; inputTokens: number; outputTokens: number; provider: AIProviderName; model: string; providerAttempts: AIProviderAttempt[] };
 class AIProviderError extends Error {
   retryable: boolean;
   providerAttempts: AIProviderAttempt[];
@@ -411,7 +433,7 @@ function estimateAttemptCost(env: Env, attempt: AIProviderAttempt) {
 }
 async function callOpenAICompatible(provider: 'Groq' | 'GonkaRouter', endpoint: string, apiKey: string, model: string, system: string, prompt: string, maxTokens: number, env: Env): Promise<AIProviderResult> {
   const estimatedInputTokens = Math.ceil((system.length + prompt.length) / 3);
-  const estimatedAttempt = { provider, inputTokens: estimatedInputTokens, outputTokens: maxTokens };
+  const estimatedAttempt = { provider, model, inputTokens: estimatedInputTokens, outputTokens: maxTokens };
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -431,6 +453,7 @@ async function callOpenAICompatible(provider: 'Groq' | 'GonkaRouter', endpoint: 
       : `${provider} returned HTTP ${response.status}${data.error?.message ? `: ${data.error.message.slice(0, 180)}` : ''}.`;
     throw new AIProviderError(message, retryable, [{
       provider,
+      model,
       inputTokens: data.usage?.prompt_tokens ?? estimatedInputTokens,
       outputTokens: data.usage?.completion_tokens ?? maxTokens,
     }]);
@@ -438,12 +461,13 @@ async function callOpenAICompatible(provider: 'Groq' | 'GonkaRouter', endpoint: 
   const text = data.choices?.[0]?.message?.content?.trim();
   if (!text) throw new AIProviderError(`${provider} returned an empty response.`, true, [{
     provider,
+    model,
     inputTokens: data.usage?.prompt_tokens ?? estimatedInputTokens,
     outputTokens: data.usage?.completion_tokens ?? maxTokens,
   }]);
   const inputTokens = data.usage?.prompt_tokens ?? Math.ceil((system.length + prompt.length) / 3);
   const outputTokens = data.usage?.completion_tokens ?? Math.ceil(text.length / 3);
-  return { text, inputTokens, outputTokens, provider, providerAttempts: [{ provider, inputTokens, outputTokens }] };
+  return { text, inputTokens, outputTokens, provider, model, providerAttempts: [{ provider, model, inputTokens, outputTokens }] };
 }
 async function generateAI(env: Env, system: string, prompt: string, maxTokens: number): Promise<AIProviderResult> {
   const groqKey = env.GROQ_API_KEY?.trim();
@@ -494,8 +518,8 @@ async function trackAI(env: Env, subject: string, dailyLimit: number, dailyToken
   const estimatedTokens = { inputTokens: estimatedInputTokens, outputTokens: maxTokens };
   // Reserve for each configured provider that could be called. A timed-out
   // primary may already have incurred usage before the fallback is attempted.
-  const reserve = (env.GROQ_API_KEY?.trim() ? estimateAttemptCost(env, { ...estimatedTokens, provider: 'Groq' }) : 0) +
-    (env.GONKAROUTER_API_KEY?.trim() ? estimateAttemptCost(env, { ...estimatedTokens, provider: 'GonkaRouter' }) : 0);
+  const reserve = (env.GROQ_API_KEY?.trim() ? estimateAttemptCost(env, { ...estimatedTokens, provider: 'Groq', model: env.GROQ_MODEL?.trim() || 'openai/gpt-oss-20b' }) : 0) +
+    (env.GONKAROUTER_API_KEY?.trim() ? estimateAttemptCost(env, { ...estimatedTokens, provider: 'GonkaRouter', model: env.GONKAROUTER_MODEL?.trim() || 'MiniMaxAI/MiniMax-M2.7' }) : 0);
   const budget = toNum(env.AI_MONTHLY_BUDGET_USD, 1);
   const monthlyRequestLimit = toNum(env.AI_MONTHLY_REQUEST_LIMIT, 5000);
   if (monthlyRequestLimit < 1) throw new Error('Monthly AI request limit is disabled.');
@@ -1329,9 +1353,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === '/api/sync/core' && request.method === 'GET') {
     const authResult = await requireUser(request, env);
     if (isResponse(authResult)) return authResult;
-    const existing = await env.DB.prepare('SELECT state_json, updated_at FROM user_state WHERE user_id = ?').bind(authResult.uid).first<{ state_json: string; updated_at: string }>();
-    const sealRows = await env.DB.prepare('SELECT progress_json FROM user_seals WHERE user_id = ? ORDER BY sealed_at DESC LIMIT 90')
-      .bind(authResult.uid).all<{ progress_json: string }>();
+    let existing: { state_json: string; updated_at: string } | null;
+    let sealRows: { results?: Array<{ progress_json: string }> };
+    try {
+      existing = await env.DB.prepare('SELECT state_json, updated_at FROM user_state WHERE user_id = ?')
+        .bind(authResult.uid).first<{ state_json: string; updated_at: string }>();
+      sealRows = await env.DB.prepare('SELECT progress_json FROM user_seals WHERE user_id = ? ORDER BY sealed_at DESC LIMIT 90')
+        .bind(authResult.uid).all<{ progress_json: string }>();
+    } catch {
+      return error('Cloud memory could not be read from D1. Your local records were not changed.', 500, 'd1_read_failed');
+    }
     try {
       const state = existing ? JSON.parse(existing.state_json) as Record<string, unknown> : {};
       const savedSeals = (sealRows.results || []).map(row => JSON.parse(row.progress_json) as Record<string, unknown>);
@@ -1366,8 +1397,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const parsed = await readLimitedJson(request, 256 * 1024);
     if (!parsed.ok) return parsed.response;
     const input = parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value) ? parsed.value as Record<string, unknown> : {};
-    const existing = await env.DB.prepare('SELECT state_json, updated_at FROM user_state WHERE user_id = ?')
-      .bind(authResult.uid).first<{ state_json: string; updated_at: string }>();
+    let existing: { state_json: string; updated_at: string } | null;
+    try {
+      existing = await env.DB.prepare('SELECT state_json, updated_at FROM user_state WHERE user_id = ?')
+        .bind(authResult.uid).first<{ state_json: string; updated_at: string }>();
+    } catch {
+      return error('Cloud memory could not be read before saving. Your local records were not changed.', 500, 'd1_read_failed');
+    }
     let remoteState: Record<string, unknown> = {};
     if (existing) {
       try { remoteState = JSON.parse(existing.state_json) as Record<string, unknown>; }
@@ -1378,7 +1414,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const encoded = JSON.stringify(state);
     if (encoded.length > 240_000) return error('Life Pulse memory is too large to sync. Keep task notes concise.', 413);
     const updatedAt = new Date().toISOString();
-    await env.DB.prepare('INSERT INTO user_state(user_id, state_json, updated_at) VALUES(?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at').bind(authResult.uid, encoded, updatedAt).run();
+    try {
+      await env.DB.prepare('INSERT INTO user_state(user_id, state_json, updated_at) VALUES(?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at')
+        .bind(authResult.uid, encoded, updatedAt).run();
+    } catch {
+      return error('Cloud memory could not be saved to D1. Your local records remain on this device.', 500, 'd1_write_failed');
+    }
     return json({ synced: true, updatedAt });
   }
 
@@ -1389,7 +1430,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const input = normalizeExpertInput(parsed.value);
     const deep = path === '/api/expert/deep';
     let user: UserContext | null = null;
-    try { user = await verifyFirebaseToken(request, env); } catch { /* Guest mode is still eligible for tightly limited standard reads. */ }
+    try { user = (await verifyFirebaseToken(request, env)).user; } catch { /* Guest mode is still eligible for tightly limited standard reads. */ }
     if (deep && !user) return error('Sign in to use Premium Deep Expert.', 401);
     const entitlement = user ? await getEntitlement(env, user.uid) : null;
     const premiumActive = hasPremiumAccess(entitlement);
@@ -1403,7 +1444,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const tokenLimit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_TOKENS, 15000) : toNum(env.AI_USER_DAILY_FREE_TOKENS, 5000)) : toNum(env.AI_GUEST_DAILY_TOKENS, 2500);
     try {
       const result = await trackAI(env, subject, limit, tokenLimit, system, prompt, maxTokens);
-      return json({ advice: result.text, provider: result.provider, depth: deep ? 'deep' : 'standard', usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens, remainingToday: result.remainingToday } });
+      return json({ advice: result.text, provider: result.provider, model: result.model, depth: deep ? 'deep' : 'standard', usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens, remainingToday: result.remainingToday } });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'AI recommendation temporarily unavailable.';
       const lowerMessage = message.toLowerCase();

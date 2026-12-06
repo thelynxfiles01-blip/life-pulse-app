@@ -7,6 +7,31 @@ function records(value: unknown): RecordValue[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
+export function selectLocalCoreSnapshot(
+  userId: string,
+  savedOwner: string | null,
+  accountSnapshot: unknown,
+  guestSnapshot: unknown,
+  currentSnapshot: unknown,
+  emptySnapshot: unknown,
+): RecordValue {
+  if (savedOwner && savedOwner !== userId) {
+    if (isRecord(accountSnapshot)) return accountSnapshot;
+    if (isRecord(guestSnapshot)) return guestSnapshot;
+    return isRecord(emptySnapshot) ? emptySnapshot : {};
+  }
+  return isRecord(currentSnapshot) ? currentSnapshot : {};
+}
+
+export async function saveBeforeSignOut(
+  syncLatest: () => Promise<boolean>,
+  signOut: () => Promise<void>,
+): Promise<boolean> {
+  if (!(await syncLatest())) return false;
+  await signOut();
+  return true;
+}
+
 function uniqueRecords(
   remoteValue: unknown,
   localValue: unknown,

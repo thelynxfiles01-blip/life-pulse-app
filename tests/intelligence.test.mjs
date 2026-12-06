@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { getRecordedBalance, calculateBalanceDelta, LIFE_AREAS } from '../.test-build/balanceEvidence.js';
-import { calendarDayNumber, getLocalClockSnapshot } from '../.test-build/localTime.js';
+import { calendarDayNumber, getLocalClockSnapshot, isSealedToday } from '../.test-build/localTime.js';
 import { buildWeeklyStrategy } from '../.test-build/weeklyStrategy.js';
 import { hasVulnerabilitySignal, lifePulseRecordedLine, recordedCompletionInsight } from '../.test-build/personality.js';
 
@@ -50,6 +50,10 @@ assert.deepEqual(
 assert.equal(getLocalClockSnapshot(new Date('2026-03-08T10:30:00Z'), 'America/Los_Angeles').time, '03:30', 'IANA timezone conversion follows DST');
 assert.equal(calendarDayNumber('2026-12-05', '2026-12-06'), 2);
 assert.equal(calendarDayNumber('2026-12-06', '2026-12-05'), 1, 'a changed device date cannot produce a negative day number');
+assert.equal(isSealedToday('2026-12-06', true, null, '2026-12-06'), false, 'a failed or unconfirmed account seal is not displayed as sealed');
+assert.equal(isSealedToday('2026-12-06', true, { date: '2026-12-06', sealed: true }), true, 'authenticated seal status requires server confirmation');
+assert.equal(isSealedToday('2026-12-07', true, { date: '2026-12-06', sealed: true }), false, 'a confirmed seal expires when the next local day begins');
+assert.equal(isSealedToday('2026-12-06', false, null, '2026-12-06'), true, 'guest seal state persists from local history');
 
 const noPlan = buildWeeklyStrategy([], [], []);
 assert.equal(noPlan.recommendations.length, 0);
@@ -71,6 +75,24 @@ assert.match(highLoad.recommendations[0], /Prepare the invoice/);
 assert.match(highLoad.recommendations[0], /AREA\/GOAL: Work/);
 assert.match(highLoad.recommendations[0], /WHEN: choose a genuinely available slot/);
 assert.equal(highLoad.evidence, 0);
+
+const coverageFirst = buildWeeklyStrategy([
+  { id: 'work-high', text: 'Close the work item', area: 'Work', priority: 'high', outcome: 'pending' },
+  { id: 'health-medium', text: 'Take a walk', area: 'Health', priority: 'medium', outcome: 'pending' },
+], [], [
+  { areas: ['Work'], score: 70, completed: 1, total: 2 },
+  { areas: ['Work'], score: 68, completed: 1, total: 2 },
+  { areas: ['Work'], score: 72, completed: 2, total: 2 },
+]);
+assert.match(coverageFirst.recommendations[0], /Take a walk/, 'coverage can outweigh generic priority ranking');
+assert.match(coverageFirst.recommendations[0], /4 of 6 planned moves completed across 3 sealed days/);
+
+const carryoverOnly = buildWeeklyStrategy([], [
+  { id: 'carry', text: 'Call my sister', area: 'Relationships', priority: 'medium', outcome: 'pending' },
+], []);
+assert.equal(carryoverOnly.recommendations.length, 1, 'open carryover commitments are eligible exactly once');
+assert.match(carryoverOnly.recommendations[0], /It has carried over before; define a smaller first step/);
+assert.equal(carryoverOnly.evidence, 0, 'outcomes are not inferred without sealed history');
 
 const earlyMiss = { completed: 0, missed: 1, pending: 2, sealedDays: 2, load: 16 };
 assert.equal(lifePulseRecordedLine('sharp', earlyMiss), null, 'a new account does not receive a roast before meaningful history exists');

@@ -1,6 +1,7 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
@@ -12,8 +13,16 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
+import { firebaseAuthErrorCode } from './authErrors';
+export { firebaseAuthErrorCode, firebaseAuthErrorMessage } from './authErrors';
 
-export type AuthProfile = { userId: string; email?: string; name?: string; verificationEmailSent?: boolean };
+export type AuthProfile = {
+  userId: string;
+  email?: string;
+  name?: string;
+  emailVerified: boolean;
+  verificationEmailSent?: boolean;
+};
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
@@ -34,25 +43,21 @@ if (isFirebaseConfigured) {
   app = getApps().find(candidate => candidate.name === '[DEFAULT]') || initializeApp(config);
   firebaseAuth = getAuth(app);
 }
-const persistenceReady = firebaseAuth
-  ? setPersistence(firebaseAuth, browserLocalPersistence)
+let persistenceMode: 'local' | 'session' = 'local';
+const persistenceReady: Promise<void> = firebaseAuth
+  ? (async () => {
+      try {
+        await setPersistence(firebaseAuth!, browserLocalPersistence);
+      } catch (error) {
+        if (firebaseAuthErrorCode(error) !== 'auth/web-storage-unsupported') throw error;
+        await setPersistence(firebaseAuth!, browserSessionPersistence);
+        persistenceMode = 'session';
+      }
+    })()
   : Promise.resolve();
 
-export function firebaseAuthErrorMessage(error: unknown): string {
-  const code = error && typeof error === 'object' && 'code' in error
-    ? String((error as { code?: unknown }).code || '')
-    : '';
-  if (code === 'auth/operation-not-allowed') return 'Email and password sign-in is disabled for this Firebase project. Enable the Email/Password provider in Firebase Console → Authentication → Sign-in method.';
-  if (code === 'auth/unauthorized-domain') return 'This website is not authorized for Firebase sign-in. Add its hostname in Firebase Console → Authentication → Settings → Authorized domains.';
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') return 'Email or password is incorrect.';
-  if (code === 'auth/email-already-in-use') return 'An account already uses this email. Sign in instead.';
-  if (code === 'auth/weak-password') return 'Choose a stronger password with at least six characters.';
-  if (code === 'auth/invalid-email') return 'Enter a valid email address.';
-  if (code === 'auth/popup-blocked' || code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return 'The sign-in window was blocked or closed. Allow pop-ups for this site and try again.';
-  if (code === 'auth/network-request-failed') return 'Firebase could not connect. Check your internet connection and try again.';
-  if (code === 'auth/too-many-requests') return 'Firebase temporarily limited sign-in attempts. Wait a little and try again.';
-  if (error instanceof Error && error.message) return error.message.replace(/^Firebase:\s*/i, '').replace(/\s*\([^)]*\)\.?$/, '.');
-  return 'Firebase authentication could not finish. Check your connection and account details, then try again.';
+export function getAuthPersistenceMode(): 'local' | 'session' {
+  return persistenceMode;
 }
 
 const profile = (user: User | null): AuthProfile | null =>
@@ -61,6 +66,7 @@ const profile = (user: User | null): AuthProfile | null =>
         userId: user.uid,
         email: user.email || undefined,
         name: user.displayName || undefined,
+        emailVerified: user.emailVerified,
       }
     : null;
 
@@ -135,10 +141,25 @@ export async function resendVerificationEmail(): Promise<void> {
   await sendEmailVerification(firebaseAuth.currentUser);
 }
 
-export async function getIdToken(expectedUserId?: string): Promise<string | null> {
+export async function getIdToken(expectedUserId?: string, forceRefresh = false): Promise<string | null> {
   if (!firebaseAuth) return null;
   await persistenceReady;
   await firebaseAuth.authStateReady();
   const user = firebaseAuth.currentUser;
-  return user && (!expectedUserId || user.uid === expectedUserId) ? user.getIdToken() : null;
+  return user && (!expectedUserId || user.uid === expectedUserId) ? user.getIdToken(forceRefresh) : null;
+}
+
+export async function refreshIdTokenFor(previousToken: string): Promise<string | null> {
+  const payload = previousToken.split('.')[1];
+  if (!payload) return null;
+  let subject: unknown;
+  try {
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+    const decoded = new TextDecoder().decode(Uint8Array.from(atob(padded), value => value.charCodeAt(0)));
+    subject = (JSON.parse(decoded) as { sub?: unknown }).sub;
+  } catch {
+    return null;
+  }
+  return typeof subject === 'string' ? getIdToken(subject, true) : null;
 }
