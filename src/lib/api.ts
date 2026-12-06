@@ -2,8 +2,8 @@ import { getIdToken } from './auth';
 
 type ApiResponse<T = any> = { data: T; status: number };
 
-async function request<T = any>(method: string, path: string, body?: unknown): Promise<ApiResponse<T>> {
-  const token = await getIdToken();
+async function request<T = any>(method: string, path: string, body?: unknown, authToken?: string | null): Promise<ApiResponse<T>> {
+  const token = authToken === undefined ? await getIdToken() : authToken;
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -27,7 +27,7 @@ async function request<T = any>(method: string, path: string, body?: unknown): P
 }
 
 export const api = {
-  get: <T = any>(path: string) => request<T>('GET', path),
-  post: <T = any>(path: string, body?: unknown) => request<T>('POST', path, body),
-  put: <T = any>(path: string, body?: unknown) => request<T>('PUT', path, body),
+  get: <T = any>(path: string, authToken?: string | null) => request<T>('GET', path, undefined, authToken),
+  post: <T = any>(path: string, body?: unknown, authToken?: string | null) => request<T>('POST', path, body, authToken),
+  put: <T = any>(path: string, body?: unknown, authToken?: string | null) => request<T>('PUT', path, body, authToken),
 };

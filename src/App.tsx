@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './lib/api';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
 import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
@@ -8,8 +8,12 @@ import DailyCheckInHub, { type DailyCheckInMode, type DailyCheckInRecord } from 
 import PremiumInvite from './PremiumInvite';
 import SealCelebration from './SealCelebration';
 import { buildLifeHistoryArchive, recordLifeHistoryDay, summarizeLifeHistory, type LifeHistoryMonth } from './lifeHistory';
-import { auth, createAccount, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
-import { DEFAULT_ROAST_MODE, lifePulseRecordedLine, normalizeRoastMode, type RoastMode } from './personality';
+import { auth, createAccount, firebaseAuthErrorMessage, getIdToken, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
+import { mergeCoreSnapshots } from './coreSync';
+import { buildWeeklyStrategy } from './weeklyStrategy';
+import { calendarDayNumber, getLocalClockSnapshot } from './localTime';
+import { calculateBalanceDelta, getRecordedBalance, LIFE_AREAS } from './balanceEvidence';
+import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import {
   BarChart3,
   CalendarDays,
@@ -30,14 +34,7 @@ import {
   X,
 } from 'lucide-react';
 
-type Area =
-  | 'Learning'
-  | 'Health'
-  | 'Work'
-  | 'Relationships'
-  | 'Finance'
-  | 'Home'
-  | 'Creativity';
+type Area = typeof LIFE_AREAS[number];
 
 type Priority = 'low' | 'medium' | 'high';
 type Mood = 'energised' | 'focused' | 'calm' | 'stuck';
@@ -61,6 +58,12 @@ const isResetIntent = (value: string | null): value is Exclude<ResetIntent, null
 
 type UserProfile = { userId: string; email?: string; name?: string };
 type AIUsageSummary = { daily: { used: number; limit: number; remaining: number; tokens: number; tokenLimit: number; remainingTokens: number }; premiumActive?: boolean };
+
+async function authTokenFor(profile: UserProfile): Promise<string> {
+  const token = await getIdToken(profile.userId);
+  if (!token) throw new Error('The active Firebase account changed. Please retry this action.');
+  return token;
+}
 
 type PatternIntelligence = {
   confidence: 'early' | 'forming' | 'strong';
@@ -93,6 +96,10 @@ type Task = {
 type Day = {
   id: string;
   date: string;
+  sealedAt?: string;
+  localTime?: string;
+  timezone?: string;
+  lifePulseDayNumber?: number;
   score: number;
   balance: number;
   scoreDelta: number;
@@ -240,15 +247,7 @@ type LifeState = {
 const KEY = 'life-pulse-engine-v8';
 const LEGACY = 'life-pulse-engine-v7';
 
-const areas: Area[] = [
-  'Learning',
-  'Health',
-  'Work',
-  'Relationships',
-  'Finance',
-  'Home',
-  'Creativity',
-];
+const areas: Area[] = [...LIFE_AREAS];
 
 const localChallenges: Challenge[] = [
   {
@@ -318,9 +317,11 @@ const dailyBrief = (
   load: number,
   balance: number | null,
   score: number,
-  roastMode: RoastMode
+  roastMode: RoastMode,
+  mood: Mood | null,
+  reflection: string,
+  premiumActive: boolean
 ) => {
-  const seed = daySeed() + history.length * 17 + tasks.length * 11 + completed * 23;
   const missed = tasks.filter(isMissedTask).length;
   const pending = tasks.filter(isPendingTask).length;
   const recordedLine = lifePulseRecordedLine(roastMode, {
@@ -329,109 +330,89 @@ const dailyBrief = (
     pending,
     sealedDays: history.length,
     load,
+    vulnerability: hasVulnerabilitySignal(mood, [reflection, ...tasks.map(task => task.text)].join(' ')),
   });
   const lead = tasks.find(task => isPendingTask(task) && task.priority === 'high') ||
     tasks.find(task => isPendingTask(task));
+  const completedTasks = tasks.filter(isDidTask);
+  const completedLanes = [...new Set(completedTasks.map(task => task.area))];
+  const fingerprint = JSON.stringify({
+    history: history.slice(0, 3).map(day => [day.date, day.score, day.scoreDelta, day.completed, day.total, day.areas]),
+    tasks: tasks.map(task => [task.id, task.outcome, task.text, task.area]),
+    balance,
+    score,
+    roastMode,
+    mood,
+    reflection,
+    premiumActive,
+  });
+  const completionInsight = recordedCompletionInsight(history, premiumActive);
+  const appendCompletionInsight = (detail: string) =>
+    completionInsight ? `${detail} ${completionInsight}` : detail;
 
-  if (!history.length && !tasks.length) {
+  if (missed > 0) {
     return {
-      title: seededPick(
-        [
-          'Start with one real part of your day.',
-          'Give the Engine something real to learn from.',
-          'Today is the blank signal.',
-          'Your first move sets the baseline.',
-        ],
-        seed
-      ),
-      detail: seededPick(
-        [
-          'Add the work, home, school, health or life stuff that genuinely exists today. No demo routine required.',
-          'Life Pulse does not pretend to know your patterns yet. Give it real inputs and let evidence earn the insight.',
-          'Nothing is being guessed here. One real day is enough to start creating a useful signal.',
-        ],
-        seed + 1
-      ),
-    };
-  }
-
-  if (tasks.length && completed === 0 && load >= 18) {
-    return {
-      title: seededPick(
-        ['Your plan is carrying too much.', 'The list is heavier than the day.', 'Too much is competing for the first move.'],
-        seed
-      ),
-      detail: lead
-        ? `${recordedLine ? `${recordedLine} ` : ''}Start with “${lead.text}”. The rest can stay visible without all becoming urgent.`
-        : `${recordedLine ? `${recordedLine} ` : ''}Use Optimize My Day to protect the few moves that deserve the first part of your attention.`,
+      title: `${missed} recorded miss${missed === 1 ? '' : 'es'} needs a smaller recovery move.`,
+      detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}${tasks.find(isMissedTask)?.text ? `“${tasks.find(isMissedTask)?.text}” is marked missed. ` : ''}${lead ? `Restart with “${lead.text}” in ${lead.area};` : 'Choose one task you still care about;'} make the first step small enough to begin now.`),
+      fingerprint,
     };
   }
 
   if (completed > 0) {
     return {
-      title: seededPick(
-        ['You have real evidence now.', 'The day has started moving.', 'A win changed the signal.', 'Momentum is on the board.'],
-        seed
-      ),
-      detail: seededPick(
-        [
-          `${recordedLine ? `${recordedLine} ` : ''}${completed} win${completed === 1 ? '' : 's'} are logged across ${Math.max(1, new Set(tasks.filter(isDidTask).map(task => task.area)).size)} lane${new Set(tasks.filter(isDidTask).map(task => task.area)).size === 1 ? '' : 's'}. Your next move should build on that, not restart the plan.`,
-          `${recordedLine ? `${recordedLine} ` : ''}Your current score is ${score}. Keep the useful part of today's plan and change only what the evidence says is not working.`,
-          `${recordedLine ? `${recordedLine} ` : ''}The Engine now has a real result from today. Protect the next meaningful win instead of adding work just to make the list look busy.`,
-        ],
-        seed + 1
-      ),
+      title: `${completed} real win${completed === 1 ? '' : 's'}${completedLanes.length ? ` across ${completedLanes.join(' and ')}` : ''}.`,
+      detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}Life Score is ${score}. ${pending ? `${pending} move${pending === 1 ? '' : 's'} remain open; ` : ''}${lead ? `the next useful step is “${lead.text}” (${lead.area}).` : 'keep the next move tied to what you already finished.'}`),
+      fingerprint,
+    };
+  }
+
+  if (tasks.length && completed === 0 && load >= 18) {
+    return {
+      title: `Your recorded plan carries ${load} open-load points.`,
+      detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}${lead ? `Start with “${lead.text}” in ${lead.area};` : 'Keep the highest-priority move visible;'} defer adding commitments until one current task is resolved.`),
+      fingerprint,
     };
   }
 
   if (history[0]?.scoreDelta < 0) {
     return {
-      title: seededPick(
-        ['Recover the rhythm, not the whole day.', 'Use yesterday as a correction signal.', 'Today is a rebuild day.'],
-        seed
-      ),
-      detail: seededPick(
-        [
-          `${recordedLine ? `${recordedLine} ` : ''}Yesterday moved Life Score ${history[0].scoreDelta}. Start with a smaller win before you try to make up ground.`,
-          `${recordedLine ? `${recordedLine} ` : ''}The last sealed day gave the Engine a reason to reduce friction first. One clean win is more valuable than a heroic list.`,
-          `${recordedLine ? `${recordedLine} ` : ''}Your current balance is ${balance}. Keep today's plan practical and let the score recover through real execution.`,
-        ],
-        seed + 1
-      ),
+      title: `Your last sealed day moved Life Score ${history[0].scoreDelta}.`,
+      detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}${history[0].completed}/${history[0].total} moves were completed. Start with one smaller action${lead ? `: “${lead.text}”` : ''}; don't turn the recorded change into a claim about why it happened.`),
+      fingerprint,
+    };
+  }
+
+  if (!history.length && !tasks.length) {
+    return {
+      title: 'Life Pulse is waiting for your first real signal.',
+      detail: 'No task outcomes or sealed days are recorded yet. Add one priority that actually matters today; the insight will become more personal as you record what happened.',
+      fingerprint,
+    };
+  }
+
+  if (!history.length) {
+    return {
+      title: `Your first recorded priority is ${lead?.area || tasks[0].area}.`,
+      detail: `${lead ? `“${lead.text}” is marked ${lead.priority} priority. ` : ''}There is not enough sealed history to identify a pattern yet. Record the outcome and seal the day to build a useful baseline.`,
+      fingerprint,
     };
   }
 
   if (balance !== null && history.length >= 3 && balance < 60) {
     return {
-      title: seededPick(
-        ['Protect the life outside the loudest task.', 'Do not let one lane eat the whole week.', 'Your week needs a wider signal.'],
-        seed
-      ),
-      detail: seededPick(
-        [
-          `Balance is ${balance}/100. You do not need every lane today; one quieter lane deserves a meaningful touch soon.`,
-          'The Engine is watching what keeps disappearing across the week, not asking you to complete everything every day.',
-        ],
-        seed + 1
-      ),
+      title: `Your recorded weekly Balance is ${balance}/100.`,
+      detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}The signal comes from ${history.length} sealed days. Choose one area you personally want to protect next; this measure describes recorded coverage, not your wellbeing.`),
+      fingerprint,
     };
   }
 
   return {
-    title: seededPick(
-      ['Choose the move that matters next.', 'Keep the day deliberate.', 'One good decision can shape the rest of the day.', 'Stay close to the useful work.'],
-      seed
+    title: `${history.length} sealed day${history.length === 1 ? '' : 's'} are shaping today's read.`,
+    detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}${balance === null
+      ? 'There is not enough recorded lane history to measure Balance yet. Keep recording real outcomes; no quieter area is being guessed.'
+      : `The recorded Balance signal is ${balance}/100.`} ${lead ? `Your next open move is “${lead.text}” in ${lead.area}.` : 'Add a current priority only if something important is missing from today’s record.'}`,
     ),
-    detail: seededPick(
-      [
-        `${tasks.length} task${tasks.length === 1 ? '' : 's'} are currently in play. Life Pulse is using today's load and your recent evidence to decide what deserves attention first.`,
-        'Nothing here needs a fake productivity speech. Use the recommendation, make a real move, then give the Engine better evidence.',
-        balance === null
-          ? 'There is not enough sealed history to measure Balance yet. Record real days before treating any lane as a pattern.'
-          : `Current signal: ${balance}/100 balance with ${history.length} sealed day${history.length === 1 ? '' : 's'}. The next win updates what Life Pulse can recommend later.`,
-      ],
-      seed + 1
-    ),
+    fingerprint,
   };
 };
 
@@ -649,24 +630,6 @@ const dailyImpact = (
   return Math.max(-12, Math.min(7, gain - penalty));
 };
 
-const balanceImpact = (
-  tasks: Task[],
-  history: Day[],
-  challenge: Challenge,
-  challengeCompleted: boolean
-) => {
-  const lanes = new Set(tasks.filter(isDidTask).map(task => task.area));
-  if (challengeCompleted && challenge.area !== 'Balance') lanes.add(challenge.area);
-
-  const recentCounts = weeklyLaneCounts(history);
-  const neglectedDays = areas.filter(area => recentCounts[area] === 0).length;
-  const lanesToday = lanes.size;
-  const hasRecordedLaneActivity = Object.values(recentCounts).some(count => count > 0);
-
-  let delta = lanesToday >= 4 ? 5 : lanesToday === 3 ? 3 : lanesToday === 2 ? 1 : 0;
-  if (history.length >= 3 && hasRecordedLaneActivity && neglectedDays >= 4 && lanesToday <= 1) delta -= 2;
-  return Math.max(-4, Math.min(6, delta));
-};
 const reflectionSignal = (text: string) => {
   const value = text.toLowerCase();
   if (/(blocked|couldn't|could not|unable|stuck|overwhelmed|too much|too busy|exhausted|drained)/.test(value)) {
@@ -785,40 +748,36 @@ const engineDecision = (
   return decisions[mode];
 };
 
-const evidenceStage = (history: Day[]) => {
+const evidenceStage = (history: Day[], pulseStartedOn: string, currentDate: string) => {
+  const dayNumber = calendarDayNumber(pulseStartedOn, currentDate);
   const n = history.length;
-  if (n === 0) {
+  if (dayNumber < 7) {
     return {
-      label: 'DAY 1',
-      title: 'Start with your real life.',
-      detail: 'Life Pulse is not guessing who you are. Give it one real day and it will start learning from evidence.',
+      label: `DAY ${dayNumber}`,
+      title: n ? 'Your rhythm is forming.' : 'Start with your real life.',
+      detail: n
+        ? `${n} sealed day${n === 1 ? '' : 's'} recorded so far. Life Pulse will only call a pattern when the records support it.`
+        : 'Life Pulse is not guessing who you are. Record real outcomes and it will learn from evidence.',
     };
   }
-  if (n < 7) {
+  if (dayNumber < 30) {
     return {
-      label: `DAY ${n + 1}`,
-      title: 'Your rhythm is forming.',
-      detail: `${7 - n} more sealed day${7 - n === 1 ? '' : 's'} before weekly patterns become meaningful.`,
+      label: `DAY ${dayNumber}`,
+      title: n >= 3 ? 'Your weekly record is taking shape.' : 'More recorded days will sharpen the read.',
+      detail: `${n} sealed days are recorded. Calendar time alone does not count as evidence.`,
     };
   }
-  if (n < 30) {
+  if (dayNumber < 90) {
     return {
-      label: 'DAY 7+',
-      title: 'Your weekly rhythm is visible.',
-      detail: 'Life Pulse can now compare stronger and weaker days instead of relying on one session.',
-    };
-  }
-  if (n < 90) {
-    return {
-      label: 'DAY 30+',
-      title: 'Patterns are getting trustworthy.',
-      detail: 'Repeated behavior now carries more weight than a single unusual day.',
+      label: `DAY ${dayNumber}`,
+      title: n >= 7 ? 'Your weekly rhythm is visible.' : 'Your record still has gaps.',
+      detail: `${n} actual sealed days are available for comparison; elapsed days without records are not treated as behavior.`,
     };
   }
   return {
-    label: 'DAY 90+',
-    title: 'Long-range intelligence is online.',
-    detail: 'The engine can now separate durable habits from short-term noise.',
+    label: `DAY ${dayNumber}`,
+    title: n >= 14 ? 'Longer-range evidence is available.' : 'Long-range patterns need more sealed days.',
+    detail: `${n} sealed days are retained. Longer elapsed time does not manufacture missing history.`,
   };
 };
 
@@ -979,6 +938,10 @@ const tomorrowPlan = (
 
 export default function App() {
   const initialHistory = getStoredHistory();
+  const firstSealedDate = initialHistory
+    .map(day => day.date)
+    .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort()[0];
   const initialChallengeIndex =
     Math.abs(new Date().getDate() + new Date().getMonth()) % localChallenges.length;
   const initialChallenge = localChallenges[initialChallengeIndex];
@@ -992,6 +955,13 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>(getStoredTasks);
   const [carryoverTasks, setCarryoverTasks] = useState<Task[]>(getStoredCarryoverTasks);
   const [history, setHistory] = useState<Day[]>(initialHistory);
+  const [clockNow, setClockNow] = useState(() => new Date());
+  const [pulseStartedOn, setPulseStartedOn] = useState(() => {
+    const saved = read<unknown>(KEY + '-startedOn', null);
+    return typeof saved === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved)
+      ? [saved, firstSealedDate].filter(Boolean).sort()[0] || saved
+      : firstSealedDate || today();
+  });
   const [lifeHistoryArchive, setLifeHistoryArchive] = useState<LifeHistoryMonth[]>(() => {
     const stored = read<unknown>(KEY + '-lifeHistoryArchive', null);
     return Array.isArray(stored) ? stored as LifeHistoryMonth[] : buildLifeHistoryArchive(initialHistory);
@@ -1071,11 +1041,26 @@ export default function App() {
   const [challengeRemaining, setChallengeRemaining] = useState(0);
   const [pulseShareState, setPulseShareState] = useState('');
   const [visualPulse, setVisualPulse] = useState(0);
+  const balanceDonutRef = useRef<HTMLDivElement | null>(null);
+  const [balanceDonutVisible, setBalanceDonutVisible] = useState(false);
+  const [displayBalanceAngle, setDisplayBalanceAngle] = useState(0);
   const [sealResult, setSealResult] = useState<SealResult | null>(null);
   const [sealCelebration, setSealCelebration] = useState(false);
-  const [weekPlan, setWeekPlan] = useState<string[]>(() =>
-    read(KEY + '-weekPlan', [])
-  );
+  const [sealBusy, setSealBusy] = useState(false);
+  const [serverSealStatus, setServerSealStatus] = useState<{
+    date: string;
+    sealed: boolean;
+    timezoneChangeBlocked: boolean;
+    lastTimezone?: string | null;
+    availableAt?: string | null;
+  } | null>(null);
+  const sealRequestInFlightRef = useRef(false);
+  const [weekPlan, setWeekPlan] = useState<string[]>(() => {
+    const saved = read<unknown>(KEY + '-weekPlan', []);
+    return Array.isArray(saved)
+      ? saved.filter((item): item is string => typeof item === 'string' && (item.startsWith('ACTION:') || item.startsWith('EVIDENCE NEEDED:')))
+      : [];
+  });
   const [strategyIntent, setStrategyIntent] = useState<StrategyIntent>(() =>
     read(KEY + '-strategyIntent', null)
   );
@@ -1083,6 +1068,10 @@ export default function App() {
     read(KEY + '-selectedScenario', 'Stabilize')
   );
   const [authUser, setAuthUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const syncAttemptedUserRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef<{ userId: string; promise: Promise<boolean> } | null>(null);
+  const [syncReadyUserId, setSyncReadyUserId] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountMode, setAccountMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [accountEmail, setAccountEmail] = useState('');
@@ -1096,12 +1085,14 @@ export default function App() {
   const [premiumBilling, setPremiumBilling] = useState<PremiumBillingState>({ billingStatus: 'none', pastDueEndsAt: null, accessUntilAt: null, riskReviewRequired: false, lastPaymentFailedAt: null, paymentRetryAttempt: 0 });
   const [premiumLoading, setPremiumLoading] = useState(true);
   const [checkoutPlan, setCheckoutPlan] = useState<'monthly' | 'annual' | null>(null);
+  const checkoutRequestInFlightRef = useRef(false);
   const [portalBusy, setPortalBusy] = useState(false);
   const [aiUsage, setAiUsage] = useState<AIUsageSummary | null>(null);
 
   useEffect(() => write(KEY + '-tasks', tasks), [tasks]);
   useEffect(() => write(KEY + '-carryover', carryoverTasks), [carryoverTasks]);
   useEffect(() => write(KEY + '-history', history), [history]);
+  useEffect(() => write(KEY + '-startedOn', pulseStartedOn), [pulseStartedOn]);
   useEffect(() => write(KEY + '-lifeHistoryArchive', lifeHistoryArchive), [lifeHistoryArchive]);
   useEffect(() => write(KEY + '-daily-checkins-v1', dailyCheckIns.slice(0, 360)), [dailyCheckIns]);
   useEffect(() => {
@@ -1111,6 +1102,12 @@ export default function App() {
   useEffect(() => write(KEY + '-roastMode', roastMode), [roastMode]);
   useEffect(() => write(KEY + '-strategyIntent', strategyIntent), [strategyIntent]);
   useEffect(() => write(KEY + '-selectedScenario', selectedScenario), [selectedScenario]);
+  useEffect(() => write(KEY + '-weekPlan', weekPlan), [weekPlan]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => write(KEY + '-badges', earnedBadgeIds), [earnedBadgeIds]);
   useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger]);
 
@@ -1121,16 +1118,60 @@ export default function App() {
   }, [rewardFlash]);
 
   useEffect(() => {
-    let first = true;
     const unsubscribe = subscribeAuth(user => {
-      setAuthUser(user ? { userId: user.userId, email: user.email, name: user.name } : null);
-      if (first) {
-        first = false;
-        setPremiumLoading(false);
+      const savedOwner = read<string | null>(KEY + '-accountOwner', null);
+      const isSigningOut = !user && Boolean(savedOwner);
+      const isSwitchingAccounts = Boolean(user && savedOwner && savedOwner !== user.userId);
+      if (isSigningOut || isSwitchingAccounts) {
+        const guestSnapshot = read<Record<string, unknown> | null>(KEY + '-guestSnapshot', null);
+        if (guestSnapshot && typeof guestSnapshot === 'object') applyCoreSnapshot(guestSnapshot);
+        setExpertTurns([]);
+        setExpertDraft('');
+        setDecisionRoomDraft('');
+        if (isSigningOut) localStorage.removeItem(KEY + '-accountOwner');
       }
+      setAuthUser(user ? { userId: user.userId, email: user.email, name: user.name } : null);
+      setSyncReadyUserId(current => current === user?.userId ? current : null);
+      if (user?.userId !== syncAttemptedUserRef.current) syncAttemptedUserRef.current = null;
+      setAuthLoading(false);
+    }, error => {
+      setAuthLoading(false);
+      setToast(firebaseAuthErrorMessage(error));
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!authUser) {
+      setServerSealStatus(null);
+      return;
+    }
+    let active = true;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const refresh = async () => {
+      try {
+        const token = await authTokenFor(authUser);
+        const response = await api.get(`/api/seal/status?timezone=${encodeURIComponent(timezone)}`, token);
+        if (active && typeof response.data?.date === 'string') {
+          setServerSealStatus({
+            date: response.data.date,
+            sealed: response.data.sealed === true,
+            timezoneChangeBlocked: response.data.timezoneChangeBlocked === true,
+            lastTimezone: typeof response.data.lastTimezone === 'string' ? response.data.lastTimezone : null,
+            availableAt: typeof response.data.availableAt === 'string' ? response.data.availableAt : null,
+          });
+        }
+      } catch {
+        if (active) setServerSealStatus(null);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [authUser]);
 
   useEffect(() => {
     if (!authUser) {
@@ -1140,9 +1181,10 @@ export default function App() {
       return;
     }
     let alive = true;
-    void api
-      .get('/api/premium/status')
-      .then(response => {
+    void (async () => {
+      try {
+        const token = await authTokenFor(authUser);
+        const response = await api.get('/api/premium/status', token);
         if (!alive) return;
         setPremiumLevel(response.data?.level === 'premium' ? 'premium' : 'free');
         setPremiumBilling({
@@ -1153,13 +1195,12 @@ export default function App() {
           lastPaymentFailedAt: typeof response.data?.lastPaymentFailedAt === 'string' ? response.data.lastPaymentFailedAt : null,
           paymentRetryAttempt: Number(response.data?.paymentRetryAttempt || 0),
         });
-      })
-      .catch(() => {
+      } catch {
         if (alive) { setPremiumLevel('free'); setPremiumBilling({ billingStatus: 'unknown', pastDueEndsAt: null, accessUntilAt: null, riskReviewRequired: false, lastPaymentFailedAt: null, paymentRetryAttempt: 0 }); }
-      })
-      .finally(() => {
+      } finally {
         if (alive) setPremiumLoading(false);
-      });
+      }
+    })();
     return () => {
       alive = false;
     };
@@ -1170,7 +1211,8 @@ export default function App() {
     let alive = true;
     const refreshBillingState = async () => {
       try {
-        const response = await api.get('/api/premium/status');
+        const token = await authTokenFor(authUser);
+        const response = await api.get('/api/premium/status', token);
         if (!alive) return;
         setPremiumLevel(response.data?.level === 'premium' ? 'premium' : 'free');
         setPremiumBilling({
@@ -1206,7 +1248,8 @@ export default function App() {
     const refreshEntitlement = async () => {
       attempts += 1;
       try {
-        const response = await api.get('/api/premium/status');
+        const token = await authTokenFor(authUser);
+        const response = await api.get('/api/premium/status', token);
         const level = response.data?.level;
         if (!alive) return;
         setPremiumBilling({
@@ -1333,9 +1376,15 @@ export default function App() {
       return;
     }
     let alive = true;
-    void api.get('/api/ai/usage')
-      .then(response => { if (alive) setAiUsage(response.data as AIUsageSummary); })
-      .catch(() => { if (alive) setAiUsage(null); });
+    void (async () => {
+      try {
+        const token = await authTokenFor(authUser);
+        const response = await api.get('/api/ai/usage', token);
+        if (alive) setAiUsage(response.data as AIUsageSummary);
+      } catch {
+        if (alive) setAiUsage(null);
+      }
+    })();
     return () => { alive = false; };
   }, [authUser, premiumLevel]);
 
@@ -1374,7 +1423,8 @@ export default function App() {
   const refreshAIUsage = async () => {
     if (!authUser) return;
     try {
-      const response = await api.get('/api/ai/usage');
+      const token = await authTokenFor(authUser);
+      const response = await api.get('/api/ai/usage', token);
       setAiUsage(response.data as AIUsageSummary);
     } catch {
       // Usage display is informative; generation limits remain enforced server-side.
@@ -1382,22 +1432,40 @@ export default function App() {
   };
 
   const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
-  const balanceEvidenceReady = history.length >= 3 && history.some(day => day.areas.length > 0);
-  const measuredBalance = balanceEvidenceReady ? life.balance : null;
+  const measuredBalance = getRecordedBalance(history);
+  const balanceEvidenceReady = measuredBalance !== null;
+  const recordedBalance = typeof history[0]?.balance === 'number' && Number.isFinite(history[0].balance)
+    ? history[0].balance
+    : null;
+  const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const clockSnapshot = getLocalClockSnapshot(clockNow, localTimezone);
   const todayCompleted = tasks.filter(isDidTask).length;
   const todayMissed = tasks.filter(isMissedTask).length;
   const mode = modeFor(mood, tasks, history, measuredBalance, strategyIntent);
   const decision = engineDecision(mode, tasks, history, measuredBalance);
-  const stage = evidenceStage(history);
-  const daily = dailyBrief(
+  const stage = evidenceStage(history, pulseStartedOn, clockSnapshot.date);
+  const liveDaily = dailyBrief(
     history,
     tasks,
     tasks.filter(isDidTask).length,
     currentLoad(tasks),
     measuredBalance,
     life.score,
-    roastMode
+    roastMode,
+    mood,
+    reflection,
+    premiumActive,
   );
+  const savedDaily = read<{ fingerprint?: string; title?: string; detail?: string } | null>(KEY + '-dailyInsight', null);
+  const daily = savedDaily?.fingerprint === liveDaily.fingerprint &&
+    typeof savedDaily.title === 'string' && typeof savedDaily.detail === 'string'
+    ? savedDaily as { fingerprint: string; title: string; detail: string }
+    : liveDaily;
+  useEffect(() => {
+    if (savedDaily?.fingerprint !== liveDaily.fingerprint) {
+      write(KEY + '-dailyInsight', liveDaily);
+    }
+  }, [liveDaily.fingerprint, liveDaily.title, liveDaily.detail, savedDaily?.fingerprint]);
   const resetRecordedLine = lifePulseRecordedLine(roastMode, {
     completed: todayCompleted,
     missed: todayMissed,
@@ -1405,10 +1473,43 @@ export default function App() {
     sealedDays: history.length,
     load: currentLoad(tasks),
   });
-  const sealedToday = history[0]?.date === today();
+  const sealedToday = authUser
+    ? serverSealStatus
+      ? serverSealStatus.date === today() && serverSealStatus.sealed
+      : history[0]?.date === today()
+    : history[0]?.date === today();
+  const timezoneSealBlocked = Boolean(
+    authUser && serverSealStatus?.date === today() && serverSealStatus.timezoneChangeBlocked
+  );
   const isFirstUse = tab === 'today' && !sealedToday && (
     resetRequested || (!firstUseDismissed && history.length === 0)
   );
+  useEffect(() => {
+    if (tab !== 'today' || isFirstUse) {
+      setBalanceDonutVisible(false);
+      return;
+    }
+    setBalanceDonutVisible(false);
+    const element = balanceDonutRef.current;
+    if (!element) return;
+    if (!('IntersectionObserver' in window)) {
+      setBalanceDonutVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setBalanceDonutVisible(true);
+        observer.disconnect();
+      }
+    }, { threshold: 0.2 });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [tab, isFirstUse]);
+  useEffect(() => {
+    if (balanceDonutVisible && measuredBalance !== null) {
+      setDisplayBalanceAngle(measuredBalance * 3.6);
+    }
+  }, [balanceDonutVisible, measuredBalance]);
   const lifeHistorySummary = summarizeLifeHistory(lifeHistoryArchive);
   const pendingOutcomes = tasks.filter(isPendingTask).length;
   const todayTaskLanes = useMemo(
@@ -1573,20 +1674,10 @@ export default function App() {
     return earned;
   };
 
-  const dailyPulseMessages = [
-    'You are allowed to begin again without explaining the pause.',
-    'One small, honest move can change the shape of the next hour.',
-    'You do not have to solve everything to make today count.',
-    'A difficult moment is information, not your identity.',
-    'You can choose a lighter next step and still move forward.',
-  ];
-  const dailyMomentOffset = (Math.abs(daySeed()) + history.length + todayCompleted) % dailyPulseMessages.length;
-  const activeDailyPulseMessage = dailyMomentIndex >= 0
-    ? dailyPulseMessages[(dailyMomentOffset + dailyMomentIndex) % dailyPulseMessages.length]
-    : null;
+  const activeDailyPulseMessage = daily.detail;
   const revealDailyMoment = () => {
     void trackMetric('pulse_revealed');
-    setDailyMomentIndex(current => current + 1);
+    setDailyMomentIndex(0);
     haptic([10, 18, 10]);
   };
 
@@ -1768,6 +1859,7 @@ export default function App() {
     setToast(premiumActive ? 'Pulse Expert is reasoning across your full history…' : 'Evidence Read is using your live signal…');
     if (scrollToExpert) document.querySelector('.expert-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
+      const requestToken = authUser ? await authTokenFor(authUser) : null;
       const response = await api.post(depth === 'deep' ? '/api/expert/deep' : '/api/expert/pulse', {
         question: asked,
         mode: sealedToday && history[0] ? history[0].mode : mode,
@@ -1799,7 +1891,7 @@ export default function App() {
           mood: day.mood,
           areas: day.areas,
         })),
-      });
+      }, requestToken);
       const providerAdvice = response.data?.advice;
       void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
       const finalAdvice = typeof providerAdvice === 'string' && providerAdvice.trim() ? providerAdvice.trim() : localExpertAnswer(asked);
@@ -1922,9 +2014,14 @@ export default function App() {
     if (resetRequested && sealedToday) clearResetRoute();
   }, [resetRequested, sealedToday]);
 
-  const sealDay = () => {
+  const sealDay = async () => {
+    if (sealRequestInFlightRef.current || sealBusy) return;
     if (sealedToday) {
-      setToast('Today is already sealed. Your current score is carried into the next day.');
+      setToast('Today is sealed. You can seal again after your next local calendar day begins.');
+      return;
+    }
+    if (timezoneSealBlocked) {
+      setToast('A recent seal used another timezone. Return to that timezone or wait for the server cooldown before sealing again.');
       return;
     }
     if (pendingOutcomes > 0) {
@@ -1937,20 +2034,20 @@ export default function App() {
       return;
     }
 
-    void trackMetric('day_sealed');
-    const sealBonus = updateXpLedger(current => current.sealedDates.includes(today())
-      ? current
-      : { ...current, total: current.total + XP_PER_SEALED_DAY, sealedDates: [...current.sealedDates, today()] });
+    sealRequestInFlightRef.current = true;
+    setSealBusy(true);
+    try {
+    const sealBonus = xpLedger.sealedDates.includes(today()) ? 0 : XP_PER_SEALED_DAY;
     const dayXpEarned = todayCompleted * XP_PER_COMPLETED_MOVE + (challengeDone ? XP_PER_CHALLENGE_COMPLETION : 0) + sealBonus;
     const scoreDelta = dailyImpact(tasks, challengeDone, history);
-    const balanceDelta = balanceImpact(tasks, history, challenge, challengeDone);
-    const nextScore = clamp(life.score + scoreDelta);
-    const nextBalance = clamp(life.balance + balanceDelta);
     const lanes = [...new Set([
       ...tasks.filter(isDidTask).map(task => task.area),
       ...(challengeDone && challenge.area !== 'Balance' ? [challenge.area] : []),
     ])];
-    const day: Day = {
+    const balanceDelta = calculateBalanceDelta(lanes, history);
+    const nextScore = clamp(life.score + scoreDelta);
+    const nextBalance = clamp((recordedBalance ?? life.balance) + balanceDelta);
+    let day: Day = {
       id: uid(),
       date: today(),
       score: nextScore,
@@ -1969,6 +2066,31 @@ export default function App() {
       xpEarned: dayXpEarned,
     };
 
+    if (authUser) {
+      const token = await authTokenFor(authUser);
+      const response = await api.post('/api/seal', {
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        day,
+      }, token);
+      const serverSeal = response.data?.seal;
+      if (!serverSeal || typeof serverSeal.date !== 'string' || typeof serverSeal.sealedAt !== 'string') {
+        throw new Error('The server did not confirm the day seal. Your planner is unchanged; try again.');
+      }
+      day = {
+        ...day,
+        date: serverSeal.date,
+        sealedAt: serverSeal.sealedAt,
+        localTime: typeof serverSeal.localTime === 'string' ? serverSeal.localTime : undefined,
+        timezone: typeof serverSeal.timezone === 'string' ? serverSeal.timezone : undefined,
+        lifePulseDayNumber: typeof serverSeal.lifePulseDayNumber === 'number' ? serverSeal.lifePulseDayNumber : undefined,
+      };
+      setServerSealStatus({ date: day.date, sealed: true, timezoneChangeBlocked: false });
+    }
+
+    updateXpLedger(current => current.sealedDates.includes(day.date)
+      ? current
+      : { ...current, total: current.total + XP_PER_SEALED_DAY, sealedDates: [...current.sealedDates, day.date] });
+    void trackMetric('day_sealed');
     const nextHistory = [day, ...history].slice(0, 90);
     setHistory(nextHistory);
     setLifeHistoryArchive(current => recordLifeHistoryDay(current, day));
@@ -1981,7 +2103,7 @@ export default function App() {
       balance: nextBalance,
       totalSeals: current.totalSeals + 1,
       bestScore: Math.max(current.bestScore, nextScore),
-      lastSealDate: today(),
+      lastSealDate: day.date,
     }));
     setSealResult({
       scoreBefore: life.score,
@@ -2017,48 +2139,32 @@ export default function App() {
       completed: challengeDone,
     } satisfies ChallengeProgress);
     triggerVisualPulse();
+    } catch (error) {
+      setToast((error as { message?: string })?.message || 'The seal could not be saved. Your day is still open; please retry.');
+    } finally {
+      sealRequestInFlightRef.current = false;
+      setSealBusy(false);
+    }
+  };
+
+  const weeklyPlanFromEvidence = (result: ReturnType<typeof buildWeeklyStrategy>) => {
+    const plan = result.recommendations.slice();
+    if (result.missingAreas.length) {
+      plan.push(`EVIDENCE NEEDED: No completed move is recorded for ${result.missingAreas.join(', ')} in the latest seven sealed days. Add a real priority there if it matters this week; no task is being invented.`);
+    }
+    if (!plan.length) plan.push(`EVIDENCE NEEDED: ${result.reason}`);
+    return plan;
   };
 
   const buildWeek = () => {
-    const counts = weeklyLaneCounts(history);
-    const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0);
-    const quietLane = hasLaneEvidence ? areas.slice().sort((a, b) => counts[a] - counts[b])[0] : 'an area you choose';
-    const strategy: Exclude<StrategyIntent, null> =
-      hasLaneEvidence && life.balance < 60 ? 'Rebalance' : weeklyAverage >= 75 ? 'Accelerate' : 'Stabilize';
-    const plan = strategy === 'Rebalance'
-      ? [
-          `Give ${quietLane} one deliberate touch early in the week.`,
-          'Keep the loudest lane from taking the whole week.',
-          'Use smaller wins when workload rises.',
-          `Create one repeatable ${quietLane} win before midweek.`,
-          'Protect recovery space before the calendar fills.',
-          'Keep flexible work flexible instead of making it critical.',
-          'Review which lane became easier to maintain.',
-        ]
-      : strategy === 'Accelerate'
-        ? [
-            'Protect the strongest start you already have.',
-            'Use one controlled stretch goal.',
-            'Keep enough recovery space to preserve execution.',
-            `Touch ${quietLane} so growth does not narrow the week.`,
-            'Repeat the habit that produced the strongest wins.',
-            'Leave one flexible block for real life.',
-            'Review what actually created momentum.',
-          ]
-        : [
-            'Cap major commitments before adding more.',
-            'Choose one reliable win to anchor each day.',
-            `Keep ${quietLane} visible without making it urgent.`,
-            'Protect the first success from avoidable friction.',
-            'Leave room for recovery and changing plans.',
-            'Repeat what worked before chasing more output.',
-            'Review what should stay the same next week.',
-          ];
-    setWeekPlan(plan);
-    setStrategyIntent(strategy);
-    setSelectedScenario(strategy);
+    const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
+    setWeekPlan(weeklyPlanFromEvidence(result));
+    setStrategyIntent(result.strategy);
+    setSelectedScenario(result.strategy);
     haptic(12);
-    setToast(`Week built: ${strategy}. Today’s Engine will now use that strategy too.`);
+    setToast(result.recommendations.length
+      ? `Week built from your recorded tasks and ${result.evidence} sealed day${result.evidence === 1 ? '' : 's'}.`
+      : result.reason);
   };
 
   const shareText = (kind: 'pulse' | 'challenge' | 'week') => {
@@ -2183,7 +2289,9 @@ export default function App() {
 
   const buildCoreSnapshot = () => ({
     tasks,
+    carryoverTasks,
     history,
+    pulseStartedOn,
     lifeHistoryArchive,
     dailyCheckIns,
     landingProgress: read('life-pulse-landing-progress-v1', { intent: null, minutes: 15, completedAt: null }),
@@ -2199,6 +2307,10 @@ export default function App() {
   });
 
   const applyCoreSnapshot = (remote: Record<string, unknown>) => {
+    const remoteStartDate = remote.pulseStartedOn;
+    if (typeof remoteStartDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(remoteStartDate)) {
+      setPulseStartedOn(current => current < remoteStartDate ? current : remoteStartDate);
+    }
     if (remote.landingProgress && typeof remote.landingProgress === 'object') {
       const saved = remote.landingProgress as { intent?: unknown; minutes?: unknown; completedAt?: unknown };
       const intent = ['overloaded', 'stuck', 'off-track', 'balance'].includes(String(saved.intent)) ? saved.intent : null;
@@ -2207,21 +2319,18 @@ export default function App() {
       write('life-pulse-landing-progress-v1', { intent, minutes, completedAt });
     }
     if (Array.isArray(remote.tasks)) setTasks(normalizeTasks(remote.tasks));
+    if (Array.isArray(remote.carryoverTasks)) setCarryoverTasks(normalizeTasks(remote.carryoverTasks));
     if (Array.isArray(remote.history)) setHistory(remote.history as Day[]);
     if (Array.isArray(remote.lifeHistoryArchive)) {
       setLifeHistoryArchive(remote.lifeHistoryArchive as LifeHistoryMonth[]);
       write(KEY + '-lifeHistoryArchive', remote.lifeHistoryArchive);
     }
     if (Array.isArray(remote.dailyCheckIns)) {
-      const merged = [...(remote.dailyCheckIns as DailyCheckInRecord[]), ...dailyCheckIns]
+      const restored = (remote.dailyCheckIns as DailyCheckInRecord[])
         .filter(item => item && typeof item.date === 'string' && typeof item.label === 'string' && ['notice', 'win', 'reset', 'plan'].includes(item.mode))
-        .reduce<DailyCheckInRecord[]>((all, item) => {
-          const key = `${item.date}:${item.mode}`;
-          if (!all.some(existing => `${existing.date}:${existing.mode}` === key)) all.push(item);
-          return all;
-        }, []).slice(0, 360);
-      setDailyCheckIns(merged);
-      write(KEY + '-daily-checkins-v1', merged);
+        .slice(0, 360);
+      setDailyCheckIns(restored);
+      write(KEY + '-daily-checkins-v1', restored);
     }
     if (remote.life && typeof remote.life === 'object') {
       const next = remote.life as Partial<LifeState>;
@@ -2242,7 +2351,11 @@ export default function App() {
     }
     if (remote.mood === null || typeof remote.mood === 'string') setMood(remote.mood as Mood | null);
     if (remote.roastMode === 'off' || remote.roastMode === 'playful' || remote.roastMode === 'sharp') setRoastMode(remote.roastMode);
-    if (Array.isArray(remote.weekPlan)) setWeekPlan(remote.weekPlan.filter(item => typeof item === 'string') as string[]);
+    if (Array.isArray(remote.weekPlan)) {
+      setWeekPlan(remote.weekPlan.filter((item): item is string =>
+        typeof item === 'string' && (item.startsWith('ACTION:') || item.startsWith('EVIDENCE NEEDED:'))
+      ));
+    }
     if (remote.strategyIntent === null || remote.strategyIntent === 'Stabilize' || remote.strategyIntent === 'Accelerate' || remote.strategyIntent === 'Rebalance') {
       setStrategyIntent(remote.strategyIntent as StrategyIntent);
     }
@@ -2260,57 +2373,111 @@ export default function App() {
     }
   };
 
-  const syncAccountMemory = async (authenticatedProfile?: UserProfile): Promise<boolean> => {
-    if (!authUser && !authenticatedProfile) {
+  const syncAccountMemory = (authenticatedProfile?: UserProfile): Promise<boolean> => {
+    const profile = authenticatedProfile || authUser;
+    if (!profile) {
       setToast('Sign in first so Life Pulse can connect this memory to your account.');
-      return false;
+      return Promise.resolve(false);
+    }
+    const running = syncInFlightRef.current;
+    if (running) {
+      return running.userId === profile.userId
+        ? running.promise
+        : running.promise.then(() => syncAccountMemory(profile));
     }
 
-    setSyncBusy(true);
-    setSyncStatus('syncing');
-    try {
-      const localSnapshot = buildCoreSnapshot();
-      const remoteResponse = await api.get('/api/sync/core');
-      const remote = remoteResponse.data?.state as Record<string, unknown> | null | undefined;
-      const remoteHistory = remote && Array.isArray(remote.history) ? remote.history : [];
-      const remoteUpdatedAt =
-        remote && typeof remote.updatedAt === 'string' ? Date.parse(remote.updatedAt) || 0 : 0;
-      const localUpdatedAt = read<number>(KEY + '-syncUpdatedAt', 0);
+    const promise = (async (): Promise<boolean> => {
+      setSyncBusy(true);
+      setSyncStatus('syncing');
+      try {
+        const token = await getIdToken(profile.userId);
+        if (!token) throw new Error('The active Firebase account changed before sync could start. Try syncing again.');
+        const ownerKey = KEY + '-accountOwner';
+        const guestKey = KEY + '-guestSnapshot';
+        const savedOwner = read<string | null>(ownerKey, null);
+        const guestSnapshot = read<Record<string, unknown> | null>(guestKey, null);
+        const localSnapshot = savedOwner && savedOwner !== profile.userId && guestSnapshot
+          ? guestSnapshot
+          : buildCoreSnapshot();
+        if (!savedOwner) write(guestKey, localSnapshot);
 
-      const useRemote =
-        Boolean(remote) &&
-        (
-          remoteHistory.length > history.length ||
-          (remoteHistory.length === history.length && remoteUpdatedAt > localUpdatedAt)
-        );
+        const remoteResponse = await api.get('/api/sync/core', token);
+        const remote = remoteResponse.data?.state as Record<string, unknown> | null | undefined;
+        const mergedSnapshot = mergeCoreSnapshots(localSnapshot, remote || {});
+        const hadRemoteHistory = Boolean(remote && Array.isArray(remote.history) && remote.history.length);
+        write(ownerKey, profile.userId);
+        applyCoreSnapshot(mergedSnapshot);
 
-      const chosen = useRemote && remote ? remote : localSnapshot;
-      const localLanding = localSnapshot.landingProgress as { completedAt?: string | null };
-      const remoteLanding = remote?.landingProgress as { completedAt?: string | null } | undefined;
-      const localCompletion = typeof localLanding?.completedAt === 'string' && Number.isFinite(Date.parse(localLanding.completedAt)) ? localLanding.completedAt : null;
-      const remoteCompletion = typeof remoteLanding?.completedAt === 'string' && Number.isFinite(Date.parse(remoteLanding.completedAt)) ? remoteLanding.completedAt : null;
-      const landingProgress = localCompletion && remoteCompletion
-        ? (Date.parse(localCompletion) >= Date.parse(remoteCompletion) ? localSnapshot.landingProgress : remote?.landingProgress)
-        : localCompletion ? localSnapshot.landingProgress
-          : remoteCompletion ? remote?.landingProgress
-            : (chosen as Record<string, unknown>).landingProgress || localSnapshot.landingProgress;
-      const mergedSnapshot = { ...chosen, landingProgress, updatedAt: new Date().toISOString() };
-      if (useRemote && remote) applyCoreSnapshot({ ...remote, landingProgress });
-      else applyCoreSnapshot({ landingProgress });
-
-      await api.put('/api/sync/core', mergedSnapshot);
-      write(KEY + '-syncUpdatedAt', Date.now());
-      setSyncStatus('synced');
-      setToast(useRemote ? 'Account memory restored. Your richer history is back on this device.' : 'Account memory synced. Your current Life Pulse is backed up.');
-      return true;
-    } catch {
-      setSyncStatus('error');
-      setToast('Account sync could not finish. Your local Life Pulse is still safe on this device.');
-      return false;
-    } finally {
-      setSyncBusy(false);
-    }
+        await api.put('/api/sync/core', mergedSnapshot, token);
+        write(KEY + '-syncUpdatedAt', Date.now());
+        setSyncReadyUserId(profile.userId);
+        setSyncStatus('synced');
+        setToast(hadRemoteHistory
+          ? 'Account memory restored and merged. Existing cloud history was preserved.'
+          : 'Account memory synced. Your current Life Pulse is backed up.');
+        return true;
+      } catch {
+        setSyncStatus('error');
+        setToast('Account sync could not finish. Your local Life Pulse is still safe on this device.');
+        return false;
+      } finally {
+        setSyncBusy(false);
+      }
+    })();
+    const tracked = { userId: profile.userId, promise };
+    syncInFlightRef.current = tracked;
+    void promise.finally(() => {
+      if (syncInFlightRef.current === tracked) syncInFlightRef.current = null;
+    });
+    return promise;
   };
+
+  useEffect(() => {
+    if (!authUser) {
+      syncAttemptedUserRef.current = null;
+      return;
+    }
+    if (syncAttemptedUserRef.current === authUser.userId) return;
+    syncAttemptedUserRef.current = authUser.userId;
+    void syncAccountMemory(authUser);
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser || syncReadyUserId !== authUser.userId || syncBusy) return;
+    const snapshot = buildCoreSnapshot();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const token = await authTokenFor(authUser);
+          await api.put('/api/sync/core', snapshot, token);
+          write(KEY + '-syncUpdatedAt', Date.now());
+          setSyncStatus('synced');
+        } catch {
+          setSyncStatus('error');
+          setToast('A Life Pulse change could not reach the cloud yet. Your local records remain saved; reconnect to sync again.');
+        }
+      })();
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    authUser,
+    syncReadyUserId,
+    syncBusy,
+    tasks,
+    carryoverTasks,
+    history,
+    pulseStartedOn,
+    lifeHistoryArchive,
+    dailyCheckIns,
+    life,
+    mood,
+    roastMode,
+    weekPlan,
+    strategyIntent,
+    selectedScenario,
+    xpLedger,
+    earnedBadgeIds,
+  ]);
 
   const signInAndSync = async () => {
     if (syncBusy) return;
@@ -2320,6 +2487,7 @@ export default function App() {
       setAccountOpen(true);
       return;
     }
+    syncAttemptedUserRef.current = authUser.userId;
     await syncAccountMemory();
   };
 
@@ -2327,7 +2495,7 @@ export default function App() {
     if (syncBusy) return;
     try {
       await auth.signOut();
-      setAuthUser(null);
+      syncAttemptedUserRef.current = null;
       setPremiumLevel('free');
       setSyncStatus('idle');
       setToast('Signed out. Your local Life Pulse remains on this device.');
@@ -2337,10 +2505,14 @@ export default function App() {
   };
 
   const executeCheckout = async (plan: 'monthly' | 'annual') => {
+    if (checkoutRequestInFlightRef.current) return;
+    checkoutRequestInFlightRef.current = true;
     setCheckoutPlan(plan);
     try {
+      if (!authUser) throw new Error('Sign in before starting Premium checkout.');
+      const token = await authTokenFor(authUser);
       const visitorId = getAnalyticsVisitorId();
-      const response = await api.post('/api/dodo/checkout', { plan, ...(visitorId ? { visitorId } : {}) });
+      const response = await api.post('/api/dodo/checkout', { plan, ...(visitorId ? { visitorId } : {}) }, token);
       const checkoutUrl = response.data?.checkoutUrl;
       if (checkoutUrl) {
         void trackMetric('checkout_started', { plan });
@@ -2352,6 +2524,7 @@ export default function App() {
       const message = (error as { message?: string })?.message;
       setToast(message || 'Premium checkout needs Dodo configuration before it can go live.');
     } finally {
+      checkoutRequestInFlightRef.current = false;
       setCheckoutPlan(null);
     }
   };
@@ -2366,7 +2539,8 @@ export default function App() {
     }
     setPortalBusy(true);
     try {
-      const response = await api.post('/api/dodo/portal');
+      const token = await authTokenFor(authUser);
+      const response = await api.post('/api/dodo/portal', undefined, token);
       if (response.data?.portalUrl) window.location.assign(response.data.portalUrl);
       else setToast('The Dodo billing portal is not linked yet.');
     } catch (error) {
@@ -2402,31 +2576,33 @@ export default function App() {
       const user = accountMode === 'signup'
         ? await createAccount(accountEmail, accountPassword)
         : await signInWithEmail(accountEmail, accountPassword);
-      setAuthUser(user);
       setAccountPassword('');
       setAccountOpen(false);
-      if (accountMode === 'signup') {
-        setToast('Account created. We sent a verification email if mail delivery is enabled. Your local progress stays on this device too.');
+      const wasSignup = accountMode === 'signup';
+      if (wasSignup) {
+        setToast(user.verificationEmailSent === false
+          ? 'Account created, but Firebase could not send the verification email. Check Firebase Authentication email templates and try resending.'
+          : 'Account created. Check your inbox for the verification email. Your progress is connecting now.');
       } else {
-        setToast('Signed in to Life Pulse.');
+        setToast('Signed in. Connecting your recorded progress…');
       }
+      syncAttemptedUserRef.current = user.userId;
+      const synced = await syncAccountMemory(user);
       const checkout = pendingCheckoutPlan;
       const intent = accountIntent;
       setPendingCheckoutPlan(null);
       setAccountIntent(null);
       if (checkout) {
-        const synced = await syncAccountMemory(user);
         if (!synced) {
           setToast('Premium checkout was paused because your existing Life Pulse could not be backed up yet. Your local records are still safe; reconnect and sync before paying.');
           return;
         }
         await executeCheckout(checkout);
-      } else if (intent === 'sync') {
-        await syncAccountMemory(user);
+      } else if (intent === 'sync' && synced) {
+        setToast('Signed in and your local/cloud progress is merged.');
       }
     } catch (error) {
-      const message = (error as { message?: string })?.message || 'Account action failed. Check your email and password, then try again.';
-      setToast(message.replace(/^Firebase: /, '').replace(/\s*\([^)]*\)\.?$/, '.'));
+      setToast(firebaseAuthErrorMessage(error));
     } finally {
       setAccountBusy(false);
     }
@@ -2453,39 +2629,11 @@ export default function App() {
   const scenario = scenarios[selectedScenario];
 
   const applyScenario = () => {
-    const plans: Record<Exclude<StrategyIntent, null>, string[]> = {
-      Stabilize: [
-        'Cap major commitments before adding more.',
-        'Choose one reliable win to anchor each day.',
-        'Protect the first success from avoidable friction.',
-        'Keep one flexible block for real life.',
-        'Use smaller wins when workload rises.',
-        'Protect recovery before adding output.',
-        'Review what became easier to maintain.',
-      ],
-      Accelerate: [
-        'Protect the strongest start you already have.',
-        'Use one controlled stretch goal.',
-        'Repeat the behavior behind your strongest recent win.',
-        'Keep recovery space so growth remains sustainable.',
-        'Touch a quieter lane without diluting momentum.',
-        'Leave one flexible block for opportunity.',
-        'Review what actually created momentum.',
-      ],
-      Rebalance: [
-        'Give the quietest life lane one deliberate touch.',
-        'Reduce concentration in the loudest lane.',
-        'Schedule balance earlier instead of catching up late.',
-        'Use smaller wins where friction is highest.',
-        'Protect recovery while widening attention.',
-        'Keep flexible work flexible.',
-        'Review which lane became easier to maintain.',
-      ],
-    };
+    const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
     setStrategyIntent(selectedScenario);
-    setWeekPlan(plans[selectedScenario]);
+    setWeekPlan(weeklyPlanFromEvidence(result));
     haptic(16);
-    setToast(`${selectedScenario} is now active. Today, Weekly Strategy and Pulse Expert will use it.`);
+    setToast(`${selectedScenario} focus is set. Weekly actions still come from your recorded tasks.`);
     setTab('today');
   };
 
@@ -2548,8 +2696,8 @@ export default function App() {
                     </button>
                   </>
                 ) : (
-                  <button className="account-button" onClick={() => void signInAndSync()} disabled={syncBusy}>
-                    {syncBusy ? 'Connecting…' : 'Sign in & Sync'}
+                  <button className="account-button" onClick={() => void signInAndSync()} disabled={syncBusy || authLoading}>
+                    {authLoading ? 'Checking account…' : syncBusy ? 'Connecting…' : 'Sign in & Sync'}
                   </button>
                 )}
               </div>
@@ -2601,6 +2749,13 @@ export default function App() {
                 <div className="stage-line">
                   <span className="pill">{stage.label}</span>
                   <span className="mode-chip">{mode}</span>
+                  <span className="local-clock" title={localTimezone}>
+                    {clockNow.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: localTimezone })}
+                    {' · '}
+                    {clockSnapshot.time}
+                    {' · '}
+                    {clockSnapshot.period}
+                  </span>
                 </div>
                 <h2>{daily.title}</h2>
                 <p>{daily.detail}</p>
@@ -2646,12 +2801,12 @@ export default function App() {
                   </div>
                 </div>
                 <div
-                  key={`balance-donut-${visualPulse}`}
-                  className="donut balance-donut donut-react"
+                  ref={balanceDonutRef}
+                  className={`donut balance-donut ${measuredBalance === null ? 'balance-unmeasured' : ''}`}
                   style={
                     {
                       '--progress': `${measuredBalance ?? 0}%`,
-                      '--progress-angle': `${(measuredBalance ?? 0) * 3.6}deg`,
+                      '--progress-angle': `${displayBalanceAngle}deg`,
                       '--cap-opacity': measuredBalance !== null && measuredBalance > 0 ? 1 : 0,
                     } as CSSProperties
                   }
@@ -2704,7 +2859,7 @@ export default function App() {
                   </strong>
                   <p>
                     {sealedToday
-                      ? 'Life Score carries forward. Tomorrow gets a fresh canvas, not a reset.'
+                      ? `Life Score carries forward. This local day cannot be sealed again until the next local day begins.${history[0]?.localTime ? ` Sealed at ${history[0].localTime}${history[0].timezone ? ` (${history[0].timezone})` : ''}.` : ''}`
                       : pendingOutcomes
                         ? 'Did it or didn’t do it. Honest outcomes make the next recommendation sharper.'
                         : 'Seal when today is genuinely done so the result can become evidence.'}
@@ -2737,10 +2892,14 @@ export default function App() {
                   </p>
                 </div>
                 {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
-                  <button className="primary" onClick={sealDay} disabled={sealedToday || (!tasks.length && !challengeDone)}>
+                  <button className="primary" onClick={() => void sealDay()} disabled={sealedToday || timezoneSealBlocked || sealBusy || (!tasks.length && !challengeDone)}>
                     <CheckCircle2 size={18} />
-                    {sealedToday
+                    {sealBusy
+                      ? 'Saving seal…'
+                      : sealedToday
                       ? 'Day Already Sealed'
+                      : timezoneSealBlocked
+                        ? 'Seal Temporarily Locked'
                       : pendingOutcomes > 0
                         ? 'Finish the check-in'
                         : challengeDone && !tasks.length
@@ -2749,6 +2908,14 @@ export default function App() {
                             ? 'Seal My Day'
                             : 'Add a Move to Seal'}
                   </button>
+                )}
+                {timezoneSealBlocked && (
+                  <p className="seal-timezone-note" role="status">
+                            A recent seal used {serverSealStatus?.lastTimezone || 'another timezone'}.
+                            {serverSealStatus?.availableAt
+                              ? ` You can change zones again after ${new Date(serverSealStatus.availableAt).toLocaleString(undefined, { timeZone: localTimezone })}.`
+                              : ' Keep that timezone until its next local day or wait for the server cooldown.'}
+                  </p>
                 )}
               </div>
 
@@ -3076,7 +3243,7 @@ export default function App() {
                       </div>
                       <div>
                         <span className="micro">NEXT STAGE</span>
-                        <strong>{evidenceStage(history).label}</strong>
+                        <strong>{evidenceStage(history, pulseStartedOn, clockSnapshot.date).label}</strong>
                       </div>
                     </div>
                   </>
@@ -3362,6 +3529,8 @@ export default function App() {
                       <div className="replay-date">
                         <b>{day.date}</b>
                         <span>{day.mode}</span>
+                        {typeof day.lifePulseDayNumber === 'number' && <small>Life Pulse day {day.lifePulseDayNumber}</small>}
+                        {day.localTime && <small title={day.timezone || undefined}>Sealed at {day.localTime}{day.timezone ? ` · ${day.timezone}` : ''}</small>}
                       </div>
                       <div className="replay-score">
                         <strong>{day.score}</strong>
@@ -3470,12 +3639,12 @@ export default function App() {
                 <div>
                   <span className="micro">WATCHING</span>
                   <strong>
-                    {!balanceEvidenceReady ? 'Evidence' : life.balance < 60 ? 'Balance' : load > 18 ? 'Overload' : 'Consistency'}
+                    {!balanceEvidenceReady ? 'Evidence' : measuredBalance !== null && measuredBalance < 60 ? 'Balance' : load > 18 ? 'Overload' : 'Consistency'}
                   </strong>
                   <p>
                     {!balanceEvidenceReady
                       ? 'Seal at least three real days with recorded lane activity before Life Pulse makes a Balance or historical lane-drift claim.'
-                      : life.balance < 60
+                      : measuredBalance !== null && measuredBalance < 60
                       ? 'Some life lanes are getting less attention across the week.'
                       : load > 18
                         ? 'Your current plan is carrying too much critical work.'
@@ -3500,7 +3669,7 @@ export default function App() {
                 <div className="week-plan">
                   {weekPlan.map((item, index) => (
                     <div key={item}>
-                      <span>DAY {index + 1}</span>
+                      <span>{item.startsWith('ACTION:') ? `WEEK FOCUS ${index + 1}` : 'INPUT NEEDED'}</span>
                       <strong>{item}</strong>
                     </div>
                   ))}

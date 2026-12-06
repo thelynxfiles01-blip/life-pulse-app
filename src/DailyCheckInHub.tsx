@@ -37,7 +37,7 @@ export default function DailyCheckInHub({
           </span>
           <h2>
             {pulseRevealed
-              ? 'You can begin with one clear move.'
+              ? 'Here is what your recorded signal says.'
               : "You don't have to solve the whole day right now."}
           </h2>
           <p aria-live="polite">
@@ -56,8 +56,9 @@ export default function DailyCheckInHub({
           className="daily-hub-orb"
           type="button"
           onClick={onLift}
-          aria-label={pulseRevealed ? 'Reveal another Pulse Moment' : 'Reveal a Pulse Moment'}
+          aria-label={pulseRevealed ? 'Recorded Pulse insight revealed' : 'Reveal your recorded Pulse insight'}
           aria-pressed={pulseRevealed}
+          disabled={pulseRevealed}
         >
           <span className="daily-hub-orb-ring" aria-hidden="true" />
           <span className="daily-hub-orb-core" aria-hidden="true">

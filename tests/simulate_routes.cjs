@@ -22,6 +22,13 @@ const personalityCompiled = ts.transpileModule(personalitySource, {
 }).outputText;
 const personalityModule = { exports: {} };
 new Function('exports', 'module', personalityCompiled)(personalityModule.exports, personalityModule);
+const coreSyncPath = path.join(root, 'src', 'coreSync.ts');
+const coreSyncCompiled = ts.transpileModule(fs.readFileSync(coreSyncPath, 'utf8'), {
+  fileName: coreSyncPath,
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const coreSyncModule = { exports: {} };
+new Function('exports', 'module', coreSyncCompiled)(coreSyncModule.exports, coreSyncModule);
 const compiled = ts.transpileModule(source, {
   fileName: sourcePath,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -32,6 +39,7 @@ assert.equal(syntaxErrors.length, 0, 'Cloudflare API source must transpile witho
 const moduleObj = { exports: {} };
 new Function('exports', 'module', 'require', compiled.outputText)(moduleObj.exports, moduleObj, request => {
   if (request === '../../src/personality') return personalityModule.exports;
+  if (request === '../../src/coreSync') return coreSyncModule.exports;
   throw new Error(`Unexpected module import in route simulation: ${request}`);
 });
 const onRequest = moduleObj.exports.onRequest;
@@ -41,7 +49,7 @@ const b64url = value => Buffer.from(value).toString('base64url');
 const enc = new TextEncoder();
 
 class MockD1 {
-  constructor() { this.entitlements = new Map(); this.events = new Map(); this.states = new Map(); this.daily = new Map(); this.monthly = new Map(); this.analyticsVisitors = new Map(); this.analyticsDaily = new Map(); this.analyticsReceipts = new Map(); this.paymentSubscriptions = new Map(); this.riskEvents = new Map(); this.riskCases = new Map(); this.pulseFeeds = new Map(); this.failNextEntitlementWrite = false; }
+  constructor() { this.entitlements = new Map(); this.events = new Map(); this.states = new Map(); this.seals = new Map(); this.daily = new Map(); this.monthly = new Map(); this.analyticsVisitors = new Map(); this.analyticsDaily = new Map(); this.analyticsReceipts = new Map(); this.paymentSubscriptions = new Map(); this.riskEvents = new Map(); this.riskCases = new Map(); this.pulseFeeds = new Map(); this.failNextEntitlementWrite = false; }
   prepare(sql) {
     const owner = this;
     return { first: async () => owner.first(sql, []), run: async () => owner.run(sql, []), all: async () => owner.all(sql, []), bind(...args) { return { first: async () => owner.first(sql, args), run: async () => owner.run(sql, args), all: async () => owner.all(sql, args) }; } };
@@ -87,6 +95,27 @@ class MockD1 {
       return row ? { billing_status: 'active', payment_retry_attempt: 0, access_until_at: null, risk_blocked: 0, ...row, risk_blocked: riskBlocked ? 1 : 0 } : null;
     }
     if (/SELECT state_json, updated_at FROM user_state WHERE user_id/.test(sql)) return this.states.get(a[0]) || null;
+    if (/SELECT state_json FROM user_state WHERE user_id/.test(sql)) {
+      const state = this.states.get(a[0]);
+      return state ? { state_json: state.state_json } : null;
+    }
+    if (/SELECT local_date, timezone, sealed_at, life_pulse_day_number FROM user_seals WHERE user_id/.test(sql)) {
+      return [...this.seals.values()]
+        .filter(row => row.user_id === a[0])
+        .sort((left, right) => right.sealed_at.localeCompare(left.sealed_at))[0] || null;
+    }
+    if (/SELECT timezone, sealed_at FROM user_seals WHERE user_id/.test(sql)) {
+      return [...this.seals.values()]
+        .filter(row => row.user_id === a[0])
+        .sort((left, right) => right.sealed_at.localeCompare(left.sealed_at))[0] || null;
+    }
+    if (/SELECT local_date, timezone, sealed_at, local_time, life_pulse_day_number, progress_json FROM user_seals WHERE user_id/.test(sql)) {
+      return this.seals.get(`${a[0]}|${a[1]}`) || null;
+    }
+    if (/SELECT MIN\(local_date\) AS first_date FROM user_seals WHERE user_id/.test(sql)) {
+      const dates = [...this.seals.values()].filter(row => row.user_id === a[0]).map(row => row.local_date).sort();
+      return { first_date: dates[0] || null };
+    }
     if (/SELECT request_count FROM ai_monthly_usage/.test(sql)) return this.monthly.get(a[0]) || null;
     if (/SELECT request_count, input_tokens, output_tokens FROM ai_daily_usage/.test(sql)) return this.daily.get(`${a[0]}|${a[1]}`) || null;
     if (/SELECT request_count FROM ai_daily_usage/.test(sql)) return this.daily.get(`${a[0]}|${a[1]}`) || null;
@@ -95,6 +124,12 @@ class MockD1 {
   async all(sql, a) {
     if (/SELECT date, event, count FROM analytics_daily/.test(sql)) {
       return { results: [...this.analyticsDaily.values()].filter(row => row.date >= a[0] && row.date <= a[1]).map(row => ({ ...row })) };
+    }
+    if (/SELECT progress_json FROM user_seals WHERE user_id/.test(sql)) {
+      return { results: [...this.seals.values()].filter(row => row.user_id === a[0])
+        .sort((left, right) => right.sealed_at.localeCompare(left.sealed_at))
+        .slice(0, 90)
+        .map(row => ({ progress_json: row.progress_json })) };
     }
     return { results: [] };
   }
@@ -259,6 +294,19 @@ class MockD1 {
       return { meta: { changes: 0 } };
     }
     if (/INSERT INTO user_state/.test(sql)) { this.states.set(a[0], { state_json: a[1], updated_at: a[2] }); return { meta: { changes: 1 } }; }
+    if (/INSERT INTO user_seals\(user_id, local_date, timezone, sealed_at, local_time, life_pulse_day_number, progress_json\)/.test(sql)) {
+      const [userId, localDate, timezone, sealedAt, localTime, dayNumber, progressJson] = a;
+      const cutoff = a[a.length - 1];
+      const key = `${userId}|${localDate}`;
+      const latest = [...this.seals.values()].filter(row => row.user_id === userId)
+        .sort((left, right) => right.sealed_at.localeCompare(left.sealed_at))[0];
+      if (this.seals.has(key) || (latest && latest.timezone !== timezone && latest.sealed_at > cutoff)) return { meta: { changes: 0 } };
+      this.seals.set(key, {
+        user_id: userId, local_date: localDate, timezone, sealed_at: sealedAt, local_time: localTime,
+        life_pulse_day_number: dayNumber, progress_json: progressJson,
+      });
+      return { meta: { changes: 1 } };
+    }
     if (/INSERT INTO ai_daily_usage/.test(sql)) {
       const [subject, day, reservedTokens, requestLimit, tokenLimit] = a;
       const key = `${subject}|${day}`; const row = this.daily.get(key);
@@ -458,6 +506,15 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/premium/status', { headers: authHeaders }));
   const failedPaymentStatus = await r.json();
   check('billing status endpoint reports payment attention while preserving Premium entitlement', failedPaymentStatus.active === true && Boolean(failedPaymentStatus.lastPaymentFailedAt) && failedPaymentStatus.paymentRetryAttempt === 2);
+  const processingPaymentEvent = { type: 'payment.processing', timestamp: new Date(Date.now() + 1200).toISOString(), data: { status: 'processing', subscription_ids: ['sub-new'], payment_id: 'pay-processing', metadata: { app_user_id: 'sim-user-1' } } };
+  r = await invoke(await signedWebhook(body(processingPaymentEvent), 'evt-payment-processing'));
+  check('payment.processing is recorded without clearing failure state or granting access', r.status === 200 && (await r.json()).payment === 'processing' && DB.entitlements.get('sim-user-1')?.last_payment_failed_at && DB.entitlements.get('sim-user-1')?.active === 1);
+  const cancelledPaymentEvent = { type: 'payment.cancelled', timestamp: new Date(Date.now() + 1300).toISOString(), data: { status: 'cancelled', subscription_ids: ['sub-new'], payment_id: 'pay-cancelled', metadata: { app_user_id: 'sim-user-1' } } };
+  r = await invoke(await signedWebhook(body(cancelledPaymentEvent), 'evt-payment-cancelled'));
+  check('payment.cancelled does not revoke a separate active subscription', r.status === 200 && (await r.json()).payment === 'cancelled' && DB.entitlements.get('sim-user-1')?.active === 1);
+  const invoiceFailedEvent = { type: 'invoice.payment_failed', timestamp: new Date().toISOString(), data: { invoice_id: 'inv-sim-1', status: 'past_due' } };
+  r = await invoke(await signedWebhook(body(invoiceFailedEvent), 'evt-invoice-failed'));
+  check('invoice-based billing events are idempotently acknowledged without changing subscription entitlements', r.status === 200 && (await r.json()).observed === true && DB.entitlements.get('sim-user-1')?.active === 1);
   const paymentRecoveredEvent = { type: 'payment.succeeded', timestamp: new Date(Date.now() + 1500).toISOString(), data: { status: 'succeeded', payment_id: 'pay-life-1', subscription_ids: ['sub-new'], is_multi_subscription: false, metadata: { app_user_id: 'sim-user-1' } } };
   r = await invoke(await signedWebhook(body(paymentRecoveredEvent), 'evt-payment-recovered'));
   check('successful payment attempt clears the payment warning without granting or changing lifecycle access', r.status === 200 && DB.entitlements.get('sim-user-1')?.active === 1 && DB.entitlements.get('sim-user-1')?.last_payment_failed_at === null);
@@ -597,6 +654,12 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('subscription.updated with past_due status but no provider grace deadline fails closed', r.status === 200 && DB.entitlements.get('sim-user-4')?.active === 0 && DB.entitlements.get('sim-user-4')?.billing_status === 'past_due');
   r = await invoke(request('/api/ai/usage', { headers: authHeadersUser4 }));
   check('Premium AI limits return to Free limits immediately after provider grace expires', r.status === 200 && (await r.json()).daily.limit === 3);
+  const dunningRecovered = { type: 'dunning.recovered', timestamp: new Date(Date.now() + 6500).toISOString(), data: { subscription_id: 'sub-past-due', payment_id: 'pay-dunning-recovered', status: 'recovered' } };
+  r = await invoke(await signedWebhook(body(dunningRecovered), 'evt-dunning-recovered'));
+  check('dunning recovery is observed but cannot grant Premium without an active subscription lifecycle event', r.status === 200 && (await r.json()).observed === true && DB.entitlements.get('sim-user-4')?.active === 0);
+  const activeAfterDunning = { type: 'subscription.updated', timestamp: new Date(Date.now() + 7000).toISOString(), data: { status: 'active', subscription_id: 'sub-past-due', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-4' } } };
+  r = await invoke(await signedWebhook(body(activeAfterDunning), 'evt-active-after-dunning'));
+  check('newer subscription.updated active state recovers access after payment recovery', r.status === 200 && DB.entitlements.get('sim-user-4')?.active === 1 && DB.entitlements.get('sim-user-4')?.billing_status === 'active');
 
   const scheduleUpdate = { type: 'subscription.updated', timestamp: new Date(Date.now() + 3000).toISOString(), data: { status: 'active', cancel_at_next_billing_date: true, next_billing_date: new Date(Date.now() + 30 * 86400000).toISOString(), subscription_id: 'sub-new', product_id: 'pdt_monthly_test', metadata: { app_user_id: 'sim-user-1', plan: 'monthly' } } };
   r = await invoke(await signedWebhook(body(scheduleUpdate), 'evt-scheduled-cancel-update'));
@@ -754,6 +817,50 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('sync attaches state to verified account UID and ignores client-supplied userId', r.status === 200 && DB.states.has('sim-user-1') && !DB.states.has('attacker-supplied-id'));
   r = await invoke(request('/api/sync/core', { headers: authHeaders }));
   check('account memory GET restores only the authenticated user state', r.status === 200 && (await r.json()).state.score === 65);
+  r = await invoke(request('/api/sync/core', { headers: authHeadersUser4 }));
+  check('a second authenticated UID cannot read another account memory', r.status === 200 && (await r.json()).state === null);
+
+  const sealPayload = {
+    timezone: 'UTC',
+    day: { id: 'seal-sim-1', score: 61, balance: 42, scoreDelta: 1, balanceDelta: 2, completed: 2, total: 3, areas: ['Work', 'Health'], mode: 'STEADY' },
+  };
+  r = await invoke(request('/api/seal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body(sealPayload) }));
+  const firstSeal = await r.json();
+  check('authenticated day seal stores server time and verified account ownership', r.status === 201 && firstSeal.sealed === true && firstSeal.seal.sealedAt && firstSeal.seal.timezone === 'UTC' && firstSeal.seal.lifePulseDayNumber >= 1 && DB.seals.has(`sim-user-1|${firstSeal.seal.date}`));
+  r = await invoke(request('/api/seal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body(sealPayload) }));
+  check('server rejects a duplicate seal for the same local calendar date', r.status === 409);
+  r = await invoke(request(`/api/seal/status?timezone=${encodeURIComponent('UTC')}`, { headers: authHeaders }));
+  const sealStatus = await r.json();
+  check('sealed state survives an API reload and includes its recorded local time', r.status === 200 && sealStatus.sealed === true && sealStatus.seal.localTime && sealStatus.seal.score === 61);
+  r = await invoke(request(`/api/seal/status?timezone=${encodeURIComponent('UTC')}`, { headers: authHeadersUser4 }));
+  check('seal history is isolated between authenticated users', r.status === 200 && (await r.json()).sealed === false);
+  const timezoneChangeDB = new MockD1();
+  const yesterdayForTimezoneChange = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  timezoneChangeDB.seals.set(`sim-user-4|${yesterdayForTimezoneChange}`, {
+    user_id: 'sim-user-4', local_date: yesterdayForTimezoneChange, timezone: 'UTC', sealed_at: new Date().toISOString(), local_time: '12:00',
+    life_pulse_day_number: 4, progress_json: JSON.stringify({ date: yesterdayForTimezoneChange, score: 60, balance: 40 }),
+  });
+  const timezoneChangeEnv = { ...env, DB: timezoneChangeDB };
+  const timezoneChangeInvoke = req => onRequest({ request: req, env: timezoneChangeEnv, params: {}, waitUntil() {}, passThroughOnException() {} });
+  r = await timezoneChangeInvoke(request(`/api/seal/status?timezone=${encodeURIComponent('Pacific/Kiritimati')}`, { headers: authHeadersUser4 }));
+  check('seal status exposes a server-side timezone-change lock before the user retries', r.status === 200 && (await r.json()).timezoneChangeBlocked === true);
+  r = await timezoneChangeInvoke(request('/api/seal', { method: 'POST', headers: { ...authHeadersUser4, 'Content-Type': 'application/json' }, body: body({ ...sealPayload, timezone: 'Pacific/Kiritimati' }) }));
+  check('timezone changes cannot bypass a recent authenticated server seal', r.status === 409);
+  r = await invoke(request('/api/sync/core', { headers: authHeaders }));
+  const restoredSeal = await r.json();
+  check('account sync restores server-sealed records as authoritative history', r.status === 200 && restoredSeal.state.history[0].sealedAt === firstSeal.seal.sealedAt && restoredSeal.state.life.score === 61);
+
+  const nextDayDB = new MockD1();
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const nowStamp = new Date().toISOString();
+  nextDayDB.seals.set(`sim-user-1|${yesterday}`, {
+    user_id: 'sim-user-1', local_date: yesterday, timezone: 'UTC', sealed_at: nowStamp, local_time: '23:59',
+    life_pulse_day_number: 4, progress_json: JSON.stringify({ date: yesterday, score: 60, balance: 40 }),
+  });
+  const nextDayEnv = { ...env, DB: nextDayDB };
+  const nextDayInvoke = req => onRequest({ request: req, env: nextDayEnv, params: {}, waitUntil() {}, passThroughOnException() {} });
+  r = await nextDayInvoke(request('/api/seal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body(sealPayload) }));
+  check('same-timezone sealing unlocks on the next server-confirmed local calendar date', r.status === 201);
 
   console.log(`\nROUTE SIMULATION SUMMARY: ${tests.length} route scenarios passed.`);
   console.log('LIMITATION: simulated tokens, D1 test double and mocked Dodo/API edge responses; not live services, visual browser flows, real payment processing, concurrency, or load testing.');

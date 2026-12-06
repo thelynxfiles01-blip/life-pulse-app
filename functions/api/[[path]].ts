@@ -27,6 +27,7 @@ interface Env {
   LIFE_PULSE_METRICS_ADMIN_KEY?: string;
 }
 import { DEFAULT_ROAST_MODE, lifePulseRoastPolicy, lifePulseVoicePolicy, normalizeRoastMode, type RoastMode } from '../../src/personality';
+import { mergeCoreSnapshots } from '../../src/coreSync';
 
 type SharedPulseCard = { title: string; text: string };
 const sharedPulseFallback: SharedPulseCard[] = [
@@ -98,7 +99,14 @@ const activationEvents = new Set(['subscription.active', 'subscription.renewed',
 const refreshEvents = new Set(['subscription.updated', 'subscription.plan_changed']);
 const inactiveEvents = new Set(['subscription.cancelled', 'subscription.expired', 'subscription.failed', 'subscription.on_hold', 'subscription.paused']);
 const subscriptionEvents = new Set([...activationEvents, ...refreshEvents, ...inactiveEvents, 'subscription.past_due']);
-const paymentEvents = new Set(['payment.failed', 'payment.succeeded']);
+const paymentEvents = new Set(['payment.failed', 'payment.succeeded', 'payment.processing', 'payment.cancelled']);
+const informationalBillingEvents = new Set([
+  'subscription.update_payment_method',
+  'invoice.finalized', 'invoice.sent', 'invoice.paid', 'invoice.payment_failed', 'invoice.past_due',
+  'invoice.reopened', 'invoice.voided', 'invoice.marked_uncollectable',
+  'dunning.started', 'dunning.recovered',
+  'abandoned_checkout.detected', 'abandoned_checkout.recovered',
+]);
 const refundEvents = new Set(['refund.succeeded', 'refund.failed']);
 const disputeEvents = new Set(['dispute.opened', 'dispute.challenged', 'dispute.accepted', 'dispute.cancelled', 'dispute.expired', 'dispute.won', 'dispute.lost']);
 const riskEvents = new Set([...refundEvents, ...disputeEvents]);
@@ -216,6 +224,26 @@ function toNum(value: string | undefined, fallback: number) {
 function monthKey() { return new Date().toISOString().slice(0, 7); }
 function dayKey() { return new Date().toISOString().slice(0, 10); }
 function clamp(value: number, min: number, max: number) { return Math.max(min, Math.min(max, value)); }
+function zonedDateTime(date: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
+  return {
+    date: `${part('year')}-${part('month')}-${part('day')}`,
+    time: `${part('hour')}:${part('minute')}:${part('second')}`,
+  };
+}
+function calendarDayDistance(newer: string, older: string) {
+  return Math.floor((Date.parse(`${newer}T00:00:00Z`) - Date.parse(`${older}T00:00:00Z`)) / 86_400_000);
+}
 
 const metricUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const browserMetricEvents = new Set([
@@ -882,16 +910,21 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // An existing subscription-to-user mapping is authoritative; metadata is used
     // only for a new subscription and can never move another user's subscription.
     const uid = String(mappedEntitlement?.user_id || (isRiskEvent ? mappedPaymentUserId : metadata.app_user_id) || '');
-    if (!isLifecycleEvent && !isPaymentEvent && !isRiskEvent) return json({ received: true, ignored: true });
-    if (!uid) return json({ received: true, ignored: true, reason: 'No Life Pulse account mapping.' });
-
-    const current = await getEntitlement(env, uid);
-    const currentMatchesEventSubscription = Boolean(current && current.subscription_id === String(subscriptionId));
     const claimEvent = async () => {
       const result = await env.DB.prepare('INSERT OR IGNORE INTO dodo_events(event_id, event_type, received_at) VALUES(?, ?, ?)').bind(eventId, eventType, new Date().toISOString()).run();
       return Number(result.meta.changes) > 0;
     };
     const releaseEventClaim = async () => env.DB.prepare('DELETE FROM dodo_events WHERE event_id = ?').bind(eventId).run().catch(() => undefined);
+
+    if (informationalBillingEvents.has(eventType)) {
+      if (!await claimEvent()) return json({ received: true, duplicate: true });
+      return json({ received: true, observed: true, entitlementChanged: false });
+    }
+    if (!isLifecycleEvent && !isPaymentEvent && !isRiskEvent) return json({ received: true, ignored: true });
+    if (!uid) return json({ received: true, ignored: true, reason: 'No Life Pulse account mapping.' });
+
+    const current = await getEntitlement(env, uid);
+    const currentMatchesEventSubscription = Boolean(current && current.subscription_id === String(subscriptionId));
 
     if (isRiskEvent) {
       if (!uid || (mappedPaymentUserId && mappedEntitlement && mappedPaymentUserId !== mappedEntitlement.user_id)) {
@@ -936,6 +969,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const retryAttempt = Number.isInteger(data.retry_attempt) ? Math.max(0, Math.min(20, data.retry_attempt)) : 0;
       if (!await claimEvent()) return json({ received: true, duplicate: true });
       try {
+        if (eventType === 'payment.processing' || eventType === 'payment.cancelled') {
+          return json({ received: true, payment: eventType.replace('payment.', ''), entitlementChanged: false });
+        }
         if (paymentId) {
           await env.DB.prepare(`INSERT INTO dodo_payment_subscriptions(payment_id, subscription_id, user_id, recorded_at)
             VALUES(?, ?, ?, ?) ON CONFLICT(payment_id) DO NOTHING`)
@@ -977,7 +1013,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       (statusIsInactive && !(eventType === 'subscription.cancelled' && cancellationScheduled));
     const shouldActivate = !shouldDeactivate && !isPastDue && (
       activationEvents.has(eventType) ||
-      (refreshEvents.has(eventType) && currentMatchesEventSubscription && Number(current?.active || 0) === 1 && current?.billing_status !== 'past_due')
+      (refreshEvents.has(eventType) && currentMatchesEventSubscription &&
+        (statusIsActive || (Number(current?.active || 0) === 1 && current?.billing_status !== 'past_due')))
     ) && (!subscriptionStatus || statusIsActive);
 
     if (isPastDue) {
@@ -1165,13 +1202,162 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ active, level: active ? 'premium' : 'free', plan: entitlement?.plan || null, source: entitlement?.subscription_id ? 'dodo' : null, updatedAt: entitlement?.updated_at || null, billingStatus: entitlement?.billing_status || 'none', pastDueEndsAt: entitlement?.past_due_ends_at || null, accessUntilAt: entitlement?.access_until_at || null, riskReviewRequired: Number(entitlement?.risk_blocked || 0) === 1, lastPaymentFailedAt: entitlement?.last_payment_failed_at || null, paymentRetryAttempt: Number(entitlement?.payment_retry_attempt || 0) });
   }
 
+  if (path === '/api/seal/status' && request.method === 'GET') {
+    const authResult = await requireUser(request, env);
+    if (isResponse(authResult)) return authResult;
+    const timezone = url.searchParams.get('timezone') || '';
+    if (!timezone || timezone.length > 80) return error('Provide your browser IANA timezone to check the local seal state.', 400);
+    const now = new Date();
+    let local: ReturnType<typeof zonedDateTime>;
+    try { local = zonedDateTime(now, timezone); }
+    catch { return error('The supplied IANA timezone is invalid.', 400); }
+    const row = await env.DB.prepare('SELECT local_date, timezone, sealed_at, local_time, life_pulse_day_number, progress_json FROM user_seals WHERE user_id = ? AND local_date = ? LIMIT 1')
+      .bind(authResult.uid, local.date)
+      .first<{ local_date: string; timezone: string; sealed_at: string; local_time: string; life_pulse_day_number: number; progress_json: string }>();
+    const latest = await env.DB.prepare('SELECT timezone, sealed_at FROM user_seals WHERE user_id = ? ORDER BY sealed_at DESC LIMIT 1')
+      .bind(authResult.uid)
+      .first<{ timezone: string; sealed_at: string }>();
+    const cooldownMs = 20 * 60 * 60 * 1000;
+    const timezoneChangeBlocked = Boolean(latest && latest.timezone !== timezone && now.getTime() - Date.parse(latest.sealed_at) < cooldownMs);
+    const availableAt = timezoneChangeBlocked && latest
+      ? new Date(Date.parse(latest.sealed_at) + cooldownMs).toISOString()
+      : null;
+    let seal: Record<string, unknown> | null = null;
+    if (row) {
+      try {
+        const progress = JSON.parse(row.progress_json) as Record<string, unknown>;
+        seal = { ...progress, date: row.local_date, timezone: row.timezone, sealedAt: row.sealed_at, localTime: row.local_time, lifePulseDayNumber: row.life_pulse_day_number };
+      } catch {
+        return error('The saved seal record could not be read. Contact support before trying to seal again.', 500);
+      }
+    }
+    return json({
+      date: local.date,
+      timezone,
+      sealed: Boolean(row),
+      timezoneChangeBlocked,
+      lastTimezone: timezoneChangeBlocked ? latest?.timezone : null,
+      availableAt,
+      seal,
+    });
+  }
+
+  if (path === '/api/seal' && request.method === 'POST') {
+    const authResult = await requireUser(request, env);
+    if (isResponse(authResult)) return authResult;
+    const parsed = await readLimitedJson(request, 16 * 1024);
+    if (!parsed.ok) return parsed.response;
+    if (!parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return error('Seal request must be a JSON object.', 400);
+    const input = parsed.value as { timezone?: unknown; day?: unknown };
+    if (typeof input.timezone !== 'string' || !input.timezone || input.timezone.length > 80) return error('Provide your browser IANA timezone.', 400);
+    if (!input.day || typeof input.day !== 'object' || Array.isArray(input.day)) return error('A recorded day is required to seal.', 400);
+    const sourceDay = input.day as Record<string, unknown>;
+    if (['score', 'balance', 'completed', 'total'].some(key =>
+      typeof sourceDay[key] !== 'number' || !Number.isFinite(sourceDay[key] as number)
+    )) return error('The recorded day is missing valid score or completion data.', 400);
+    let local: ReturnType<typeof zonedDateTime>;
+    try { local = zonedDateTime(new Date(), input.timezone); }
+    catch { return error('The supplied IANA timezone is invalid.', 400); }
+
+    const now = new Date();
+    const sealedAt = now.toISOString();
+    const previous = await env.DB.prepare('SELECT local_date, timezone, sealed_at, life_pulse_day_number FROM user_seals WHERE user_id = ? ORDER BY sealed_at DESC LIMIT 1')
+      .bind(authResult.uid)
+      .first<{ local_date: string; timezone: string; sealed_at: string; life_pulse_day_number: number }>();
+    if (previous?.local_date === local.date) return error('Today is already sealed in this timezone. You can seal again after your next local day begins.', 409);
+    const cutoff = new Date(now.getTime() - 20 * 60 * 60 * 1000).toISOString();
+    if (previous && previous.timezone !== input.timezone && previous.sealed_at > cutoff) {
+      return error('A recent seal was made in another timezone. Keep that timezone until the next local day, or wait 20 hours before changing it.', 409);
+    }
+    const first = await env.DB.prepare('SELECT MIN(local_date) AS first_date FROM user_seals WHERE user_id = ?')
+      .bind(authResult.uid)
+      .first<{ first_date: string | null }>();
+    let savedStartDate: string | null = null;
+    const savedState = await env.DB.prepare('SELECT state_json FROM user_state WHERE user_id = ?')
+      .bind(authResult.uid)
+      .first<{ state_json: string }>();
+    if (savedState) {
+      try {
+        const state = JSON.parse(savedState.state_json) as Record<string, unknown>;
+        if (typeof state.pulseStartedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(state.pulseStartedOn)) {
+          savedStartDate = state.pulseStartedOn;
+        }
+      } catch {
+        return error('Saved account memory could not be read. Contact support before sealing.', 500);
+      }
+    }
+    const startDate = [savedStartDate, first?.first_date].filter((value): value is string => Boolean(value)).sort()[0];
+    const elapsedDay = startDate ? calendarDayDistance(local.date, startDate) + 1 : 1;
+    const lifePulseDayNumber = Math.max(1, elapsedDay, Number(previous?.life_pulse_day_number || 0) + (previous ? 1 : 0));
+    const validAreas = new Set(['Learning', 'Health', 'Work', 'Relationships', 'Finance', 'Home', 'Creativity']);
+    const progress: Record<string, unknown> = {
+      id: boundedText(sourceDay.id, 100, crypto.randomUUID()),
+      score: boundedNumber(sourceDay.score, 0, 100),
+      balance: boundedNumber(sourceDay.balance, 0, 100),
+      scoreDelta: boundedNumber(sourceDay.scoreDelta, -100, 100),
+      balanceDelta: boundedNumber(sourceDay.balanceDelta, -100, 100),
+      completed: boundedNumber(sourceDay.completed, 0, 100),
+      total: boundedNumber(sourceDay.total, 0, 100),
+      mood: ['energised', 'focused', 'calm', 'stuck'].includes(String(sourceDay.mood)) ? sourceDay.mood : null,
+      mode: boundedText(sourceDay.mode, 24, 'STEADY'),
+      areas: Array.isArray(sourceDay.areas) ? [...new Set(sourceDay.areas.filter((area): area is string => typeof area === 'string' && validAreas.has(area)))].slice(0, 7) : [],
+      challengeId: boundedText(sourceDay.challengeId, 80),
+      challengeCompleted: sourceDay.challengeCompleted === true,
+      reflection: boundedText(sourceDay.reflection, 1000),
+      protectedCount: boundedNumber(sourceDay.protectedCount, 0, 100),
+      xpEarned: boundedNumber(sourceDay.xpEarned, 0, 10000),
+      date: local.date,
+      timezone: input.timezone,
+      sealedAt,
+      localTime: local.time,
+      lifePulseDayNumber,
+    };
+    const inserted = await env.DB.prepare(`INSERT INTO user_seals(user_id, local_date, timezone, sealed_at, local_time, life_pulse_day_number, progress_json)
+      SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM user_seals WHERE user_id = ? AND local_date = ?)
+        AND NOT EXISTS (SELECT 1 FROM user_seals AS latest
+          WHERE latest.user_id = ? AND latest.sealed_at = (
+            SELECT MAX(sealed_at) FROM user_seals WHERE user_id = ?
+          ) AND latest.timezone <> ? AND latest.sealed_at > ?)
+      ON CONFLICT(user_id, local_date) DO NOTHING`)
+      .bind(authResult.uid, local.date, input.timezone, sealedAt, local.time, lifePulseDayNumber, JSON.stringify(progress), authResult.uid, local.date, authResult.uid, authResult.uid, input.timezone, cutoff)
+      .run();
+    if (!inserted.meta.changes) return error('A seal already exists for today or the 20-hour server cooldown is still active.', 409);
+    return json({ sealed: true, seal: progress }, 201);
+  }
+
   if (path === '/api/sync/core' && request.method === 'GET') {
     const authResult = await requireUser(request, env);
     if (isResponse(authResult)) return authResult;
     const existing = await env.DB.prepare('SELECT state_json, updated_at FROM user_state WHERE user_id = ?').bind(authResult.uid).first<{ state_json: string; updated_at: string }>();
-    if (!existing) return json({ synced: false, state: null });
-    try { return json({ synced: true, state: { ...(JSON.parse(existing.state_json) as Record<string, unknown>), updatedAt: existing.updated_at } }); }
-    catch { return json({ synced: false, state: null }); }
+    const sealRows = await env.DB.prepare('SELECT progress_json FROM user_seals WHERE user_id = ? ORDER BY sealed_at DESC LIMIT 90')
+      .bind(authResult.uid).all<{ progress_json: string }>();
+    try {
+      const state = existing ? JSON.parse(existing.state_json) as Record<string, unknown> : {};
+      const savedSeals = (sealRows.results || []).map(row => JSON.parse(row.progress_json) as Record<string, unknown>);
+      const history = Array.isArray(state.history) ? state.history.filter(day => day && typeof day === 'object' && typeof (day as Record<string, unknown>).date === 'string') as Record<string, unknown>[] : [];
+      const byDate = new Map(history.map(day => [String(day.date), day]));
+      savedSeals.forEach(day => byDate.set(String(day.date), day));
+      const mergedHistory = [...byDate.values()].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 90);
+      if (mergedHistory.length) {
+        const latest = mergedHistory[0];
+        const scores = mergedHistory.map(day => Number(day.score)).filter(Number.isFinite);
+        const priorLife = state.life && typeof state.life === 'object' ? state.life as Record<string, unknown> : {};
+        state.life = {
+          ...priorLife,
+          score: latest.score,
+          balance: latest.balance,
+          totalSeals: Math.max(Number(priorLife.totalSeals) || 0, mergedHistory.length),
+          bestScore: Math.max(Number(priorLife.bestScore) || 0, ...scores),
+          lastSealDate: latest.date,
+        };
+        state.history = mergedHistory;
+      }
+      if (!existing && !mergedHistory.length) return json({ synced: false, state: null });
+      return json({ synced: true, state: { ...state, updatedAt: existing?.updated_at || null } });
+    } catch {
+      return error('Saved account memory could not be read. Contact support; no stored data was changed.', 500);
+    }
   }
 
   if (path === '/api/sync/core' && request.method === 'PUT') {
@@ -1180,7 +1366,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const parsed = await readLimitedJson(request, 256 * 1024);
     if (!parsed.ok) return parsed.response;
     const input = parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value) ? parsed.value as Record<string, unknown> : {};
-    const state = { ...input };
+    const existing = await env.DB.prepare('SELECT state_json, updated_at FROM user_state WHERE user_id = ?')
+      .bind(authResult.uid).first<{ state_json: string; updated_at: string }>();
+    let remoteState: Record<string, unknown> = {};
+    if (existing) {
+      try { remoteState = JSON.parse(existing.state_json) as Record<string, unknown>; }
+      catch { return error('Saved account memory could not be read. Contact support; no stored data was changed.', 500); }
+    }
+    const state = mergeCoreSnapshots(input, remoteState);
     delete state.userId;
     const encoded = JSON.stringify(state);
     if (encoded.length > 240_000) return error('Life Pulse memory is too large to sync. Keep task notes concise.', 413);

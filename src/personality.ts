@@ -14,6 +14,10 @@ export function normalizeRoastMode(value: unknown): RoastMode {
     : DEFAULT_ROAST_MODE;
 }
 
+export function hasVulnerabilitySignal(mood: string | null | undefined, text: string): boolean {
+  return mood === 'stuck' || /\b(?:grief|grieving|illness|burnout|burned out|overwhelmed|overwhelm|panic|anxious|anxiety|crisis|unsafe|trauma)\b/i.test(text);
+}
+
 export function lifePulseRoastPolicy(mode: RoastMode): string {
   if (mode === 'off') return `${lifePulseVoicePolicy} Do not roast or use teasing humor.`;
 
@@ -40,6 +44,34 @@ export type LifePulseRecordedContext = {
   vulnerability?: boolean;
 };
 
+export type RecordedCompletionDay = { completed: number; total: number };
+
+export function recordedCompletionInsight(history: RecordedCompletionDay[], premiumActive: boolean): string | null {
+  const sample = history
+    .filter(day => Number.isFinite(day.completed) && Number.isFinite(day.total) && day.total > 0)
+    .slice(0, premiumActive ? 7 : 3);
+  if (sample.length < 3) return null;
+
+  const completed = sample.reduce((sum, day) => sum + Math.max(0, Math.min(day.total, day.completed)), 0);
+  const total = sample.reduce((sum, day) => sum + day.total, 0);
+  const latest = sample[0];
+  const prior = sample.slice(1);
+  const priorCompleted = prior.reduce((sum, day) => sum + Math.max(0, Math.min(day.total, day.completed)), 0);
+  const priorTotal = prior.reduce((sum, day) => sum + day.total, 0);
+  const latestRate = latest.completed / latest.total;
+  const priorRate = priorCompleted / priorTotal;
+  const comparison = latestRate > priorRate
+    ? 'higher than'
+    : latestRate < priorRate
+      ? 'lower than'
+      : 'the same as';
+  const observation = `Across your latest ${sample.length} sealed days, ${completed} of ${total} recorded moves were completed. Your latest recorded completion rate was ${comparison} the preceding days.`;
+
+  return premiumActive
+    ? `${observation} This describes recorded follow-through, not why it changed. Experiment: choose one open move, define a five-minute first step, and record whether that makes completion easier.`
+    : `${observation} Choose one open move and make its first step smaller. Premium adds a longer-history comparison and a practical experiment; this snapshot is available here now.`;
+}
+
 export function lifePulseRecordedLine(mode: RoastMode, context: LifePulseRecordedContext): string | null {
   if (mode === 'off') return null;
   if (context.vulnerability) return null;
@@ -49,18 +81,15 @@ export function lifePulseRecordedLine(mode: RoastMode, context: LifePulseRecorde
       ? 'Earned momentum deserves the headline; protect it with one clear move, not an encore committee meeting.'
       : 'The real win is logged. Give it a worthy next move.';
   }
-  if (context.missed > 0 && context.pending > 0) {
+  if (context.sealedDays >= 3 && context.missed > 0 && context.pending > 0) {
     return mode === 'sharp'
-      ? 'You have recorded the miss and kept the task alive. That is not a personality flaw; it is a scheduling problem. Stop renegotiating the first five minutes.'
-      : 'The miss is recorded honestly, and the task is still waiting. Start smaller than your excuses usually require.';
+      ? 'The task is still on the list after this check-in. Give it five honest minutes instead of reopening the plan.'
+      : 'That task survived the check-in. Break it into one small first move before it earns another meeting.';
   }
-  if (context.pending >= 3 && context.completed === 0 && context.load >= 18) {
+  if (context.sealedDays >= 3 && context.pending >= 3 && context.completed === 0 && context.load >= 18) {
     return mode === 'sharp'
       ? 'The list is doing more committee work than you are. Stop expanding the plan and protect one move.'
       : 'The plan is crowded. One small finish will help more than another long setup.';
-  }
-  if (context.sealedDays >= 3 && context.missed > context.completed) {
-    return 'Three or more sealed days show a drift worth correcting; lower friction before adding ambition.';
   }
   return null;
 }
