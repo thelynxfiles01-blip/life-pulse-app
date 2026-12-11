@@ -8,6 +8,8 @@ const remote = {
   life: { score: 61, balance: 54, totalSeals: 1, bestScore: 61, lastSealDate: '2026-12-01' },
   xpLedger: { total: 40, rewardedTaskIds: ['task-1'], rewardedChallengeKeys: [], sealedDates: ['2026-12-01'] },
   earnedBadgeIds: ['first-move'],
+  weekPlan: ['ACTION: Complete a protected move.'],
+  weekPlanWindow: { id: 'plan-1', createdAt: '2026-12-01T10:00:00Z' },
 };
 
 const emptyLocal = mergeCoreSnapshots({ tasks: [], history: [], updatedAt: new Date().toISOString() }, remote);
@@ -15,6 +17,7 @@ assert.equal(emptyLocal.history.length, 1, 'empty local history cannot replace c
 assert.equal(emptyLocal.tasks[0].id, 'task-1', 'empty local tasks cannot replace cloud tasks');
 assert.equal(emptyLocal.life.score, 61, 'the latest sealed score is restored');
 assert.deepEqual(emptyLocal.carryoverTasks.map(task => task.id), ['old-task']);
+assert.deepEqual(emptyLocal.weekPlanWindow, remote.weekPlanWindow, 'an empty local snapshot cannot discard a locked cloud week');
 
 const merged = mergeCoreSnapshots({
   history: [

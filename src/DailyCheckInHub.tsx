@@ -11,6 +11,8 @@ type Props = {
   pulseMessage: string;
   pulseRevealed: boolean;
   isFirstUse: boolean;
+  currentDate: string;
+  dayNumber: number;
   onLift: () => void;
 };
 
@@ -23,12 +25,31 @@ export default function DailyCheckInHub({
   pulseMessage,
   pulseRevealed,
   isFirstUse,
+  currentDate,
+  dayNumber,
   onLift,
 }: Props) {
   if (!isFirstUse) return null;
 
   return (
     <section className="daily-hub" aria-label="A quiet moment before planning">
+      <div className="daily-hub-date">{currentDate} <span>·</span> LIFE PULSE DAY {dayNumber}</div>
+      <div className="daily-hub-intro">
+        <h2>Your life is moving every day, whether you measure it or not.</h2>
+        <p>Work and responsibilities can crowd out relationships, learning can pause, and health can keep getting postponed. Your future is shaped by the decisions you repeat. Life Pulse helps you notice where attention is going and choose what deserves it next.</p>
+        <div className="daily-hub-lanes" aria-label="The seven life lanes">
+          {[
+            ['📚', 'Learning'],
+            ['❤️', 'Health'],
+            ['💼', 'Work'],
+            ['🤝', 'Relationships'],
+            ['💰', 'Finance'],
+            ['🏠', 'Home'],
+            ['💡', 'Creativity'],
+          ].map(([icon, label]) => <span key={label}><i aria-hidden="true">{icon}</i>{label}</span>)}
+        </div>
+        <small>You do not need seven missions every day. Choose one, two or three real actions; the week helps reveal what may be getting lost from view.</small>
+      </div>
       <div className={`daily-hub-pulse ${pulseRevealed ? 'is-revealed' : ''}`}>
         <div className="daily-hub-pulse-copy">
           <span className="daily-hub-kicker">

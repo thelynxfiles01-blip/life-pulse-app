@@ -13,6 +13,8 @@ import { mergeCoreSnapshots, saveBeforeSignOut, selectLocalCoreSnapshot } from '
 import { buildWeeklyStrategy } from './weeklyStrategy';
 import { calendarDayNumber, getLocalClockSnapshot, isSealedToday } from './localTime';
 import { calculateBalanceDelta, getRecordedBalance, LIFE_AREAS } from './balanceEvidence';
+import { calculateLifeCoverage } from './lifeCoverage';
+import { createWeeklyPlanWindow, getWeeklyPlanDays, isWeeklyPlanActive, isWeeklyPlanWindow, type WeeklyPlanWindow } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import {
   BarChart3,
@@ -48,6 +50,7 @@ type Mode =
   | 'RESET'
   | 'STEADY';
 type Tab = 'today' | 'journey' | 'premium';
+type ReplayOutcomeFilter = 'all' | 'did' | 'missed';
 type StrategyIntent = 'Stabilize' | 'Accelerate' | 'Rebalance' | null;
 type PremiumLevel = 'free' | 'premium';
 type PremiumBillingState = { billingStatus: string; pastDueEndsAt: string | null; accessUntilAt: string | null; riskReviewRequired: boolean; lastPaymentFailedAt: string | null; paymentRetryAttempt: number };
@@ -107,6 +110,28 @@ type Task = {
   protected?: boolean;
   createdAt?: string;
   completedAt?: string;
+  outcomeAt?: string;
+  intendedTime?: string;
+  timezone?: string;
+  localDate?: string;
+  localTime?: string;
+};
+
+type MissionEvidence = {
+  id: string;
+  text: string;
+  area: Area;
+  priority: Priority;
+  outcome: TaskOutcome;
+  createdAt?: string;
+  intendedTime?: string;
+  completedAt?: string;
+  outcomeAt?: string;
+  localDate?: string;
+  localTime?: string;
+  timezone?: string;
+  lifePulseDayNumber?: number;
+  sealedAt?: string;
 };
 
 type Day = {
@@ -122,6 +147,8 @@ type Day = {
   balanceDelta: number;
   completed: number;
   total: number;
+  missed?: number;
+  coverage?: number;
   mood: Mood | null;
   mode: Mode;
   areas: string[];
@@ -131,6 +158,7 @@ type Day = {
   protectedCount: number;
   /** XP earned from this sealed day under the transparent reward schedule. */
   xpEarned?: number;
+  missions?: MissionEvidence[];
 };
 
 type Challenge = {
@@ -250,6 +278,11 @@ type SealResult = {
   lanes: string[];
   tomorrow: string;
   xpEarned: number;
+  coverage: number;
+  firstSeal: boolean;
+  localTime: string;
+  timezone: string;
+  lifePulseDayNumber: number;
 };
 
 type LifeState = {
@@ -275,6 +308,7 @@ const emptyAccountSnapshot = () => ({
   mood: null,
   roastMode: DEFAULT_ROAST_MODE,
   weekPlan: [],
+  weekPlanWindow: null,
   strategyIntent: null,
   selectedScenario: 'Stabilize',
   xpLedger: { total: 0, rewardedTaskIds: [], rewardedChallengeKeys: [], sealedDates: [] },
@@ -282,6 +316,15 @@ const emptyAccountSnapshot = () => ({
 });
 
 const areas: Area[] = [...LIFE_AREAS];
+const laneIcons: Record<Area, string> = {
+  Learning: '📚',
+  Health: '❤️',
+  Work: '💼',
+  Relationships: '🤝',
+  Finance: '💰',
+  Home: '🏠',
+  Creativity: '💡',
+};
 
 const localChallenges: Challenge[] = [
   {
@@ -432,19 +475,11 @@ const dailyBrief = (
     };
   }
 
-  if (balance !== null && history.length >= 3 && balance < 60) {
-    return {
-      title: `Your recorded weekly Balance is ${balance}/100.`,
-      detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}The signal comes from ${history.length} sealed days. Choose one area you personally want to protect next; this measure describes recorded coverage, not your wellbeing.`),
-      fingerprint,
-    };
-  }
-
   return {
     title: `${history.length} sealed day${history.length === 1 ? '' : 's'} are shaping today's read.`,
     detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}${balance === null
-      ? 'There is not enough recorded lane history to measure Balance yet. Keep recording real outcomes; no quieter area is being guessed.'
-      : `The recorded Balance signal is ${balance}/100.`} ${lead ? `Your next open move is “${lead.text}” in ${lead.area}.` : 'Add a current priority only if something important is missing from today’s record.'}`,
+      ? 'There is not enough history for a longer-range reading. Keep recording real outcomes; no quieter area is being guessed.'
+      : `The older stored Balance score is ${balance}/100; it uses a prior heuristic and is separate from the new seven-day coverage ring.`} ${lead ? `Your next open move is “${lead.text}” in ${lead.area}.` : 'Add a current priority only if something important is missing from today’s record.'}`,
     ),
     fingerprint,
   };
@@ -543,6 +578,13 @@ const normalizeTasks = (raw: unknown): Task[] => {
         createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
         completedAt:
           typeof item.completedAt === 'string' ? item.completedAt : undefined,
+        outcomeAt: typeof item.outcomeAt === 'string' ? item.outcomeAt : undefined,
+        intendedTime: typeof item.intendedTime === 'string' && /^\d{2}:\d{2}$/.test(item.intendedTime)
+          ? item.intendedTime
+          : undefined,
+        timezone: typeof item.timezone === 'string' ? item.timezone : undefined,
+        localDate: typeof item.localDate === 'string' ? item.localDate : undefined,
+        localTime: typeof item.localTime === 'string' ? item.localTime : undefined,
       };
     });
 };
@@ -1019,6 +1061,8 @@ export default function App() {
   );
   const [sharedPulseFeed, setSharedPulseFeed] = useState<SharedPulseFeed | null>(null);
   const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'premium' ? 'premium' : 'today');
+  const [replayLaneFilter, setReplayLaneFilter] = useState<Area | 'all'>('all');
+  const [replayOutcomeFilter, setReplayOutcomeFilter] = useState<ReplayOutcomeFilter>('all');
   const [resetIntent] = useState<ResetIntent>(() => {
     const params = new URLSearchParams(window.location.search);
     const intent = params.get('intent');
@@ -1030,6 +1074,8 @@ export default function App() {
   const [draft, setDraft] = useState(readQuickResetDraft);
   useEffect(() => { clearQuickResetHandoff(); }, []);
   const [area, setArea] = useState<Area>('Work');
+  const [intendedTime, setIntendedTime] = useState('');
+  const [selectedLane, setSelectedLane] = useState<Area | null>(null);
   const [priority, setPriority] = useState<Priority>('medium');
   const [reflection, setReflection] = useState('');
   const [toast, setToast] = useState('');
@@ -1075,9 +1121,9 @@ export default function App() {
   const [challengeRemaining, setChallengeRemaining] = useState(0);
   const [pulseShareState, setPulseShareState] = useState('');
   const [visualPulse, setVisualPulse] = useState(0);
-  const balanceDonutRef = useRef<HTMLDivElement | null>(null);
-  const [balanceDonutVisible, setBalanceDonutVisible] = useState(false);
-  const [displayBalanceAngle, setDisplayBalanceAngle] = useState(0);
+  const coverageDonutRef = useRef<HTMLDivElement | null>(null);
+  const [coverageDonutVisible, setCoverageDonutVisible] = useState(false);
+  const [displayCoverageAngle, setDisplayCoverageAngle] = useState(0);
   const [sealResult, setSealResult] = useState<SealResult | null>(null);
   const [sealCelebration, setSealCelebration] = useState(false);
   const [sealBusy, setSealBusy] = useState(false);
@@ -1094,6 +1140,10 @@ export default function App() {
     return Array.isArray(saved)
       ? saved.filter((item): item is string => typeof item === 'string' && (item.startsWith('ACTION:') || item.startsWith('EVIDENCE NEEDED:')))
       : [];
+  });
+  const [weekPlanWindow, setWeekPlanWindow] = useState<WeeklyPlanWindow | null>(() => {
+    const saved = read<unknown>(KEY + '-weekPlanWindow', null);
+    return isWeeklyPlanWindow(saved) ? saved : null;
   });
   const [strategyIntent, setStrategyIntent] = useState<StrategyIntent>(() =>
     read(KEY + '-strategyIntent', null)
@@ -1147,6 +1197,7 @@ export default function App() {
   useEffect(() => write(KEY + '-strategyIntent', strategyIntent), [strategyIntent]);
   useEffect(() => write(KEY + '-selectedScenario', selectedScenario), [selectedScenario]);
   useEffect(() => write(KEY + '-weekPlan', weekPlan), [weekPlan]);
+  useEffect(() => write(KEY + '-weekPlanWindow', weekPlanWindow), [weekPlanWindow]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockNow(new Date()), 30_000);
@@ -1508,12 +1559,19 @@ export default function App() {
 
   const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
   const measuredBalance = getRecordedBalance(history);
-  const balanceEvidenceReady = measuredBalance !== null;
   const recordedBalance = typeof history[0]?.balance === 'number' && Number.isFinite(history[0].balance)
     ? history[0].balance
     : null;
   const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const clockSnapshot = getLocalClockSnapshot(clockNow, localTimezone);
+  const lifePulseDayNumber = calendarDayNumber(pulseStartedOn, clockSnapshot.date);
+  const dailyRoutinePrompt = clockSnapshot.period === 'Morning'
+    ? 'Choose your direction.'
+    : clockSnapshot.period === 'Afternoon'
+      ? 'Check your direction.'
+      : clockSnapshot.period === 'Evening'
+        ? 'Close the loop.'
+        : 'Choose the next useful step.';
   const todayCompleted = tasks.filter(isDidTask).length;
   const todayMissed = tasks.filter(isMissedTask).length;
   const mode = modeFor(mood, tasks, history, measuredBalance, strategyIntent);
@@ -1557,30 +1615,25 @@ export default function App() {
   );
   useEffect(() => {
     if (tab !== 'today' || isFirstUse) {
-      setBalanceDonutVisible(false);
+      setCoverageDonutVisible(false);
       return;
     }
-    setBalanceDonutVisible(false);
-    const element = balanceDonutRef.current;
+    setCoverageDonutVisible(false);
+    const element = coverageDonutRef.current;
     if (!element) return;
     if (!('IntersectionObserver' in window)) {
-      setBalanceDonutVisible(true);
+      setCoverageDonutVisible(true);
       return;
     }
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
-        setBalanceDonutVisible(true);
+        setCoverageDonutVisible(true);
         observer.disconnect();
       }
     }, { threshold: 0.2 });
     observer.observe(element);
     return () => observer.disconnect();
   }, [tab, isFirstUse]);
-  useEffect(() => {
-    if (balanceDonutVisible && measuredBalance !== null) {
-      setDisplayBalanceAngle(measuredBalance * 3.6);
-    }
-  }, [balanceDonutVisible, measuredBalance]);
   const lifeHistorySummary = summarizeLifeHistory(lifeHistoryArchive);
   const pendingOutcomes = tasks.filter(isPendingTask).length;
   const todayTaskLanes = useMemo(
@@ -1592,11 +1645,39 @@ export default function App() {
     if (challengeDone && challenge.area !== 'Balance') next.add(challenge.area);
     return [...next];
   }, [todayTaskLanes, challengeDone, challenge.area]);
+  const lifeCoverage = useMemo(
+    () => calculateLifeCoverage(
+      history,
+      clockSnapshot.date,
+      todayLanes,
+      tasks.filter(task => task.protected).map(task => task.area),
+    ),
+    [history, clockSnapshot.date, todayLanes, tasks],
+  );
+  const dailyZinger = carryoverTasks.length
+    ? `“${carryoverTasks[carryoverTasks.length - 1].text}” has appeared in an earlier plan. Make its first step smaller—or decide it no longer matters.`
+    : todayMissed
+      ? `The plan changed shape: ${todayMissed} move${todayMissed === 1 ? '' : 's'} recorded as missed. No courtroom drama; choose a more workable next step.`
+      : todayCompleted
+        ? `${todayCompleted} action${todayCompleted === 1 ? '' : 's'} moved from intention to recorded follow-through today.`
+        : lifeCoverage.evidenceDays >= 3
+          ? `${lifeCoverage.count} of seven lanes have a completed action in the last seven local days. That's coverage evidence, not a verdict on your life.`
+          : 'The pattern is still forming. One honest action gives tomorrow something real to learn from.';
+  const dailyReceipt = history.length || todayCompleted || todayMissed
+    ? `${lifeCoverage.count}/7 distinct lanes with completed actions across the last seven local dates; ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in that window. Today: ${todayCompleted} completed, ${todayMissed} missed, ${pendingOutcomes} still open.`
+    : 'No completed mission or sealed day is recorded yet. Life Pulse will not infer a personal pattern before there is evidence.';
+  const dailyOpenLoop = lifeCoverage.evidenceDays < 3
+    ? `There are only ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in this seven-day window, so quiet lanes are not yet a pattern. Which part of life, if any, do you want to make room for next?`
+    : `The lanes without a completed action are simply unrecorded in this window. Was that a deliberate priority—or is one of them worth protecting next?`;
+  useEffect(() => {
+    if (coverageDonutVisible) {
+      setDisplayCoverageAngle(lifeCoverage.percentage * 3.6);
+    }
+  }, [coverageDonutVisible, lifeCoverage.percentage]);
   const lastSeal = sealedToday ? history[0] || null : null;
   const closeWindow = new Date().getHours() >= 19;
   const todayImpact = dailyImpact(tasks, challengeDone, history);
   const load = currentLoad(tasks);
-  const laneCounts = useMemo(() => weeklyLaneCounts(history), [history]);
   const weeklyAverage = history.length
     ? Math.round(
         history.slice(0, 7).reduce((sum, day) => sum + day.score, 0) /
@@ -1697,10 +1778,14 @@ export default function App() {
         outcome: 'pending',
         protected: false,
         createdAt: new Date().toISOString(),
+        intendedTime: intendedTime || undefined,
+        timezone: localTimezone,
+        localDate: clockSnapshot.date,
       },
     ]);
     saveDailyCheckIn('plan', 'Saved a move today');
     setDraft('');
+    setIntendedTime('');
     setToast('Move saved. Go try it; when you return, record what happened. That evidence helps tomorrow fit better.');
   };
 
@@ -1718,6 +1803,11 @@ export default function App() {
         id: uid(),
         createdAt: new Date().toISOString(),
         completedAt: undefined,
+        outcomeAt: undefined,
+        intendedTime: undefined,
+        timezone: localTimezone,
+        localDate: clockSnapshot.date,
+        localTime: undefined,
         done: false,
         outcome: 'pending',
         protected: false,
@@ -1771,6 +1861,8 @@ export default function App() {
 
     haptic(outcome === 'did' ? [16, 25, 12] : [9]);
     void trackMetric(outcome === 'did' ? 'move_completed' : 'move_missed');
+    const outcomeAt = new Date();
+    const outcomeClock = getLocalClockSnapshot(outcomeAt, localTimezone);
     setTasks(current =>
       current.map(item =>
         item.id === id
@@ -1778,8 +1870,11 @@ export default function App() {
               ...item,
               outcome,
               done: outcome === 'did',
-              completedAt:
-                outcome === 'did' ? new Date().toISOString() : item.completedAt,
+              outcomeAt: outcomeAt.toISOString(),
+              completedAt: outcome === 'did' ? outcomeAt.toISOString() : undefined,
+              localDate: outcomeClock.date,
+              localTime: outcomeClock.time,
+              timezone: localTimezone,
             }
           : item
       )
@@ -2121,14 +2216,21 @@ export default function App() {
     const balanceDelta = calculateBalanceDelta(lanes, history);
     const nextScore = clamp(life.score + scoreDelta);
     const nextBalance = clamp((recordedBalance ?? life.balance) + balanceDelta);
+    const sealedAt = new Date().toISOString();
+    const dayNumber = calendarDayNumber(pulseStartedOn, clockSnapshot.date);
     let day: Day = {
       id: uid(),
-      date: today(),
+      date: clockSnapshot.date,
+      sealedAt,
+      localTime: clockSnapshot.time,
+      timezone: localTimezone,
+      lifePulseDayNumber: dayNumber,
       score: nextScore,
       balance: nextBalance,
       scoreDelta,
       balanceDelta,
       completed: todayCompleted,
+      missed: todayMissed,
       total: tasks.length,
       mood,
       mode,
@@ -2138,6 +2240,23 @@ export default function App() {
       reflection,
       protectedCount: tasks.filter(task => task.protected).length,
       xpEarned: dayXpEarned,
+      coverage: lifeCoverage.count,
+      missions: tasks.map(task => ({
+        id: task.id,
+        text: task.text,
+        area: task.area,
+        priority: task.priority,
+        outcome: task.outcome,
+        createdAt: task.createdAt,
+        intendedTime: task.intendedTime,
+        completedAt: task.completedAt,
+        outcomeAt: task.outcomeAt,
+        localDate: task.localDate,
+        localTime: task.localTime,
+        timezone: task.timezone,
+        lifePulseDayNumber: dayNumber,
+        sealedAt,
+      })),
     };
 
     if (authUser) {
@@ -2157,6 +2276,7 @@ export default function App() {
         localTime: typeof serverSeal.localTime === 'string' ? serverSeal.localTime : undefined,
         timezone: typeof serverSeal.timezone === 'string' ? serverSeal.timezone : undefined,
         lifePulseDayNumber: typeof serverSeal.lifePulseDayNumber === 'number' ? serverSeal.lifePulseDayNumber : undefined,
+        missions: Array.isArray(serverSeal.missions) ? serverSeal.missions as MissionEvidence[] : day.missions,
       };
       setServerSealStatus({ date: day.date, sealed: true, timezoneChangeBlocked: false });
     }
@@ -2189,6 +2309,11 @@ export default function App() {
       lanes,
       tomorrow: tomorrowPlan(tasks, nextHistory, scoreDelta, lanes, tasks.length, reflection),
       xpEarned: dayXpEarned,
+      coverage: lifeCoverage.count,
+      firstSeal: history.length === 0 && life.totalSeals === 0,
+      localTime: day.localTime || clockSnapshot.time,
+      timezone: day.timezone || localTimezone,
+      lifePulseDayNumber: day.lifePulseDayNumber || dayNumber,
     });
     setSealCelebration(true);
     window.setTimeout(() => setSealCelebration(false), 1850);
@@ -2231,8 +2356,14 @@ export default function App() {
   };
 
   const buildWeek = () => {
+    const now = new Date();
+    if (isWeeklyPlanActive(weekPlanWindow, now)) {
+      setToast('Your seven-day strategy is active and cannot be replaced yet. It remains in place until its original expiry.');
+      return;
+    }
     const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
     setWeekPlan(weeklyPlanFromEvidence(result));
+    setWeekPlanWindow(createWeeklyPlanWindow(uid(), now, clockSnapshot.date, localTimezone));
     setStrategyIntent(result.strategy);
     setSelectedScenario(result.strategy);
     haptic(12);
@@ -2373,6 +2504,7 @@ export default function App() {
     mood,
     roastMode,
     weekPlan,
+    weekPlanWindow,
     strategyIntent,
     selectedScenario,
     xpLedger,
@@ -2431,6 +2563,9 @@ export default function App() {
         typeof item === 'string' && (item.startsWith('ACTION:') || item.startsWith('EVIDENCE NEEDED:'))
       ));
     }
+    const restoredPlanWindow = isWeeklyPlanWindow(remote.weekPlanWindow) ? remote.weekPlanWindow : null;
+    setWeekPlanWindow(restoredPlanWindow);
+    write(KEY + '-weekPlanWindow', restoredPlanWindow);
     if (remote.strategyIntent === null || remote.strategyIntent === 'Stabilize' || remote.strategyIntent === 'Accelerate' || remote.strategyIntent === 'Rebalance') {
       setStrategyIntent(remote.strategyIntent as StrategyIntent);
     }
@@ -2590,6 +2725,7 @@ export default function App() {
     mood,
     roastMode,
     weekPlan,
+    weekPlanWindow,
     strategyIntent,
     selectedScenario,
     xpLedger,
@@ -2802,6 +2938,10 @@ export default function App() {
   const accountUserSignedInNeedsSync = Boolean(authUser && accountFlowStatus === 'sync-needed');
 
   const applyScenario = () => {
+    if (isWeeklyPlanActive(weekPlanWindow, new Date())) {
+      setToast('Your current seven-day plan is locked until its original expiry. You can keep today flexible without resetting the strategy.');
+      return;
+    }
     const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
     setStrategyIntent(selectedScenario);
     setWeekPlan(weeklyPlanFromEvidence(result));
@@ -2810,13 +2950,24 @@ export default function App() {
     setTab('today');
   };
 
-  const weeklyActiveLanes = useMemo(() => {
-    const next = new Set<string>();
-    history.slice(0, 7).forEach(day => day.areas.forEach(area => next.add(area)));
-    todayLanes.forEach(area => next.add(area));
-    return next.size;
-  }, [history, todayLanes]);
   const continuity = calculateContinuity(history);
+  const replayHistory = useMemo(() => history.filter(day => {
+    if (replayLaneFilter !== 'all' && !day.areas.includes(replayLaneFilter) &&
+      !day.missions?.some(mission => mission.area === replayLaneFilter)) return false;
+    if (replayOutcomeFilter === 'all') return true;
+    if (day.missions?.length) return day.missions.some(mission => mission.outcome === replayOutcomeFilter);
+    return replayOutcomeFilter === 'did' ? day.completed > 0 : day.completed < day.total;
+  }), [history, replayLaneFilter, replayOutcomeFilter]);
+  const activeWeeklyPlan = isWeeklyPlanActive(weekPlanWindow, clockNow);
+  const weeklyPlanRemainingMs = activeWeeklyPlan && weekPlanWindow
+    ? Math.max(0, Date.parse(weekPlanWindow.expiresAt) - clockNow.getTime())
+    : 0;
+  const weeklyPlanRemainingText = weeklyPlanRemainingMs >= 24 * 60 * 60 * 1000
+    ? `${Math.floor(weeklyPlanRemainingMs / (24 * 60 * 60 * 1000))}d ${Math.floor((weeklyPlanRemainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000))}h remaining`
+    : weeklyPlanRemainingMs >= 60 * 60 * 1000
+      ? `${Math.floor(weeklyPlanRemainingMs / (60 * 60 * 1000))}h ${Math.floor((weeklyPlanRemainingMs % (60 * 60 * 1000)) / (60 * 1000))}m remaining`
+      : `${Math.max(1, Math.ceil(weeklyPlanRemainingMs / (60 * 1000)))}m remaining`;
+  const weeklyPlanDays = weekPlanWindow ? getWeeklyPlanDays(weekPlanWindow, clockSnapshot.date) : [];
 
   const closeSeal = () => {
     setSealResult(null);
@@ -2902,6 +3053,8 @@ export default function App() {
               pulseMessage={activeDailyPulseMessage || 'You can pause here. Today does not have to become a project.'}
               pulseRevealed={dailyMomentIndex >= 0}
               isFirstUse={isFirstUse}
+              currentDate={clockSnapshot.date}
+              dayNumber={lifePulseDayNumber}
               onLift={revealDailyMoment}
             />
             {sharedPulseFeed && (
@@ -2930,6 +3083,7 @@ export default function App() {
                 <div className="stage-line">
                   <span className="pill">{stage.label}</span>
                   <span className="mode-chip">{mode}</span>
+                  <span className="mode-chip">{dailyRoutinePrompt}</span>
                   <span className="local-clock" title={localTimezone}>
                     {clockNow.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: localTimezone })}
                     {' · '}
@@ -2938,11 +3092,16 @@ export default function App() {
                     {clockSnapshot.period}
                   </span>
                 </div>
-                <h2>{daily.title}</h2>
+                <span className="micro daily-intelligence-kicker">DAILY INTELLIGENCE · FROM YOUR RECORD</span>
+                <h2>{dailyZinger}</h2>
                 <p>{daily.detail}</p>
+                <div className="daily-intelligence-receipt">
+                  <span className="micro">THE RECEIPT</span>
+                  <p>{dailyReceipt}</p>
+                </div>
                 <div className="hero-decision">
                   <div>
-                    <span className="micro">RIGHT NOW</span>
+                    <span className="micro">THE MOVE</span>
                     <strong>{decision.title}</strong>
                     <p>{decision.why}</p>
                   </div>
@@ -2950,6 +3109,11 @@ export default function App() {
                     <Rocket size={18} />
                     Do this next
                   </button>
+                </div>
+                <div className="daily-intelligence-loop">
+                  <span className="micro">THE OPEN QUESTION</span>
+                  <p>{dailyOpenLoop}</p>
+                  {!premiumActive && <small>Premium adds fuller historical comparisons as your record grows. The observation above is complete on its own.</small>}
                 </div>
                 <div className="signal-line">{feedbackText}</div>
               </div>
@@ -2982,20 +3146,20 @@ export default function App() {
                   </div>
                 </div>
                 <div
-                  ref={balanceDonutRef}
-                  className={`donut balance-donut ${measuredBalance === null ? 'balance-unmeasured' : ''}`}
+                  ref={coverageDonutRef}
+                  className={`donut coverage-donut ${lifeCoverage.count === 0 ? 'balance-unmeasured' : ''}`}
                   style={
                     {
-                      '--progress': `${measuredBalance ?? 0}%`,
-                      '--progress-angle': `${displayBalanceAngle}deg`,
-                      '--cap-opacity': measuredBalance !== null && measuredBalance > 0 ? 1 : 0,
+                      '--coverage-angle': `${displayCoverageAngle}deg`,
+                      '--cap-opacity': lifeCoverage.count > 0 ? 1 : 0,
                     } as CSSProperties
                   }
                 >
                   <div className="donut-core">
-                    <b>{measuredBalance === null ? '—' : measuredBalance}</b>
-                    <span>Balance</span>
-                    <small>{measuredBalance === null ? 'Needs 3 sealed days with recorded lane activity' : `${weeklyActiveLanes}/7 lanes active this week`}</small>
+                    <b>{lifeCoverage.count}/7</b>
+                    <span>Life Coverage</span>
+                    <small>{lifeCoverage.percentage}% · distinct lanes</small>
+                    <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
                   </div>
                 </div>
               </div>
@@ -3065,11 +3229,11 @@ export default function App() {
                   <p className={isFirstUse ? 'first-use-plan-copy' : undefined}>
                     {isFirstUse
                       ? tasks.length > 0
-                        ? 'Now try the move—not another planning session. When you return, record honestly what happened; that evidence improves tomorrow’s handoff.'
+                        ? 'The plan is a promise to your future self; the evidence comes from what you actually do. When you return, record the outcome honestly.'
                         : resetRequested && resetIntent
                           ? recoveryBrief ? 'Your recovery decision is above and its next action is ready below. Save the move if it fits, then go try it.' : 'Your selected reset is ready below. Edit the suggested move if needed, add it when it is real, and then go try it.'
-                          : 'No full-day setup, no promise to keep a streak. Write one thing that matters in the circumstances you actually have. Area and priority can stay at their defaults.'
-                      : 'Add as many tasks as you actually need. Life Pulse protects the important few without pretending three tasks are your whole life.'}
+                          : 'Choose one, two or three meaningful actions if that is what today needs. You do not need seven missions. The system learns from what you actually complete and seal.'
+                      : 'Your plan is a promise to your future self. The evidence comes from what you actually do; keep the important few visible without turning the whole day into a checklist.'}
                   </p>
                 </div>
                 {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
@@ -3115,6 +3279,12 @@ export default function App() {
                   </button>
                 </div>
               )}
+
+              <details className="mission-time-option">
+                <summary>{intendedTime ? `Intended time set · ${intendedTime}` : 'Add an intended time (optional)'}</summary>
+                <label htmlFor="mission-intended-time">A time you choose, not a calendar booking</label>
+                <input id="mission-intended-time" type="time" value={intendedTime} onChange={event => setIntendedTime(event.target.value)} />
+              </details>
 
               <div className="add-row">
                 <input
@@ -3190,6 +3360,11 @@ export default function App() {
                         {task.area} · {task.priority}
                         {task.protected ? ' · Protected' : ''}
                       </span>
+                      <small className="task-time-evidence">
+                        {task.intendedTime ? `Planned for ${task.intendedTime}` : 'No intended time'}
+                        {task.localDate ? ` · recorded ${task.localDate}` : ''}
+                        {task.localTime ? ` at ${task.localTime}${task.timezone ? ` (${task.timezone})` : ''}` : task.outcome !== 'pending' ? ' · Time not recorded' : ''}
+                      </small>
                       <div className="task-copy-footer">
                         <span className={isPendingTask(task) ? 'task-pending' : isDidTask(task) ? 'task-did' : 'task-missed'}>
                           {isPendingTask(task)
@@ -3526,38 +3701,57 @@ export default function App() {
             <section className="glass panel lane-panel">
               <div className="section-head compact">
                 <div>
-                  <div className="eyebrow">EVERY LANE COUNTS</div>
-                  <h3>Balance your week, not every minute.</h3>
-                  <p>
-                    Completed work creates today's lane signal. Repeated weekly
-                    neglect is what moves the balance score — not simply leaving one
-                    area untouched for a few hours.
-                  </p>
+                  <div className="eyebrow">LIFE COVERAGE · LAST SEVEN LOCAL DAYS</div>
+                  <h3>Your life is bigger than your task list.</h3>
+                  <p>Coverage counts distinct lanes with completed actions across today and the previous six local dates. It is not a score for your wellbeing, and one quiet lane is not a failure.</p>
                 </div>
                 <div className="mini-score">
-                  <b>{measuredBalance === null ? '—' : measuredBalance}</b>
-                  <span>Balance</span>
+                  <b>{lifeCoverage.count}/7</b>
+                  <span>Covered</span>
                 </div>
               </div>
               <div className="lane-grid">
                 {areas.map(item => {
-                  const touchedToday = todayLanes.includes(item);
-                  const weeklyHits = laneCounts[item];
-                  const percent = Math.min(100, (weeklyHits / 4) * 100);
+                  const lane = lifeCoverage.lanes.find(entry => entry.area === item);
+                  const active = lane?.active || false;
                   return (
-                    <div key={item} className={`lane-card ${touchedToday ? 'touched' : ''}`}>
+                    <button
+                      type="button"
+                      key={item}
+                      className={`lane-card ${active ? 'touched' : ''} ${selectedLane === item ? 'lane-selected' : ''}`}
+                      aria-pressed={selectedLane === item}
+                      onClick={() => setSelectedLane(current => current === item ? null : item)}
+                    >
                       <div className="lane-top">
-                        <strong>{item}</strong>
-                        <span>{touchedToday ? 'WIN TODAY' : 'QUIET TODAY'}</span>
+                        <strong><i aria-hidden="true">{laneIcons[item]}</i>{item}</strong>
+                        <span>{lane?.priority ? 'PRIORITY' : active ? 'ACTIVE' : lane?.quiet ? 'QUIET' : 'UNOBSERVED'}</span>
                       </div>
-                      <div className="lane-bar">
-                        <i style={{ width: `${percent}%` }} />
-                      </div>
-                      <small>{weeklyHits}/7 recent days touched</small>
-                    </div>
+                      <small>{active ? `Last active ${lane?.lastActiveDate === clockSnapshot.date ? 'today' : lane?.lastActiveDate}` : lane?.quiet ? 'No completed action in this measured window' : 'Not enough sealed evidence to call this quiet'}</small>
+                    </button>
                   );
                 })}
               </div>
+              {selectedLane && (() => {
+                const lane = lifeCoverage.lanes.find(entry => entry.area === selectedLane);
+                const laneTasks = tasks.filter(task => task.area === selectedLane);
+                const lastRecordedDay = history.find(day => day.areas.includes(selectedLane));
+                const lastMission = history.flatMap(day => (day.missions || []).slice().reverse()).find(mission => mission.area === selectedLane && mission.outcome !== 'pending');
+                const nextTask = laneTasks.find(isPendingTask);
+                const priorityTask = laneTasks.find(task => task.protected);
+                const completedCount = history.reduce((total, day) => total + (day.missions || []).filter(mission => mission.area === selectedLane && mission.outcome === 'did').length, 0) +
+                  laneTasks.filter(isDidTask).length;
+                const missedCount = history.reduce((total, day) => total + (day.missions || []).filter(mission => mission.area === selectedLane && mission.outcome === 'missed').length, 0) +
+                  laneTasks.filter(isMissedTask).length;
+                return (
+                  <div className="coverage-lane-detail" aria-live="polite">
+                    <div><span className="micro">LAST RECORDED ACTIVITY</span><strong>{lastMission?.text || (lastRecordedDay ? 'A completed lane signal is recorded; older mission text was not retained.' : lane?.active ? 'Completed activity is recorded today.' : 'No activity recorded in this window.')}</strong><small>{lastMission?.localDate || lastRecordedDay?.date || (lane?.active ? clockSnapshot.date : 'Date not recorded')}{lastMission?.localTime ? ` · ${lastMission.localTime}${lastMission.timezone ? ` · ${lastMission.timezone}` : ''}` : lane?.active ? ' · Time not recorded' : ''}</small></div>
+                    <div><span className="micro">RECORDED MISSION OUTCOMES</span><strong>{completedCount} completed · {missedCount} missed</strong><small>{history.some(day => day.areas.includes(selectedLane) && !day.missions) ? 'Older seals preserve lane totals but not mission-level detail.' : 'Counts use saved mission outcomes only.'}</small></div>
+                    <div><span className="micro">CURRENT PRIORITY</span><strong>{priorityTask ? priorityTask.text : 'No protected action marked in this lane.'}</strong><small>{priorityTask ? 'This move is marked protected in today’s plan.' : 'A priority is your choice; Life Pulse will not invent one.'}</small></div>
+                    <div><span className="micro">NEXT USEFUL ACTION</span><strong>{nextTask?.text || (lane?.quiet ? `Choose one small ${selectedLane} action only if it matters to you.` : 'Add a real action only if this lane deserves attention now.')}</strong></div>
+                  </div>
+                );
+              })()}
+              <p className="coverage-note">The previous Balance values remain in old seals and are not rewritten. This ring is the separate, transparent seven-day coverage measure.</p>
             </section>
 
             <section className="glass progress-strip">
@@ -3568,7 +3762,7 @@ export default function App() {
                 <div>
                   <span className="micro">PROGRESS THAT MEANS SOMETHING</span>
                   <h3>Level {level}</h3>
-                  <p><b>{xp} XP</b> earned from real moves, completed challenges and sealed days.<span className="xp-level-note"> {XP_PER_LEVEL - (xp % XP_PER_LEVEL)} XP to Level {level + 1}</span></p>
+                  <p><b>{xp.toLocaleString()} points of follow-through</b> · {xp.toLocaleString()} XP from completed moves, verified challenges and sealed days.<span className="xp-level-note"> {XP_PER_LEVEL - (xp % XP_PER_LEVEL)} XP to Level {level + 1}</span></p>
                 </div>
               </div>
               <div className="xp-track" aria-label={`${xp % XP_PER_LEVEL} of ${XP_PER_LEVEL} XP toward Level ${level + 1}`}><i style={{ width: `${levelProgress}%` }} /></div>
@@ -3595,7 +3789,7 @@ export default function App() {
                   {life.totalSeals === 1 ? '' : 's'}
                 </span>
               </div>
-              <p className="progress-meaning">A completed move earns +{XP_PER_COMPLETED_MOVE} XP right away. A completed challenge with its required self-check earns +{XP_PER_CHALLENGE_COMPLETION} XP; sealing a real day adds +{XP_PER_SEALED_DAY}. Honest misses never subtract XP.</p>
+              <p className="progress-meaning">XP is recorded proof of follow-through, not a measure of human worth. A completed move earns +{XP_PER_COMPLETED_MOVE} XP; a verified challenge earns +{XP_PER_CHALLENGE_COMPLETION}; sealing a real day adds +{XP_PER_SEALED_DAY}. Honest misses never subtract progress.</p>
             </section>
 
             <div className="share-strip glass">
@@ -3706,9 +3900,25 @@ export default function App() {
                 </button>
               </div>
 
-              {history.length ? (
+              <div className="replay-filters" aria-label="Filter Replay">
+                <label>Life lane
+                  <select value={replayLaneFilter} onChange={event => setReplayLaneFilter(event.target.value as Area | 'all')}>
+                    <option value="all">All lanes</option>
+                    {areas.map(item => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </label>
+                <label>Outcome
+                  <select value={replayOutcomeFilter} onChange={event => setReplayOutcomeFilter(event.target.value as ReplayOutcomeFilter)}>
+                    <option value="all">All outcomes</option>
+                    <option value="did">Completed</option>
+                    <option value="missed">Missed</option>
+                  </select>
+                </label>
+              </div>
+
+              {replayHistory.length ? (
                 <div className="replay-list">
-                  {history.map(day => (
+                  {replayHistory.map(day => (
                     <article key={day.id} className="replay-card">
                       <div className="replay-date">
                         <b>{day.date}</b>
@@ -3726,12 +3936,30 @@ export default function App() {
                       <div className="replay-detail">
                         <span>{day.completed}/{day.total} completed</span>
                         <span>{day.areas.length}/7 lanes</span>
+                        {typeof day.coverage === 'number' && <span>{day.coverage}/7 seven-day coverage</span>}
                         <span>
-                          Balance {day.balanceDelta >= 0 ? '+' : ''}
+                          Historical Balance {day.balanceDelta >= 0 ? '+' : ''}
                           {day.balanceDelta}
                         </span>
                         {day.challengeCompleted && <span>Challenge win</span>}
                       </div>
+                      {day.missions?.length ? (
+                        <ul className="replay-missions">
+                          {day.missions
+                            .filter(mission => replayLaneFilter === 'all' || mission.area === replayLaneFilter)
+                            .filter(mission => replayOutcomeFilter === 'all' || mission.outcome === replayOutcomeFilter)
+                            .map(mission => (
+                              <li key={mission.id} className={`replay-mission replay-mission-${mission.outcome}`}>
+                                <span className="replay-mission-lane"><i aria-hidden="true">{laneIcons[mission.area]}</i>{mission.area}</span>
+                                <strong>{mission.text}</strong>
+                                <small>{mission.outcome === 'did' ? 'Completed' : mission.outcome === 'missed' ? 'Missed' : 'Outcome pending'} · {mission.localTime ? `${mission.localTime}${mission.timezone ? ` · ${mission.timezone}` : ''}` : 'Time not recorded'}</small>
+                                {mission.intendedTime && <small>Intended {mission.intendedTime}</small>}
+                              </li>
+                            ))}
+                        </ul>
+                      ) : (
+                        <p className="replay-history-limit">Mission-level details were not retained for this older seal; no timestamps have been reconstructed.</p>
+                      )}
                       <p>
                         {day.reflection ||
                           `Life Pulse logged ${day.completed} meaningful win${day.completed === 1 ? '' : 's'} and carried that signal forward.`}
@@ -3739,6 +3967,8 @@ export default function App() {
                     </article>
                   ))}
                 </div>
+              ) : history.length ? (
+                <div className="replay-empty">No sealed days match these filters. Change a lane or outcome to see the rest of your record.</div>
               ) : (
                 <div className="replay-empty">
                   <div className="replay-preview-hero">
@@ -3799,17 +4029,38 @@ export default function App() {
               <div className="eyebrow">WEEKLY STRATEGY</div>
               <div className="section-head">
                 <div>
-                  <h3>Turn the last seven days into the next seven.</h3>
+                  <h3>Seven days. A few priorities. Less noise.</h3>
                   <p>
                     {history.length >= 7
-                      ? `The Engine is using a ${weeklyAverage}/100 recent average and your lane history.`
-                      : `You have ${history.length} sealed day${history.length === 1 ? '' : 's'} so far. This is still useful planning, but the pattern will get stronger.`}
+                      ? `The Engine uses recorded lane coverage, completed and missed moves, current carryovers and workload.`
+                      : `You have ${history.length} sealed day${history.length === 1 ? '' : 's'} so far. This is a useful starting direction, not a proven long-term pattern.`}
                   </p>
                 </div>
-                <button className="primary" onClick={buildWeek}>
-                  <CalendarDays size={18} /> Build My Week
+                <button className="primary" onClick={buildWeek} disabled={activeWeeklyPlan}>
+                  <CalendarDays size={18} /> {activeWeeklyPlan ? `Your week is active · ${weeklyPlanRemainingText}` : 'Build My Week'}
                 </button>
               </div>
+              {weekPlanWindow && (
+                <div className="weekly-plan-window" role="status">
+                  <strong>{activeWeeklyPlan ? 'This strategy is locked for seven days.' : 'The previous seven-day strategy has expired.'}</strong>
+                  <span>Created {new Date(weekPlanWindow.createdAt).toLocaleString(undefined, { timeZone: weekPlanWindow.timezone })} · expires {new Date(weekPlanWindow.expiresAt).toLocaleString(undefined, { timeZone: weekPlanWindow.timezone })} ({weekPlanWindow.timezone})</span>
+                  <small>Each day stays flexible. Life Pulse does not know your calendar; choose a genuinely available time for any priority you decide to act on.</small>
+                </div>
+              )}
+              {weeklyPlanDays.length > 0 && (
+                <div className="weekly-plan-days" aria-label="Seven-day strategy timeline">
+                  {weeklyPlanDays.map(day => {
+                    const record = history.find(item => item.date === day.date);
+                    return (
+                      <article key={day.date} className={`weekly-plan-day weekly-plan-day-${day.status}`}>
+                        <span>DAY {day.dayNumber} · {day.status === 'current' ? 'TODAY' : day.status.toUpperCase()}</span>
+                        <strong>{new Date(`${day.date}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: weekPlanWindow?.timezone, weekday: 'short', month: 'short', day: 'numeric' })}</strong>
+                        <small>{record ? `Sealed · ${record.completed}/${record.total} completed · ${record.areas.length} lanes` : day.status === 'passed' ? 'No sealed-day record for this date.' : 'No appointment set · choose a real available slot.'}</small>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
               <div className="weekly-grid">
                 <div>
                   <span className="micro">WORKING</span>
@@ -3823,16 +4074,16 @@ export default function App() {
                 <div>
                   <span className="micro">WATCHING</span>
                   <strong>
-                    {!balanceEvidenceReady ? 'Evidence' : measuredBalance !== null && measuredBalance < 60 ? 'Balance' : load > 18 ? 'Overload' : 'Consistency'}
+                    {lifeCoverage.evidenceDays < 3 ? 'Evidence' : lifeCoverage.count <= 2 ? 'Coverage' : load > 18 ? 'Overload' : 'Consistency'}
                   </strong>
                   <p>
-                    {!balanceEvidenceReady
-                      ? 'Seal at least three real days with recorded lane activity before Life Pulse makes a Balance or historical lane-drift claim.'
-                      : measuredBalance !== null && measuredBalance < 60
-                      ? 'Some life lanes are getting less attention across the week.'
+                    {lifeCoverage.evidenceDays < 3
+                      ? `Only ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} appear in this seven-day window. The record is too thin to call any lane a pattern.`
+                      : lifeCoverage.count <= 2
+                      ? `${lifeCoverage.count}/7 lanes have completed recorded activity in the current window. This is coverage evidence, not proof of neglect; choose whether another lane matters to you.`
                       : load > 18
                         ? 'Your current plan is carrying too much critical work.'
-                        : 'No major imbalance signal needs intervention right now.'}
+                        : 'No low-coverage or heavy-load signal needs a stronger intervention right now.'}
                   </p>
                 </div>
                 <div>
@@ -4201,17 +4452,30 @@ export default function App() {
                 <Check size={30} />
               </div>
               <span className="pill">DAY SEALED</span>
-              <h2>That day is now evidence.</h2>
+              <h2>{sealResult.firstSeal ? 'You created your first evidence of follow-through.' : 'That day is now evidence.'}</h2>
               <p>
                 Your Life Score did <b>{sealResult.scoreDelta >= 0 ? '+' : ''}
                 {sealResult.scoreDelta}</b> — and it is <b>not resetting</b>.
                 Tomorrow starts from <b>{sealResult.scoreAfter}</b>.
               </p>
+              <p className="seal-local-moment">Life Pulse day {sealResult.lifePulseDayNumber} · sealed at {sealResult.localTime} ({sealResult.timezone})</p>
               <div className="seal-stats">
                 <div><span>Life Score</span><strong>{sealResult.scoreAfter}</strong></div>
-                <div><span>Balance</span><strong>{sealResult.balanceAfter}</strong></div>
+                <div><span>Life Coverage</span><strong>{sealResult.coverage}/7</strong></div>
                 <div><span>Moves completed</span><strong>{sealResult.completed}/{sealResult.total}</strong></div>
               </div>
+              <p className="seal-balance-note">The stored Balance value ({sealResult.balanceAfter}) remains in your history; it is separate from this seven-day coverage measure.</p>
+              {sealResult.firstSeal && (
+                <div className="first-seal-reading">
+                  <span className="micro">YOUR FIRST SIGNAL</span>
+                  <p>{sealResult.lanes.length
+                    ? `You showed up in ${sealResult.lanes.length} life lane${sealResult.lanes.length === 1 ? '' : 's'} today. That is real attention recorded in ${sealResult.lanes.join(', ')}.`
+                    : 'No completed lane action was recorded today. The seal still preserves an honest result, and no completion credit was invented.'}</p>
+                  <strong>Now the useful question: were the other {Math.max(0, 7 - sealResult.lanes.length)} lanes quiet because you deliberately prioritised today, or are any worth protecting next?</strong>
+                  <small>One day cannot establish a lasting pattern. Your first signal is complete; deeper comparisons become more useful as repeated evidence accumulates.</small>
+                  {!premiumActive && <button className="secondary" onClick={() => { closeSeal(); setTab('premium'); }}>See what deeper reading adds</button>}
+                </div>
+              )}
               <div className="seal-xp-reward"><Sparkles size={18} /><div><strong>+{XP_PER_SEALED_DAY} XP day-close bonus</strong><small>{sealResult.xpEarned} XP earned across real move outcomes, challenge and seal</small></div></div>
               <div className="tomorrow-card">
                 <span className="micro">TOMORROW'S HANDOFF</span>

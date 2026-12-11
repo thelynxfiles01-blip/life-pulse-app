@@ -155,6 +155,9 @@ export function mergeCoreSnapshots(localValue: unknown, remoteValue: unknown): R
   if ((!Array.isArray(local.weekPlan) || local.weekPlan.length === 0) && Array.isArray(remote.weekPlan)) {
     merged.weekPlan = remote.weekPlan;
   }
+  if (!isRecord(local.weekPlanWindow) && isRecord(remote.weekPlanWindow)) {
+    merged.weekPlanWindow = remote.weekPlanWindow;
+  }
   if ((local.strategyIntent === null || local.strategyIntent === undefined) && remote.strategyIntent !== undefined) {
     merged.strategyIntent = remote.strategyIntent;
   }

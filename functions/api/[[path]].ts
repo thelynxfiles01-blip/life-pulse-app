@@ -1269,7 +1269,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === '/api/seal' && request.method === 'POST') {
     const authResult = await requireUser(request, env);
     if (isResponse(authResult)) return authResult;
-    const parsed = await readLimitedJson(request, 16 * 1024);
+    const parsed = await readLimitedJson(request, 64 * 1024);
     if (!parsed.ok) return parsed.response;
     if (!parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return error('Seal request must be a JSON object.', 400);
     const input = parsed.value as { timezone?: unknown; day?: unknown };
@@ -1314,6 +1314,44 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const elapsedDay = startDate ? calendarDayDistance(local.date, startDate) + 1 : 1;
     const lifePulseDayNumber = Math.max(1, elapsedDay, Number(previous?.life_pulse_day_number || 0) + (previous ? 1 : 0));
     const validAreas = new Set(['Learning', 'Health', 'Work', 'Relationships', 'Finance', 'Home', 'Creativity']);
+    const validTimestamp = (value: unknown) =>
+      typeof value === 'string' && value.length <= 40 && Number.isFinite(Date.parse(value))
+        ? value
+        : undefined;
+    const missions = Array.isArray(sourceDay.missions)
+      ? sourceDay.missions.slice(0, 100).flatMap((value): Record<string, unknown>[] => {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+          const mission = value as Record<string, unknown>;
+          const outcome = mission.outcome === 'did' || mission.outcome === 'missed' ? mission.outcome : null;
+          if (!outcome || typeof mission.id !== 'string' || typeof mission.text !== 'string') return [];
+          if (typeof mission.area !== 'string' || !validAreas.has(mission.area)) return [];
+          const intendedTime = typeof mission.intendedTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(mission.intendedTime)
+            ? mission.intendedTime
+            : undefined;
+          const localDate = typeof mission.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(mission.localDate)
+            ? mission.localDate
+            : undefined;
+          const localTime = typeof mission.localTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(mission.localTime)
+            ? mission.localTime
+            : undefined;
+          return [{
+            id: boundedText(mission.id, 100),
+            text: boundedText(mission.text, 180),
+            area: mission.area,
+            priority: mission.priority === 'high' || mission.priority === 'low' ? mission.priority : 'medium',
+            outcome,
+            createdAt: validTimestamp(mission.createdAt),
+            intendedTime,
+            completedAt: outcome === 'did' ? validTimestamp(mission.completedAt) : undefined,
+            outcomeAt: validTimestamp(mission.outcomeAt),
+            localDate,
+            localTime,
+            timezone: typeof mission.timezone === 'string' ? boundedText(mission.timezone, 80) : undefined,
+            lifePulseDayNumber,
+            sealedAt,
+          }];
+        })
+      : [];
     const progress: Record<string, unknown> = {
       id: boundedText(sourceDay.id, 100, crypto.randomUUID()),
       score: boundedNumber(sourceDay.score, 0, 100),
@@ -1321,7 +1359,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       scoreDelta: boundedNumber(sourceDay.scoreDelta, -100, 100),
       balanceDelta: boundedNumber(sourceDay.balanceDelta, -100, 100),
       completed: boundedNumber(sourceDay.completed, 0, 100),
+      missed: boundedNumber(sourceDay.missed, 0, 100),
       total: boundedNumber(sourceDay.total, 0, 100),
+      coverage: boundedNumber(sourceDay.coverage, 0, 7),
       mood: ['energised', 'focused', 'calm', 'stuck'].includes(String(sourceDay.mood)) ? sourceDay.mood : null,
       mode: boundedText(sourceDay.mode, 24, 'STEADY'),
       areas: Array.isArray(sourceDay.areas) ? [...new Set(sourceDay.areas.filter((area): area is string => typeof area === 'string' && validAreas.has(area)))].slice(0, 7) : [],
@@ -1335,6 +1375,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       sealedAt,
       localTime: local.time,
       lifePulseDayNumber,
+      missions,
     };
     const inserted = await env.DB.prepare(`INSERT INTO user_seals(user_id, local_date, timezone, sealed_at, local_time, life_pulse_day_number, progress_json)
       SELECT ?, ?, ?, ?, ?, ?, ?

@@ -96,6 +96,10 @@ const faqs = [
     answer: 'No. Pattern Replay and Monthly Direction Review use your recorded, sealed days. When the record is thin, Life Pulse says so instead of pretending to know you.',
   },
   {
+    question: 'Do I need to complete all seven life lanes every day?',
+    answer: 'No. Choose one, two or three actions that matter today. Life Pulse looks at meaningful coverage over time so a demanding area does not quietly take over your whole view.',
+  },
+  {
     question: 'Why not use Notes or a checklist?',
     answer: 'For storing tasks, Notes may be enough. Life Pulse is for connecting plans with real outcomes, spotting repeated friction when there is enough evidence, and choosing a better next move. You do not need to plan or open it every day.',
   },
@@ -224,10 +228,10 @@ export default function LandingPage() {
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> QUICK RELIEF · REAL-LIFE PROGRESS</div>
             <h1>Your day went off track. <span>Recover what still matters.</span></h1>
-            <p className="lp-hero-lede">Choose what can wait, what to protect, and one next move that fits the time you have left. No catch-up marathon. No perfect routine.</p>
+            <p className="lp-hero-lede">Your future self is built by the days you're living now. See where you're growing, what you're neglecting, and how your next seven days could change direction. Choose one move that fits the time you have left—no catch-up marathon or perfect routine.</p>
             <div className="lp-hero-actions">
-              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Try the free reset <ArrowRight size={17} /></a>
-              <a className="lp-btn lp-btn-secondary" href="#premium">See Premium · $7.99/mo</a>
+              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Experience Life Pulse · free reset <ArrowRight size={17} /></a>
+              <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
             </div>
             <div className="lp-trust-row">
               <span><CheckCircle2 size={15} /> Try before signup</span>
@@ -266,6 +270,24 @@ export default function LandingPage() {
               <p className="lp-pulse-honesty">Relief first. Progress when you are ready.</p>
             </div>
             <div className="lp-preview-floating"><span className="lp-float-signal" /><div><strong>One realistic move now. Better decisions over time.</strong><small>No perfect routine required</small></div></div>
+          </div>
+        </section>
+
+        <section className="lp-lane-ribbon lp-wrap" aria-label="Seven life lanes">
+          <div className="lp-lane-ribbon-copy">
+            <strong>Your life is bigger than your to-do list.</strong>
+            <span>Life Pulse helps keep important parts in view. You do not need to complete every lane each day; meaningful coverage matters over time.</span>
+          </div>
+          <div className="lp-lane-ribbon-list">
+            {[
+              ['📚', 'Learning'],
+              ['❤️', 'Health'],
+              ['💼', 'Work'],
+              ['🤝', 'Relationships'],
+              ['💰', 'Finance'],
+              ['🏠', 'Home'],
+              ['💡', 'Creativity'],
+            ].map(([icon, label]) => <span key={label}><i aria-hidden="true">{icon}</i>{label}</span>)}
           </div>
         </section>
 
@@ -373,11 +395,26 @@ export default function LandingPage() {
           </div>
         </details>
 
+        <section className="lp-section lp-wrap lp-transformation" aria-labelledby="lp-transformation-title">
+          <div className="lp-section-heading">
+            <div className="lp-eyebrow">FROM TODAY'S DECISIONS TO A BETTER SEVEN DAYS</div>
+            <h2 id="lp-transformation-title">Progress should come with receipts.</h2>
+            <p>Life Pulse uses the actions and outcomes you record—not invented scores, schedules or personal patterns.</p>
+          </div>
+          <ol className="lp-transformation-steps">
+            <li><b>01</b><strong>Recognise</strong><span>Record what you actually did.</span></li>
+            <li><b>02</b><strong>Notice coverage</strong><span>See which life lanes received attention.</span></li>
+            <li><b>03</b><strong>Spot friction</strong><span>Look for repetition only when evidence supports it.</span></li>
+            <li><b>04</b><strong>Choose direction</strong><span>Build a manageable, personal next week.</span></li>
+            <li><b>05</b><strong>Measure change</strong><span>Compare the next decisions with what happened.</span></li>
+          </ol>
+        </section>
+
         <section className="lp-section lp-wrap lp-premium-section" id="premium">
           <div className="lp-section-heading">
             <div className="lp-eyebrow">FREE TO START · PREMIUM FOR THE FULL REVIEW</div>
             <h2>Get a second mind on the decision that matters.</h2>
-            <p>The free reset helps with the immediate move. Premium challenges the options and trade-offs, recommends what to protect or postpone, then turns the decision into a seven-day experiment.</p>
+            <p>The free reset helps with the immediate move. Premium challenges the options and trade-offs, recommends what to protect or postpone, and deepens personal comparisons as your real history grows.</p>
           </div>
           <div className="lp-pricing-grid">
             <article className="lp-price-card">

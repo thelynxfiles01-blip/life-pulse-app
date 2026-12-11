@@ -53,10 +53,11 @@ html {
   transform: rotate(var(--progress-angle, 0deg)) translateY(calc(-1 * var(--donut-cap-offset)));
   pointer-events: none;
 }
-.balance-donut::before {
+.donut.coverage-donut::before {
   background: #5ce6b2;
   box-shadow: 0 0 9px rgba(92, 230, 178, .58), 0 0 18px rgba(92, 230, 178, .24);
-  transition: transform 2.2s cubic-bezier(.22, .72, .24, 1);
+  transform: rotate(var(--coverage-angle, 0deg)) translateY(calc(-1 * var(--donut-cap-offset)));
+  transition: none;
 }
 .balance-unmeasured {
   background: repeating-conic-gradient(rgba(92, 230, 178, .18) 0deg 1deg, rgba(92, 230, 178, .06) 1deg 8deg);
