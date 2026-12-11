@@ -14,7 +14,17 @@ import { buildWeeklyStrategy } from './weeklyStrategy';
 import { calendarDayNumber, getLocalClockSnapshot, isSealedToday } from './localTime';
 import { calculateBalanceDelta, getRecordedBalance, LIFE_AREAS } from './balanceEvidence';
 import { calculateLifeCoverage } from './lifeCoverage';
-import { createWeeklyPlanWindow, getWeeklyPlanDays, isWeeklyPlanActive, isWeeklyPlanWindow, type WeeklyPlanWindow } from './weeklyPlan';
+import {
+  adjustWeeklyPlanAllocation,
+  createWeeklyPlanAllocations,
+  createWeeklyPlanWindow,
+  getWeeklyPlanDays,
+  isWeeklyPlanActive,
+  isWeeklyPlanWindow,
+  syncWeeklyPlanAllocationOutcomes,
+  type WeeklyPlanAllocation,
+  type WeeklyPlanWindow,
+} from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import {
   BarChart3,
@@ -309,6 +319,7 @@ const emptyAccountSnapshot = () => ({
   roastMode: DEFAULT_ROAST_MODE,
   weekPlan: [],
   weekPlanWindow: null,
+  weeklyPlanHistory: [],
   strategyIntent: null,
   selectedScenario: 'Stabilize',
   xpLedger: { total: 0, rewardedTaskIds: [], rewardedChallengeKeys: [], sealedDates: [] },
@@ -1145,6 +1156,14 @@ export default function App() {
     const saved = read<unknown>(KEY + '-weekPlanWindow', null);
     return isWeeklyPlanWindow(saved) ? saved : null;
   });
+  const [weeklyPlanHistory, setWeeklyPlanHistory] = useState<WeeklyPlanWindow[]>(() => {
+    const saved = read<unknown>(KEY + '-weeklyPlanHistory', []);
+    return Array.isArray(saved)
+      ? saved.filter(isWeeklyPlanWindow).slice(0, 30)
+      : [];
+  });
+  const [adjustingPlanDate, setAdjustingPlanDate] = useState<string | null>(null);
+  const [planAdjustmentText, setPlanAdjustmentText] = useState('');
   const [strategyIntent, setStrategyIntent] = useState<StrategyIntent>(() =>
     read(KEY + '-strategyIntent', null)
   );
@@ -1198,6 +1217,12 @@ export default function App() {
   useEffect(() => write(KEY + '-selectedScenario', selectedScenario), [selectedScenario]);
   useEffect(() => write(KEY + '-weekPlan', weekPlan), [weekPlan]);
   useEffect(() => write(KEY + '-weekPlanWindow', weekPlanWindow), [weekPlanWindow]);
+  useEffect(() => write(KEY + '-weeklyPlanHistory', weeklyPlanHistory), [weeklyPlanHistory]);
+  useEffect(() => {
+    setWeekPlanWindow(current => current
+      ? syncWeeklyPlanAllocationOutcomes(current, [...tasks, ...carryoverTasks])
+      : null);
+  }, [tasks, carryoverTasks]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockNow(new Date()), 30_000);
@@ -2362,14 +2387,55 @@ export default function App() {
       return;
     }
     const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
+    if (weekPlanWindow) {
+      setWeeklyPlanHistory(current => [
+        weekPlanWindow,
+        ...current.filter(item => item.id !== weekPlanWindow.id),
+      ].slice(0, 30));
+    }
+    const allocations = createWeeklyPlanAllocations(
+      clockSnapshot.date,
+      result.selectedTasks,
+      localTimezone,
+    );
     setWeekPlan(weeklyPlanFromEvidence(result));
-    setWeekPlanWindow(createWeeklyPlanWindow(uid(), now, clockSnapshot.date, localTimezone));
+    setWeekPlanWindow(createWeeklyPlanWindow(
+      uid(),
+      now,
+      clockSnapshot.date,
+      localTimezone,
+      2,
+      allocations,
+    ));
     setStrategyIntent(result.strategy);
     setSelectedScenario(result.strategy);
     haptic(12);
     setToast(result.recommendations.length
       ? `Week built from your recorded tasks and ${result.evidence} sealed day${result.evidence === 1 ? '' : 's'}.`
       : result.reason);
+  };
+
+  const adjustPlanAllocation = (date: string) => {
+    const allocation = weekPlanWindow?.allocations?.find(item => item.date === date);
+    const text = planAdjustmentText.trim();
+    if (!allocation?.relatedMissionId || !text) {
+      setToast('Choose a real adjusted action before saving.');
+      return;
+    }
+    const task = tasks.find(item => item.id === allocation.relatedMissionId);
+    if (!task || !isPendingTask(task)) {
+      setToast('This allocation already has a recorded outcome and cannot be changed.');
+      return;
+    }
+    setTasks(current => current.map(item =>
+      item.id === allocation.relatedMissionId ? { ...item, text } : item
+    ));
+    setWeekPlanWindow(current => current
+      ? adjustWeeklyPlanAllocation(current, date, text, new Date().toISOString())
+      : current);
+    setAdjustingPlanDate(null);
+    setPlanAdjustmentText('');
+    setToast('Plan adjusted. The original action and its linked mission outcome remain in the record.');
   };
 
   const shareText = (kind: 'pulse' | 'challenge' | 'week') => {
@@ -2505,6 +2571,8 @@ export default function App() {
     roastMode,
     weekPlan,
     weekPlanWindow,
+    weeklyPlanHistory,
+    weeklyPlanHistory,
     strategyIntent,
     selectedScenario,
     xpLedger,
@@ -2566,6 +2634,11 @@ export default function App() {
     const restoredPlanWindow = isWeeklyPlanWindow(remote.weekPlanWindow) ? remote.weekPlanWindow : null;
     setWeekPlanWindow(restoredPlanWindow);
     write(KEY + '-weekPlanWindow', restoredPlanWindow);
+    if (Array.isArray(remote.weeklyPlanHistory)) {
+      const restoredHistory = remote.weeklyPlanHistory.filter(isWeeklyPlanWindow).slice(0, 30);
+      setWeeklyPlanHistory(restoredHistory);
+      write(KEY + '-weeklyPlanHistory', restoredHistory);
+    }
     if (remote.strategyIntent === null || remote.strategyIntent === 'Stabilize' || remote.strategyIntent === 'Accelerate' || remote.strategyIntent === 'Rebalance') {
       setStrategyIntent(remote.strategyIntent as StrategyIntent);
     }
@@ -3885,6 +3958,47 @@ export default function App() {
               <p className="continuity-footnote">Monthly summaries are stored separately from the recent detailed Replay and included in account sync. Earlier lifetime totals remain counted even when older detail was not available to reconstruct.</p>
             </section>
 
+            <section className="glass panel weekly-plan-history" aria-labelledby="weekly-plan-history-title">
+              <div className="eyebrow">WEEKLY PLAN HISTORY</div>
+              <div className="section-head">
+                <div>
+                  <h3 id="weekly-plan-history-title">What was planned, adjusted and actually recorded.</h3>
+                  <p>Expired plans stay in Replay with their original actions and outcomes. A new plan never erases the previous week.</p>
+                </div>
+              </div>
+              {weeklyPlanHistory.length ? (
+                <div className="weekly-plan-history-list">
+                  {weeklyPlanHistory.slice(0, 10).map(plan => {
+                    const allocations = plan.allocations || [];
+                    const completed = allocations.filter(item => item.outcome === 'did').length;
+                    const missed = allocations.filter(item => item.outcome === 'missed').length;
+                    const adjusted = allocations.filter(item => item.outcome === 'adjusted' || item.adjustedAt).length;
+                    return (
+                      <details key={plan.id}>
+                        <summary>
+                          <strong>{plan.startDate} · {completed} completed · {missed} missed · {adjusted} adjusted</strong>
+                          <span>{new Date(plan.createdAt).toLocaleDateString(undefined, { timeZone: plan.timezone })}–{new Date(plan.expiresAt).toLocaleDateString(undefined, { timeZone: plan.timezone })}</span>
+                        </summary>
+                        <div className="weekly-plan-history-days">
+                          {allocations.map(allocation => (
+                            <article key={allocation.date}>
+                              <span>{allocation.date}</span>
+                              <strong>{allocation.adjustedMissionDescription || allocation.missionDescription}</strong>
+                              {allocation.originalMissionDescription && allocation.adjustedMissionDescription &&
+                                <small>Originally planned: {allocation.originalMissionDescription}</small>}
+                              <em>{allocation.outcome === 'did' ? 'Completed' : allocation.outcome === 'missed' ? 'Missed' : allocation.outcome === 'adjusted' ? 'Adjusted; outcome pending' : 'Not resolved'}</em>
+                            </article>
+                          ))}
+                        </div>
+                      </details>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="muted">Your first expired weekly plan will appear here with its recorded outcomes.</p>
+              )}
+            </section>
+
             <section className="glass panel">
               <div className="eyebrow">LIFE REPLAY</div>
               <div className="section-head">
@@ -4051,11 +4165,58 @@ export default function App() {
                 <div className="weekly-plan-days" aria-label="Seven-day strategy timeline">
                   {weeklyPlanDays.map(day => {
                     const record = history.find(item => item.date === day.date);
+                    const allocation = weekPlanWindow?.allocations?.find(item => item.date === day.date);
+                    const missionText = allocation?.adjustedMissionDescription || allocation?.missionDescription;
+                    const outcomeLabel = allocation?.outcome === 'did'
+                      ? 'Completed through the linked mission'
+                      : allocation?.outcome === 'missed'
+                        ? 'Missed and recorded honestly'
+                        : allocation?.outcome === 'adjusted'
+                          ? 'Adjusted; actual mission outcome still pending'
+                          : allocation?.relatedMissionId
+                            ? 'Awaiting the linked mission outcome'
+                            : 'No additional mission selected';
                     return (
                       <article key={day.date} className={`weekly-plan-day weekly-plan-day-${day.status}`}>
                         <span>DAY {day.dayNumber} · {day.status === 'current' ? 'TODAY' : day.status.toUpperCase()}</span>
                         <strong>{new Date(`${day.date}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: weekPlanWindow?.timezone, weekday: 'short', month: 'short', day: 'numeric' })}</strong>
-                        <small>{record ? `Sealed · ${record.completed}/${record.total} completed · ${record.areas.length} lanes` : day.status === 'passed' ? 'No sealed-day record for this date.' : 'No appointment set · choose a real available slot.'}</small>
+                        <b>{missionText || weekPlan[day.dayNumber - 1] || 'No extra mission was selected.'}</b>
+                        {allocation?.relatedMissionId && (
+                          <small>{allocation.lifeLane} · {allocation.priority} priority{allocation.suggestedTime ? ` · planned for ${allocation.suggestedTime}` : ''}</small>
+                        )}
+                        <small>{allocation?.completionDefinition || 'Choose a genuinely available time; Life Pulse does not know your calendar.'}</small>
+                        <em>{outcomeLabel}</em>
+                        {record && <small>Sealed · {record.completed}/{record.total} completed · {record.areas.length} lanes</small>}
+                        {activeWeeklyPlan && allocation?.relatedMissionId && allocation.outcome === 'pending' && (
+                          adjustingPlanDate === day.date ? (
+                            <div className="weekly-plan-adjust-form">
+                              <label htmlFor={`plan-adjust-${day.date}`}>Adjusted action</label>
+                              <input
+                                id={`plan-adjust-${day.date}`}
+                                value={planAdjustmentText}
+                                onChange={event => setPlanAdjustmentText(event.target.value.slice(0, 180))}
+                              />
+                              <div>
+                                <button type="button" className="secondary" onClick={() => adjustPlanAllocation(day.date)}>Save adjustment</button>
+                                <button type="button" className="text-button" onClick={() => {
+                                  setAdjustingPlanDate(null);
+                                  setPlanAdjustmentText('');
+                                }}>Cancel</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="text-button weekly-plan-adjust"
+                              onClick={() => {
+                                setAdjustingPlanDate(day.date);
+                                setPlanAdjustmentText(missionText || '');
+                              }}
+                            >
+                              Adjust this action
+                            </button>
+                          )
+                        )}
                       </article>
                     );
                   })}

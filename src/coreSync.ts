@@ -1,3 +1,5 @@
+import { mergeWeeklyPlanWindows } from './weeklyPlan';
+
 type RecordValue = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is RecordValue =>
@@ -155,9 +157,16 @@ export function mergeCoreSnapshots(localValue: unknown, remoteValue: unknown): R
   if ((!Array.isArray(local.weekPlan) || local.weekPlan.length === 0) && Array.isArray(remote.weekPlan)) {
     merged.weekPlan = remote.weekPlan;
   }
-  if (!isRecord(local.weekPlanWindow) && isRecord(remote.weekPlanWindow)) {
-    merged.weekPlanWindow = remote.weekPlanWindow;
-  }
+  const mergedPlanWindow = mergeWeeklyPlanWindows(remote.weekPlanWindow, local.weekPlanWindow);
+  if (mergedPlanWindow) merged.weekPlanWindow = mergedPlanWindow;
+  else delete merged.weekPlanWindow;
+  const planHistory = uniqueRecords(
+    remote.weeklyPlanHistory,
+    local.weeklyPlanHistory,
+    record => recordKey(record, 'id'),
+  ).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  if (planHistory.length) merged.weeklyPlanHistory = planHistory;
+  else delete merged.weeklyPlanHistory;
   if ((local.strategyIntent === null || local.strategyIntent === undefined) && remote.strategyIntent !== undefined) {
     merged.strategyIntent = remote.strategyIntent;
   }

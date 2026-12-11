@@ -13,6 +13,7 @@ export type WeeklyTask = {
   area: WeeklyArea;
   priority: 'low' | 'medium' | 'high';
   outcome: 'pending' | 'did' | 'missed';
+  intendedTime?: string;
 };
 
 export type WeeklyDay = { areas: string[]; score: number; completed?: number; total?: number };
@@ -23,6 +24,7 @@ export type WeeklyStrategyResult = {
   missingAreas: WeeklyArea[];
   evidence: number;
   reason: string;
+  selectedTasks: WeeklyTask[];
 };
 
 const areas: WeeklyArea[] = [
@@ -78,6 +80,7 @@ export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[]
       reason: evidence < 3
         ? 'There are no open commitments and fewer than three sealed days. Add a real goal or record more outcomes before a personal weekly strategy can be built.'
         : 'There are no open commitments to schedule. Add only actions that matter to you; no workload or available time is being guessed.',
+      selectedTasks: [],
     };
   }
 
@@ -128,5 +131,6 @@ export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[]
     reason: evidence < 3
       ? `This plan uses your ${pending.length} currently open task${pending.length === 1 ? '' : 's'} and recorded priorities. Area trends are not inferred from fewer than three sealed days.`
       : `This plan uses ${evidence} recent sealed days, recorded area coverage, ${pending.length} open commitments including carryovers, and an open-load total of ${load}.`,
+    selectedTasks: selected,
   };
 }
