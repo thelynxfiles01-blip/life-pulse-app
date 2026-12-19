@@ -353,3 +353,28 @@ html {
   .lp-analytics-consent-actions button { min-height: 46px; font-size: 13px; }
 }
 
+/* Explicitly remove the last undersized landing-page controls and preview labels. */
+.lp-landing small { font-size: 12px; line-height: 1.5; }
+.lp-landing .lp-pulse-replay {
+  min-height: 52px;
+  font-size: 16px !important;
+  font-weight: 800;
+}
+.lp-landing .lp-pulse-message span { font-size: 12px; line-height: 1.5; }
+.lp-landing .lp-pulse-message strong { font-size: 18px; line-height: 1.45; }
+.lp-landing .lp-pulse-message small,
+.lp-landing .lp-pulse-honesty { font-size: 13px; line-height: 1.6; }
+.lp-landing .lp-score-ring small,
+.lp-landing .lp-preview-score-copy small,
+.lp-landing .lp-preview-task small,
+.lp-landing .lp-preview-insight small,
+.lp-landing .lp-preview-floating small { font-size: 12px; }
+.lp-landing .lp-preview-task strong,
+.lp-landing .lp-preview-insight strong,
+.lp-landing .lp-preview-floating strong { font-size: 14px; line-height: 1.5; }
+
+@media (max-width: 760px) {
+  .lp-landing .lp-pulse-replay { min-height: 54px; font-size: 15px !important; }
+  .lp-landing .lp-pulse-message strong { font-size: 17px; }
+}
+
