@@ -241,8 +241,10 @@ def main():
     icon_import = re.search(r"import\s*\{([^}]+)\}\s*from ['\"]lucide-react['\"]", LANDING, re.S)
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
-    check("Your day went off track." in LANDING and "Recover what still matters." in LANDING and "Premium · $7.99/mo" in LANDING and "Try the free reset" in LANDING,
-          "hero leads with the concrete off-track recovery problem and exposes both free and paid paths")
+    check("Your day went off track." in LANDING and "Recover what still matters." in LANDING
+          and "Premium · $7.99/mo" in LANDING and "free reset" in LANDING
+          and "Try before signup" in LANDING,
+          "hero leads with the concrete off-track recovery problem and exposes no-account free and paid paths")
     check('See Premium · $7.99/mo' in LANDING and 'href="#premium"' in LANDING,
           "day-one Premium entry point is visible from the first landing screen")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
