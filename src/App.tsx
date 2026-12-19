@@ -5,7 +5,6 @@ import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './a
 import { calculateContinuity } from './continuity';
 import { clearQuickResetHandoff, readQuickResetBrief, readQuickResetDraft } from './quickResetHandoff';
 import DailyCheckInHub, { type DailyCheckInMode, type DailyCheckInRecord } from './DailyCheckInHub';
-import PremiumInvite from './PremiumInvite';
 import SealCelebration from './SealCelebration';
 import { buildLifeHistoryArchive, recordLifeHistoryDay, summarizeLifeHistory, type LifeHistoryMonth } from './lifeHistory';
 import { auth, createAccount, firebaseAuthErrorCode, firebaseAuthErrorMessage, getAuthPersistenceMode, getIdToken, isFirebaseConfigured, resendVerificationEmail, sendResetEmail, signInWithEmail, subscribeAuth } from './lib/auth';
@@ -22,7 +21,6 @@ import {
   isWeeklyPlanActive,
   isWeeklyPlanWindow,
   syncWeeklyPlanAllocationOutcomes,
-  type WeeklyPlanAllocation,
   type WeeklyPlanWindow,
 } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
@@ -61,6 +59,7 @@ type Mode =
   | 'STEADY';
 type Tab = 'today' | 'journey' | 'premium';
 type ReplayOutcomeFilter = 'all' | 'did' | 'missed';
+type ReplayTimeFilter = 'all' | 'morning' | 'afternoon' | 'evening' | 'night';
 type StrategyIntent = 'Stabilize' | 'Accelerate' | 'Rebalance' | null;
 type PremiumLevel = 'free' | 'premium';
 type PremiumBillingState = { billingStatus: string; pastDueEndsAt: string | null; accessUntilAt: string | null; riskReviewRequired: boolean; lastPaymentFailedAt: string | null; paymentRetryAttempt: number };
@@ -1074,6 +1073,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'premium' ? 'premium' : 'today');
   const [replayLaneFilter, setReplayLaneFilter] = useState<Area | 'all'>('all');
   const [replayOutcomeFilter, setReplayOutcomeFilter] = useState<ReplayOutcomeFilter>('all');
+  const [replayDateFilter, setReplayDateFilter] = useState('');
+  const [replayTimeFilter, setReplayTimeFilter] = useState<ReplayTimeFilter>('all');
   const [resetIntent] = useState<ResetIntent>(() => {
     const params = new URLSearchParams(window.location.search);
     const intent = params.get('intent');
@@ -1090,6 +1091,10 @@ export default function App() {
   const [priority, setPriority] = useState<Priority>('medium');
   const [reflection, setReflection] = useState('');
   const [toast, setToast] = useState('');
+  const [composerNudge, setComposerNudge] = useState('');
+  const [composerNudgeStage, setComposerNudgeStage] = useState(0);
+  const [lastAddedTaskId, setLastAddedTaskId] = useState<string | null>(null);
+  const [addAnimationKey, setAddAnimationKey] = useState(0);
   const [rewardFlash, setRewardFlash] = useState<{ amount: number; label: string } | null>(null);
   const [badgeCelebration, setBadgeCelebration] = useState<BadgeDefinition[]>([]);
   const [earnedBadgeIds, setEarnedBadgeIds] = useState<string[]>(() => {
@@ -1217,6 +1222,25 @@ export default function App() {
   useEffect(() => write(KEY + '-selectedScenario', selectedScenario), [selectedScenario]);
   useEffect(() => write(KEY + '-weekPlan', weekPlan), [weekPlan]);
   useEffect(() => write(KEY + '-weekPlanWindow', weekPlanWindow), [weekPlanWindow]);
+
+  // Give restrained, local-only writing cues after a pause; no AI call is made while typing.
+  useEffect(() => {
+    const length = draft.trim().length;
+    if (!length) {
+      setComposerNudgeStage(0);
+      return;
+    }
+    const nextStage = length >= 36 ? 2 : 1;
+    if (nextStage <= composerNudgeStage) return;
+    const timer = window.setTimeout(() => {
+      setComposerNudgeStage(nextStage);
+      setComposerNudge(nextStage === 1
+        ? 'There it is. Turn that thought into one real move.'
+        : 'Make it specific enough that future-you can actually do it.');
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [draft, composerNudgeStage]);
+
   useEffect(() => write(KEY + '-weeklyPlanHistory', weeklyPlanHistory), [weeklyPlanHistory]);
   useEffect(() => {
     setWeekPlanWindow(current => current
@@ -1692,8 +1716,8 @@ export default function App() {
     ? `${lifeCoverage.count}/7 distinct lanes with completed actions across the last seven local dates; ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in that window. Today: ${todayCompleted} completed, ${todayMissed} missed, ${pendingOutcomes} still open.`
     : 'No completed mission or sealed day is recorded yet. Life Pulse will not infer a personal pattern before there is evidence.';
   const dailyOpenLoop = lifeCoverage.evidenceDays < 3
-    ? `There are only ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in this seven-day window, so quiet lanes are not yet a pattern. Which part of life, if any, do you want to make room for next?`
-    : `The lanes without a completed action are simply unrecorded in this window. Was that a deliberate priority—or is one of them worth protecting next?`;
+    ? `There are only ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in this seven-day window. That is too early to call a pattern. As real days accumulate, one question becomes clearer: what keeps getting protected, and what keeps being pushed aside?`
+    : `The lanes without a completed action are unrecorded in this window—not automatically neglected. The unanswered question is whether that gap was chosen or whether a recurring constraint kept shaping the week. Premium can compare the sealed evidence and test what it supports; this free view will not guess.`;
   useEffect(() => {
     if (coverageDonutVisible) {
       setDisplayCoverageAngle(lifeCoverage.percentage * 3.6);
@@ -1792,10 +1816,11 @@ export default function App() {
       return;
     }
     void trackMetric('move_saved');
+    const newTaskId = uid();
     setTasks(current => [
       ...current,
       {
-        id: uid(),
+        id: newTaskId,
         text,
         area,
         priority,
@@ -1808,6 +1833,16 @@ export default function App() {
         localDate: clockSnapshot.date,
       },
     ]);
+    setLastAddedTaskId(newTaskId);
+    setAddAnimationKey(value => value + 1);
+    setComposerNudge('Added to today. One real move is no longer floating around in your head.');
+    haptic(9);
+    window.setTimeout(() => {
+      setLastAddedTaskId(current => current === newTaskId ? null : current);
+    }, 1650);
+    window.setTimeout(() => {
+      setComposerNudge(current => current.startsWith('Added to today.') ? '' : current);
+    }, 2600);
     saveDailyCheckIn('plan', 'Saved a move today');
     setDraft('');
     setIntendedTime('');
@@ -1986,7 +2021,8 @@ export default function App() {
       return;
     }
     if (!recommendedTask) {
-      setDraft('One meaningful win');
+      setDraft(decision.action || 'Choose one meaningful move for today.');
+      setComposerNudge('The Engine has suggested a starting point. Edit it until it fits your real day.');
       document.getElementById('today-plan')?.scrollIntoView({
         behavior: 'smooth',
         block: 'center',
@@ -2009,6 +2045,27 @@ export default function App() {
 
   const localExpertAnswer = (asked: string) => {
     const lower = asked.toLowerCase();
+
+    if (!premiumActive) {
+      const latest = sealedToday && history[0] ? history[0] : null;
+      const open = tasks.filter(isPendingTask);
+      const protectedTasks = open.filter(task => task.protected);
+      const visibleSignal = latest
+        ? `Your last sealed day records ${latest.completed}/${latest.total} completed moves and ${latest.areas.length} lanes touched.`
+        : `${todayCompleted} completed, ${todayMissed} missed honestly, ${pendingOutcomes} pending and ${todayLanes.length} verified lanes are currently recorded.`;
+      const nextMove = latest
+        ? tomorrowPlan([], history, latest.scoreDelta, latest.areas, latest.total, latest.reflection)
+        : protectedTasks[0]?.text || open[0]?.text || decision.action;
+      if (lower.includes('score')) {
+        return `VISIBLE RECORD: Life Score is ${latest?.score ?? life.score}. ${latest ? `The latest sealed move was ${latest.scoreDelta >= 0 ? '+' : ''}${latest.scoreDelta}.` : todayImpact === 0 ? 'There is no projected movement yet.' : `Today is projected ${todayImpact >= 0 ? '+' : ''}${todayImpact} on seal.`} NEXT STEP: resolve each move honestly before sealing.`;
+      }
+      if (lower.includes('pattern')) {
+        return history.length >= 3
+          ? `VISIBLE SIGNAL: ${history.length} sealed days are available, with ${Math.round(completionRate * 100)}% recent recorded completion. That is a description, not an explanation. QUESTION STILL OPEN: is the result being shaped by timing, task size or competing priorities? Deep Expert compares the evidence; this free fallback will not guess the punchline.`
+          : `VISIBLE SIGNAL: ${history.length} sealed day${history.length === 1 ? '' : 's'} recorded so far. QUESTION STILL OPEN: what will repeat once there is enough real evidence to compare? A personal pattern is not ready yet.`;
+      }
+      return `VISIBLE SIGNAL: ${visibleSignal} TRY THIS NOW: ${nextMove} QUESTION STILL OPEN: what is the most important trade-off behind this choice? Deep Expert weighs the alternatives and the cost of each path.`;
+    }
 
     if (sealedToday && history[0]) {
       const last = history[0];
@@ -2096,9 +2153,13 @@ export default function App() {
     } catch (cause) {
       if (requestEpoch !== privateStateEpochRef.current) return;
       const fallback = asked.toLowerCase().includes('pattern')
-        ? history.length >= 3
-          ? `${pattern.headline} Next: ${pattern.nextMove}`
-          : 'There is not enough history for a reliable pattern yet. Build a few more sealed days and the Engine will compare what actually repeats.'
+        ? premiumActive
+          ? history.length >= 3
+            ? `${pattern.headline} Next: ${pattern.nextMove}`
+            : 'There is not enough history for a reliable pattern yet. Build a few more sealed days and the Engine will compare what actually repeats.'
+          : history.length >= 3
+            ? `Your current record contains ${history.length} sealed days and ${Math.round(completionRate * 100)}% recent recorded completion. That is the visible signal; why it repeats is still an open question. Deep Expert compares the evidence when available.`
+            : 'There is not enough sealed history to call a pattern yet. Keep recording real outcomes; this view will not invent a reveal.'
         : asked.toLowerCase().includes('score')
           ? sealedToday && history[0]
             ? `Life Score is ${history[0].score} after a sealed move of ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta}. The result carries forward into tomorrow.`
@@ -2572,7 +2633,6 @@ export default function App() {
     weekPlan,
     weekPlanWindow,
     weeklyPlanHistory,
-    weeklyPlanHistory,
     strategyIntent,
     selectedScenario,
     xpLedger,
@@ -3025,12 +3085,25 @@ export default function App() {
 
   const continuity = calculateContinuity(history);
   const replayHistory = useMemo(() => history.filter(day => {
+    if (replayDateFilter && day.date !== replayDateFilter) return false;
+    if (replayTimeFilter !== 'all') {
+      const hour = Number(day.localTime?.slice(0, 2));
+      if (!day.localTime || !Number.isFinite(hour)) return false;
+      const period: ReplayTimeFilter = hour >= 5 && hour < 12
+        ? 'morning'
+        : hour >= 12 && hour < 17
+          ? 'afternoon'
+          : hour >= 17 && hour < 21
+            ? 'evening'
+            : 'night';
+      if (period !== replayTimeFilter) return false;
+    }
     if (replayLaneFilter !== 'all' && !day.areas.includes(replayLaneFilter) &&
       !day.missions?.some(mission => mission.area === replayLaneFilter)) return false;
     if (replayOutcomeFilter === 'all') return true;
     if (day.missions?.length) return day.missions.some(mission => mission.outcome === replayOutcomeFilter);
     return replayOutcomeFilter === 'did' ? day.completed > 0 : day.completed < day.total;
-  }), [history, replayLaneFilter, replayOutcomeFilter]);
+  }), [history, replayDateFilter, replayTimeFilter, replayLaneFilter, replayOutcomeFilter]);
   const activeWeeklyPlan = isWeeklyPlanActive(weekPlanWindow, clockNow);
   const weeklyPlanRemainingMs = activeWeeklyPlan && weekPlanWindow
     ? Math.max(0, Date.parse(weekPlanWindow.expiresAt) - clockNow.getTime())
@@ -3186,7 +3259,13 @@ export default function App() {
                 <div className="daily-intelligence-loop">
                   <span className="micro">THE OPEN QUESTION</span>
                   <p>{dailyOpenLoop}</p>
-                  {!premiumActive && <small>Premium adds fuller historical comparisons as your record grows. The observation above is complete on its own.</small>}
+                  {!premiumActive && (
+                    <div className="premium-open-loop">
+                      <strong>THE DEEPER READ IS STILL HIDDEN</strong>
+                      <p>Free gives you the visible signal and one practical move. Deep Expert compares real options and opportunity costs; as your record grows, Replay tests what keeps repeating.</p>
+                      <button className="secondary" onClick={() => setTab('premium')}>See what the deeper read adds</button>
+                    </div>
+                  )}
                 </div>
                 <div className="signal-line">{feedbackText}</div>
               </div>
@@ -3353,6 +3432,38 @@ export default function App() {
                 </div>
               )}
 
+              <div className="daily-plan-guidance" role="note">
+                <span className="micro">
+                  {clockSnapshot.period === 'Morning'
+                    ? 'MORNING DIRECTION'
+                    : clockSnapshot.period === 'Afternoon'
+                      ? 'PROTECT THE REST OF TODAY'
+                      : clockSnapshot.period === 'Evening'
+                        ? 'CLOSE THE IMPORTANT LOOPS'
+                        : 'MAKE TOMORROW EASIER'}
+                </span>
+                <strong>
+                  {clockSnapshot.period === 'Morning'
+                    ? 'Give today a direction before distractions choose one for you.'
+                    : clockSnapshot.period === 'Afternoon'
+                      ? 'Your day is already moving. Make the remaining time count.'
+                      : clockSnapshot.period === 'Evening'
+                        ? 'Before today disappears, decide what still deserves your attention.'
+                        : 'Keep tonight light. Leave one clear starting point for tomorrow.'}
+                </strong>
+                <p>
+                  {clockSnapshot.period === 'Morning'
+                    ? 'Choose one to three real outcomes, give them a realistic time, and leave room for life to happen.'
+                    : clockSnapshot.period === 'Afternoon'
+                      ? 'Protect the next useful block of time. You can still adjust the plan without pretending the morning went differently.'
+                      : clockSnapshot.period === 'Evening'
+                        ? 'Record what matters, resolve what happened, and avoid filling the evening with a fantasy schedule.'
+                        : 'Capture only what must not slip. You do not owe the planner a full catch-up session tonight.'}
+                </p>
+                <small>Plan the important parts of your day—not every minute. Your time belongs to you.</small>
+              </div>
+              {composerNudge && <div className="composer-nudge" role="status">{composerNudge}</div>}
+
               <details className="mission-time-option">
                 <summary>{intendedTime ? `Intended time set · ${intendedTime}` : 'Add an intended time (optional)'}</summary>
                 <label htmlFor="mission-intended-time">A time you choose, not a calendar booking</label>
@@ -3366,7 +3477,7 @@ export default function App() {
                   onKeyDown={event => {
                     if (event.key === 'Enter') add();
                   }}
-                  placeholder="What genuinely needs to happen?"
+                  placeholder="What is one real thing you want to move forward today?"
                 />
                 <select
                   value={area}
@@ -3388,7 +3499,7 @@ export default function App() {
                     <option value="high">Critical</option>
                   </select>
                 )}
-                <button className="primary" onClick={add}>
+                <button key={addAnimationKey} className="primary mission-add-button" onClick={add}>
                   <Plus size={18} />
                   {isFirstUse ? 'Use this move' : 'Add'}
                 </button>
@@ -3415,7 +3526,7 @@ export default function App() {
                 {tasks.map(task => (
                   <div
                     key={task.id}
-                    className={`task ${isDidTask(task) ? 'done' : ''} ${isMissedTask(task) ? 'missed' : ''} ${task.protected ? 'protected' : ''}`}
+                    className={`task ${isDidTask(task) ? 'done' : ''} ${isMissedTask(task) ? 'missed' : ''} ${task.protected ? 'protected' : ''} ${task.id === lastAddedTaskId ? 'task-just-added' : ''}`}
                   >
                     <button
                       className={`outcome-button outcome-missed ${isMissedTask(task) ? 'selected' : ''}`}
@@ -3689,12 +3800,6 @@ export default function App() {
                 )}
               </div>
             </section>
-
-            <PremiumInvite
-              premiumActive={premiumActive}
-              loading={checkoutPlan === 'monthly'}
-              onUpgrade={() => void startCheckout('monthly')}
-            />
 
             <details className="expert-disclosure">
               <summary>Ask Life Pulse · Optional second opinion</summary>
@@ -4026,6 +4131,18 @@ export default function App() {
                     <option value="all">All outcomes</option>
                     <option value="did">Completed</option>
                     <option value="missed">Missed</option>
+                  </select>
+                </label>
+                <label>Sealed date
+                  <input type="date" value={replayDateFilter} onChange={event => setReplayDateFilter(event.target.value)} />
+                </label>
+                <label>Time of day
+                  <select value={replayTimeFilter} onChange={event => setReplayTimeFilter(event.target.value as ReplayTimeFilter)}>
+                    <option value="all">Any time</option>
+                    <option value="morning">Morning · 5 AM–noon</option>
+                    <option value="afternoon">Afternoon · noon–5 PM</option>
+                    <option value="evening">Evening · 5–9 PM</option>
+                    <option value="night">Night · 9 PM–5 AM</option>
                   </select>
                 </label>
               </div>
