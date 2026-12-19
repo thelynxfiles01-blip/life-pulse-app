@@ -1,4 +1,4 @@
-import { mergeWeeklyPlanWindows } from './weeklyPlan';
+import { mergeWeeklyPlanWindows } from './weeklyPlan.js';
 
 type RecordValue = Record<string, unknown>;
 
