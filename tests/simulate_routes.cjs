@@ -37,7 +37,7 @@ const coreSyncCompiled = ts.transpileModule(fs.readFileSync(coreSyncPath, 'utf8'
 }).outputText;
 const coreSyncModule = { exports: {} };
 new Function('exports', 'module', 'require', coreSyncCompiled)(coreSyncModule.exports, coreSyncModule, request => {
-  if (request === './weeklyPlan') return weeklyPlanModule.exports;
+  if (request === './weeklyPlan' || request === './weeklyPlan.js') return weeklyPlanModule.exports;
   throw new Error(`Unexpected core-sync import in route simulation: ${request}`);
 });
 const compiled = ts.transpileModule(source, {
