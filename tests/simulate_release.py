@@ -308,7 +308,8 @@ def main():
           "first-use seal action appears only after there is a real move/challenge and no pending outcomes")
     check("isFirstUse && !(resetRequested && resetIntent)" not in APP and "first-reset-options" not in APP,
           "Today has no manual reset-intent chooser after the optional Pulse Moment")
-    check("Your first move is saved." in APP and "Your recovery move is ready." in APP and "Now try the move—not another planning session." in APP,
+    check("Your first move is saved." in APP and "Your recovery move is ready." in APP
+          and "Save the move if it fits, then go try it." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
     check("{isFirstUse ? 'Use this move' : 'Add'}" in APP and "Move saved. Go try it; when you return" in APP,
           "first move CTA and post-save feedback make the next behavior clear")
