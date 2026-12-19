@@ -234,8 +234,10 @@ def main():
 
     # Skeptic-first product invariants. These validate the implemented route/copy shapes,
     # not user comprehension or conversion; those require moderated tests.
-    check("Try the free reset" in LANDING and "pulse-moment" in LANDING and 'role="group"' in LANDING and "aria-pressed" in LANDING,
-          "landing page has an accessible interactive no-account day-recovery flow")
+    check("Try before signup" in LANDING and 'id="pulse-moment"' in LANDING
+          and 'role="group"' in LANDING and "aria-pressed" in LANDING
+          and "No-account Quick Reset" in LANDING,
+          "landing page has an accessible Pulse Moment and no-account recovery path")
     icon_import = re.search(r"import\s*\{([^}]+)\}\s*from ['\"]lucide-react['\"]", LANDING, re.S)
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
