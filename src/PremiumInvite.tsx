@@ -1,5 +1,6 @@
 import { ArrowRight, Sparkles } from 'lucide-react';
 import './PremiumInvite.css';
+import { formatPremiumPrice, usePremiumPricing } from './premiumPricing';
 
 type Props = {
   premiumActive: boolean;
@@ -9,6 +10,8 @@ type Props = {
 
 /** A single, emotional Premium invitation placed after the useful daily plan. */
 export default function PremiumInvite({ premiumActive, onUpgrade, loading = false }: Props) {
+  const premiumPricing = usePremiumPricing();
+  const monthlyPrice = formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode);
   if (premiumActive) return null;
 
   return (
@@ -21,7 +24,7 @@ export default function PremiumInvite({ premiumActive, onUpgrade, loading = fals
         <span className="premium-invite-proof">DEEP EXPERT · STRATEGY LAB · PERSONAL HISTORY REPLAY</span>
       </div>
       <button type="button" className="premium-invite-cta" onClick={onUpgrade} disabled={loading}>
-        {loading ? 'Opening secure checkout…' : 'Get my second mind · $7.99/month'}
+        {loading ? 'Opening secure checkout…' : `Get my second mind · ${monthlyPrice}/month`}
         {!loading && <ArrowRight size={17} />}
       </button>
     </section>

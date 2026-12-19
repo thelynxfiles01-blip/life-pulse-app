@@ -14,6 +14,7 @@ BALANCE_EVIDENCE = (ROOT / "src/balanceEvidence.ts").read_text()
 CORE_SYNC = (ROOT / "src/coreSync.ts").read_text()
 LANDING = (ROOT / "src/LandingPage.tsx").read_text()
 APP = (ROOT / "src/App.tsx").read_text()
+PRICING = (ROOT / "src/premiumPricing.ts").read_text()
 DAILY_HUB = (ROOT / "src/DailyCheckInHub.tsx").read_text()
 CONTINUITY = (ROOT / "src/continuity.ts").read_text()
 LIFE_HISTORY = (ROOT / "src/lifeHistory.ts").read_text()
@@ -246,11 +247,11 @@ def main():
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
     check("Your day went off track." in LANDING and "Recover what still matters." in LANDING
-          and "Premium · $7.99/mo" in LANDING and "free reset" in LANDING
+          and "monthlyPrice" in LANDING and "free reset" in LANDING
           and "Try before signup" in LANDING,
           "hero leads with the concrete off-track recovery problem and exposes no-account free and paid paths")
-    check('href="#premium">See Premium</a>' in LANDING and "Premium · $7.99/mo" in LANDING,
-          "day-one Premium entry point is visible from the first screen and its price is disclosed on the landing page")
+    check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium · {monthlyPrice}/mo" in LANDING,
+          "day-one Premium entry point is visible from the first screen and its live regional price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
           "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
     check(LANDING.count("question:") == 5,
@@ -258,8 +259,8 @@ def main():
     check(LANDING.find("lp-pulse-moment-wrap") < LANDING.find('id="quick-reset"') < LANDING.find('id="premium"')
           and "earnedBadgeIds" in APP and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
           "first-visit sequence delivers relief before action, then earned progress and weekly balance guidance")
-    check('id="premium"' in LANDING and 'href="#premium"' in LANDING and "$59.99/year" in LANDING,
-          "Premium pricing is reachable from the hero and shows both monthly and annual prices")
+    check('id="premium"' in LANDING and 'href="#premium"' in LANDING and "annualPrice}/year" in LANDING,
+          "Premium pricing is reachable from the hero and shows both live monthly and annual prices")
     check("lp-steps-four" in LANDING and "Reset" in LANDING and "Adjust" in LANDING,
           "landing explains the ongoing reset-record-learn-adapt loop")
     check("Try before signup" in LANDING and "NO ACCOUNT REQUIRED" in LANDING,
@@ -393,6 +394,15 @@ def main():
           and "typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : undefined" in API
           and "billing_address: billingAddress" in API,
           "checkout pre-fills the editable billing country from validated Cloudflare edge geolocation, never browser-supplied country")
+    check("path === '/api/pricing'" in API and "localized-prices" in API
+          and "supportedPremiumPriceCountries" in API and "Cache-Control': 'no-store'" in API,
+          "pricing endpoint reads Dodo product-specific by-country rules and prevents shared caching of geolocated quotes")
+    check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
+          and "countryLocales" in PRICING and "localized: false" in PRICING,
+          "browser formats Dodo quotes with currency-aware locale formatting and retains USD base fallbacks")
+    check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
+          and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
+          "public and in-app Premium prices are driven by geolocated product quotes instead of hardcoded dollars")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
           and "premium-open-loop" in APP and "THE DEEPER READ IS STILL HIDDEN" in APP,
           "Today avoids a broad Premium invitation and preserves the unanswered teaser instead")

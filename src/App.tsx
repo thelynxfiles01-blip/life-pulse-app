@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './lib/api';
+import { formatPremiumPrice, usePremiumPricing } from './premiumPricing';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
 import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
 import { calculateContinuity } from './continuity';
@@ -1023,6 +1024,9 @@ const tomorrowPlan = (
 };
 
 export default function App() {
+  const premiumPricing = usePremiumPricing();
+  const monthlyPrice = formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode);
+  const annualPrice = formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode);
   const initialHistory = getStoredHistory();
   const firstSealedDate = initialHistory
     .map(day => day.date)
@@ -4477,7 +4481,7 @@ export default function App() {
                     disabled={checkoutPlan === 'monthly'}
                     onClick={() => void startCheckout('monthly')}
                   >
-                    {checkoutPlan === 'monthly' ? 'Opening secure checkout…' : 'Unlock Deep Expert · $7.99/month'}
+                    {checkoutPlan === 'monthly' ? 'Opening secure checkout…' : `Unlock Deep Expert · ${monthlyPrice}/month`}
                   </button>
                 )}
                 <div className="premium-metrics">
@@ -4579,9 +4583,9 @@ export default function App() {
             {!premiumActive && (
               <section id="premium-plans" className="premium-plans premium-plans-modern">
                 <article className="glass plan-card featured premium-plan-card">
-                  <span className="plan-label">MONTHLY · $7.99</span>
+                  <span className="plan-label">MONTHLY · {monthlyPrice}</span>
                   <h3>Get a second mind on the decision that derailed your day.</h3>
-                  <strong>$7.99<span>/mo</span></strong>
+                  <strong>{monthlyPrice}<span>/mo</span></strong>
                   <p className="premium-plan-intro">Deep Expert challenges what you plan to park, what you need to protect and the next move that fits your real workload. Strategy Lab turns that reasoning into a testable plan; Pattern Replay gets more specific as evidence grows.</p>
                   <div className="plan-points">
                     <span>✓ Review today's actual tasks and trade-offs</span>
@@ -4589,22 +4593,22 @@ export default function App() {
                     <span>✓ Turn the answer into a testable strategy</span>
                   </div>
                   <button className="primary" disabled={checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
-                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : 'Start Premium Monthly'}
+                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
                   </button>
                 </article>
 
                 <article className="glass plan-card premium-plan-card">
-                  <span className="plan-label">ANNUAL · SAVE 37%</span>
+                  <span className="plan-label">ANNUAL</span>
                   <h3>Keep the deeper layer available across months.</h3>
-                  <strong>$59.99<span>/year</span></strong>
-                  <p className="premium-plan-intro">For people who want to keep the deeper interpretation available across months. $59.99 billed annually; cancel/manage through the linked billing portal when configured.</p>
+                  <strong>{annualPrice}<span>/year</span></strong>
+                  <p className="premium-plan-intro">For people who want to keep the deeper interpretation available across months. Billed annually; cancel or manage through the linked billing portal when configured.</p>
                   <div className="plan-points">
                     <span>✓ Turn scattered days into a clearer story</span>
                     <span>✓ See repeated friction before it repeats again</span>
                     <span>✓ Give tomorrow more than a blank checklist</span>
                   </div>
                   <button className="primary" disabled={checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
-                    {checkoutPlan === 'annual' ? 'Opening checkout…' : 'Start Premium Annual'}
+                    {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
                   </button>
                 </article>
               </section>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
+import { formatPremiumPrice, usePremiumPricing } from './premiumPricing';
 import { ANALYTICS_CONSENT_EVENT, trackMetric } from './analytics';
 import {
   Activity,
@@ -106,6 +107,9 @@ const faqs = [
 ];
 
 export default function LandingPage() {
+  const premiumPricing = usePremiumPricing();
+  const monthlyPrice = formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode);
+  const annualPrice = formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode);
   const [initialLandingProgress] = useState<SavedLandingProgress>(readLandingProgress);
   const [resetIntent, setResetIntent] = useState<ResetIntent | null>(initialLandingProgress.intent);
   const [nextMove, setNextMove] = useState('');
@@ -375,7 +379,7 @@ export default function LandingPage() {
               <div className="lp-reset-returning-actions">
                 <a className="lp-btn lp-btn-primary" href="/app">Open my planner <ArrowRight size={16} /></a>
                 <button className="lp-btn lp-btn-secondary" type="button" onClick={startFreshReset}>Start another reset <RotateCcw size={15} /></button>
-                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review · $7.99/mo</a>
+                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review · {monthlyPrice}/mo</a>
               </div>
             </div>
           )}
@@ -432,15 +436,15 @@ export default function LandingPage() {
               <div className="lp-price-top"><span>PREMIUM</span><span className="lp-best-value">DEEPER REASONING</span></div>
               <h3>Turn a difficult choice into a tested direction.</h3>
               <p>For a fuller review now, followed by learning from what actually happens.</p>
-              <div className="lp-price-amount">$7.99 <small>/ month</small></div>
-              <div className="lp-annual-note">Or $59.99/year · billed annually</div>
+              <div className="lp-price-amount">{monthlyPrice} <small>/ month</small></div>
+              <div className="lp-annual-note">Or {annualPrice}/year · billed annually</div>
               <ul>
                 <li><CheckCircle2 size={16} /> Deep Expert compares options and costs today</li>
                 <li><CheckCircle2 size={16} /> Clear recommendation: protect, park and first move</li>
                 <li><CheckCircle2 size={16} /> Editable seven-day Strategy Lab experiment</li>
                 <li><CheckCircle2 size={16} /> Replay and Monthly Direction Review from real records</li>
               </ul>
-              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium <ArrowRight size={16} /></a>
+              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium · {monthlyPrice}/mo <ArrowRight size={16} /></a>
               <small className="lp-price-disclaimer">Recurring subscription. Cancel or manage billing through the secure customer portal. AI requests have usage limits.</small>
             </article>
           </div>
@@ -458,7 +462,7 @@ export default function LandingPage() {
       <footer className="lp-footer lp-wrap">
         <a className="lp-wordmark" href="/" aria-label="Life Pulse home"><span className="lp-logo"><Activity size={20} /></span><span>life<span>pulse</span></span></a>
         <span>Feel lighter now. Build self-trust. Learn from real outcomes.</span>
-        <div><a href="/app">Open app</a><a href="#premium">Premium · $7.99/mo</a></div>
+        <div><a href="/app">Open app</a><a href="#premium">Premium · {monthlyPrice}/mo</a></div>
       </footer>
       <AnalyticsConsentNotice />
     </div>

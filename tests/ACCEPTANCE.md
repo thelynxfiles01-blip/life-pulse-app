@@ -23,7 +23,7 @@
 
 ## Public landing page / conversion path
 - [ ] `/` serves the public Life Pulse landing page; `/app` serves the planner.
-- [ ] The first screen names the off-track-day problem and recovery outcome in plain language; a visitor sees a free recovery CTA and the `$7.99/month` Premium price link without scrolling.
+- [ ] The first screen names the off-track-day problem and recovery outcome in plain language; a visitor sees a free recovery CTA and a Premium price link for the detected region without scrolling.
 - [ ] The four motivation cards follow the implemented sequence: pleasure/relief, status after a real win, hope from recorded outcomes, and protection when weekly history supports it.
 - [ ] A real completed move immediately shows its XP reward and updates the XP total before day sealing; the same XP is not counted a second time when the day is sealed.
 - [ ] A completed challenge displays its XP reward once after its required timer or self-check; sealing a real day displays the separate day-close bonus.
@@ -33,9 +33,9 @@
 - [ ] Shareable Pulse imagery may include a badge only after the badge is genuinely earned.
 - [ ] Copy does not imply overnight transformation, fabricated personal patterns, fake social proof, false urgency, or guaranteed revenue.
 - [ ] The loop explains why returning helps: reset, record, notice repeated patterns when evidence exists, and adapt.
-- [ ] Hero day-recovery flow works interactively without account/AI; the hero Premium link scrolls to pricing and the plan CTA opens `/app?tab=premium`, which shows both `$7.99/month` and `$59.99/year`.
+- [ ] Hero day-recovery flow works interactively without account/AI; the hero Premium link scrolls to pricing and the plan CTA opens `/app?tab=premium`, where each plan reflects its own active Dodo country rule or the USD base fallback.
 - [ ] Home explains the recurring value loop: one realistic move today, an evidence-based handoff for tomorrow, and weekly Balance. Free/Premium difference is visible without hunting through navigation.
-- [ ] Pricing matches configured Dodo product prices: $7.99/month and $59.99/year.
+- [ ] Premium monthly and annual prices match active by-country rules returned by their respective Dodo products for NG, IN, BD, PH, ID, ZA, BR and EG; a product without a matching rule keeps its USD base price.
 - [ ] Premium examples are marked as illustrative rather than real users, show evidence → cautious interpretation → experiment, and do not imply correlation proves cause.
 - [ ] Page explains the intended difference from a checklist without fabricated testimonials, user counts, or outcome guarantees.
 - [ ] Open Graph/title/description render, and the content remains readable on mobile.
