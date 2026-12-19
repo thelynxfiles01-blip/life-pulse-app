@@ -221,7 +221,7 @@ def main():
     check('[[env.preview.d1_databases]]' not in wrangler and 'REPLACE_WITH_D1_STAGING_DATABASE_ID' not in wrangler
           and 'database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"' not in wrangler.split('[env.preview.vars]')[1],
           "Preview has no invalid D1 placeholder and cannot inherit or reuse the production database")
-    check('if (!env.DB)' in API and 'Life Pulse Preview backend is disabled until an isolated Preview D1 database is configured.' in API,
+    check('const response = !env.DB' in API and 'Life Pulse Preview backend is disabled until an isolated Preview D1 database is configured.' in API,
           "Preview Pages Functions fail closed with a clear 503 when no isolated D1 binding exists")
     check('REPLACE_WITH_STAGING_FIREBASE_PROJECT_ID' in wrangler and 'REPLACE_WITH_DODO_TEST_PREMIUM_PRODUCT_ID' in wrangler and 'REPLACE_WITH_DODO_TEST_ANNUAL_PRODUCT_ID' in wrangler,
           "Preview runtime remains on staging Firebase and test-mode Dodo placeholders")
