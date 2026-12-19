@@ -370,10 +370,11 @@ def main():
           and "See what the deeper read adds" in APP
           and APP.index("Do this next") < APP.index("premium-open-loop"),
           "Today puts a concrete next move before the discreet evidence-based Premium open loop")
-    check("Life Pulse is using today's load and your recent evidence to decide what deserves attention first." in APP
+    check("const dailyOpenLoop = lifeCoverage.evidenceDays < 3" in APP
+          and "decision.action || 'Choose one meaningful move for today.'" in APP
           and "Nothing is inferred from days you missed." in APP
           and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
-          "the Today recommendation and tomorrow handoff are grounded in real evidence, with weekly Balance guidance")
+          "Today uses an evidence-gated open loop, a concrete Engine next move and honest weekly Balance coverage")
     check("A second mind for the choices that matter." in APP
           and "Deep Expert weighs your real options today. As your record grows, the guidance becomes more personal." in APP
           and "Pattern Replay gets more specific as evidence grows." in APP,
