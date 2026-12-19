@@ -249,8 +249,8 @@ def main():
           "day-one Premium entry point is visible from the first screen and its price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
           "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
-    check(LANDING.count("question:") == 4,
-          "landing FAQ is limited to four focused questions")
+    check(LANDING.count("question:") == 5,
+          "landing FAQ contains five focused questions")
     check(LANDING.find("lp-pulse-moment-wrap") < LANDING.find('id="quick-reset"') < LANDING.find('id="premium"')
           and "earnedBadgeIds" in APP and "Balance your week, not every minute." in APP,
           "first-visit sequence delivers relief before action, then earned progress and weekly balance guidance")
