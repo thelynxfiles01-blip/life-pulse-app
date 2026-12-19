@@ -218,10 +218,13 @@ def main():
     dev_vars_example = (ROOT / ".dev.vars.example").read_text()
     check("LIFE_PULSE_METRICS_ADMIN_KEY=" in dev_vars_example and "generate-a-long-random-value" not in dev_vars_example,
           "founder metrics example requires a private key rather than a weak shared placeholder")
-    check('[[env.preview.d1_databases]]' in wrangler and 'database_name = "life-pulse-staging"' in wrangler and 'REPLACE_WITH_D1_STAGING_DATABASE_ID' in wrangler,
-          "Preview has an isolated staging D1 binding instead of sharing the production DB")
+    check('[[env.preview.d1_databases]]' not in wrangler and 'REPLACE_WITH_D1_STAGING_DATABASE_ID' not in wrangler
+          and 'database_id = "0b645fb4-b244-4118-8389-0600ad41dccb"' not in wrangler.split('[env.preview.vars]')[1],
+          "Preview has no invalid D1 placeholder and cannot inherit or reuse the production database")
+    check('if (!env.DB)' in API and 'Life Pulse Preview backend is disabled until an isolated Preview D1 database is configured.' in API,
+          "Preview Pages Functions fail closed with a clear 503 when no isolated D1 binding exists")
     check('REPLACE_WITH_STAGING_FIREBASE_PROJECT_ID' in wrangler and 'REPLACE_WITH_DODO_TEST_PREMIUM_PRODUCT_ID' in wrangler and 'REPLACE_WITH_DODO_TEST_ANNUAL_PRODUCT_ID' in wrangler,
-          "Preview runtime clearly requires staging Firebase and test-mode Dodo IDs")
+          "Preview runtime remains on staging Firebase and test-mode Dodo placeholders")
     check((ROOT / ".env.example").exists() and (ROOT / ".dev.vars.example").exists() and ".env.example" in (ROOT / "START_HERE.md").read_text() and ".dev.vars.example" in (ROOT / "START_HERE.md").read_text(),
           "public Firebase build variables and local Pages secret examples are included for setup")
 
@@ -386,6 +389,9 @@ def main():
           "checkout refuses an ambiguous Dodo environment rather than silently defaulting to test")
     check("return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`" in API,
           "checkout success route returns to the planner Premium screen rather than the landing page")
+    check("request.cf?.country?.toUpperCase()" in API and "billing_address: billingAddress" in API
+          and "request.body" not in API,
+          "checkout pre-fills the editable billing country from Cloudflare edge geolocation, never browser-supplied country")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
           and "premium-open-loop" in APP and "THE DEEPER READ IS STILL HIDDEN" in APP,
           "Today avoids a broad Premium invitation and preserves the unanswered teaser instead")
