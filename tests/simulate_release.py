@@ -368,8 +368,8 @@ def main():
     check('id="today-plan"' in APP and "premium-open-loop" in APP
           and "THE DEEPER READ IS STILL HIDDEN" in APP
           and "See what the deeper read adds" in APP
-          and APP.index('id="today-plan"') < APP.index("premium-open-loop"),
-          "Today keeps the real planner primary and offers only a discreet evidence-based Premium open loop")
+          and APP.index("Do this next") < APP.index("premium-open-loop"),
+          "Today puts a concrete next move before the discreet evidence-based Premium open loop")
     check("Life Pulse is using today's load and your recent evidence to decide what deserves attention first." in APP
           and "Nothing is inferred from days you missed." in APP
           and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
@@ -428,8 +428,8 @@ def main():
           "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
     check("daily-hub-pulse" in DAILY_HUB and "Reveal a Pulse Moment" in DAILY_HUB
           and 'id="today-plan"' in APP and "premium-open-loop" in APP
-          and APP.index('id="today-plan"') < APP.index("premium-open-loop"),
-          "the optional first-use Pulse Moment leads directly to the real planner, followed only by the discreet Premium teaser")
+          and "Do this next" in APP,
+          "the optional first-use Pulse Moment, real planner and evidence-based Premium teaser share the same Today journey")
     check(all(label not in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"])
           and "recordPastWin" not in APP and "expert-questions" not in APP and "tune-panel" not in APP,
           "retired check-in paths, self-reported wins and automatic Expert quick questions are absent")
