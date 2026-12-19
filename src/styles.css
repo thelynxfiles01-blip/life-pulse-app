@@ -3433,7 +3433,8 @@ footer {
 .task-time-evidence { display: block; margin-top: 6px; color: #8299a7; font-size: 10px; line-height: 1.45; }
 .replay-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 13px 0; }
 .replay-filters label { display: grid; gap: 5px; color: #9fb5c2; font-size: 10px; font-weight: 800; }
-.replay-filters select { min-height: 40px; padding: 8px 11px; color: #e3f0f3; border: 1px solid rgba(150, 190, 207, .2); border-radius: 10px; background: #071521; }
+.replay-filters select, .replay-filters input { min-height: 40px; padding: 8px 11px; color: #e3f0f3; border: 1px solid rgba(150, 190, 207, .2); border-radius: 10px; background: #071521; }
+.replay-filters input { color-scheme: dark; }
 .replay-missions { display: grid; gap: 7px; margin: 13px 0; padding: 0; list-style: none; }
 .replay-mission { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 11px; border: 1px solid rgba(150, 190, 207, .12); border-radius: 11px; background: rgba(4, 14, 22, .4); }
 .replay-mission-lane { display: flex; align-items: center; gap: 5px; color: #9ce8cd; font-size: 10px; font-weight: 800; }
@@ -3465,7 +3466,7 @@ footer {
 .lp-lane-ribbon-list i { font-style: normal; }
 .lp-transformation { padding-block: 36px; border: 1px solid rgba(123, 215, 191, .12); border-radius: 24px; background: rgba(6, 18, 30, .32); }
 .lp-transformation .lp-section-heading { margin-bottom: 18px; }
-.lp-transformation-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.lp-transformation-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .lp-transformation-steps li { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 12px; border: 1px solid rgba(150, 190, 207, .12); border-radius: 13px; background: rgba(255,255,255,.025); }
 .lp-transformation-steps b { color: #83e7c4; font-size: 9px; letter-spacing: .1em; }
 .lp-transformation-steps strong { color: #e5f3f0; font-size: 11px; }
