@@ -33,14 +33,9 @@ AI_MONTHLY_REQUEST_LIMIT = "5000"
 AI_MAX_OUTPUT_TOKENS_FREE = "250"
 AI_MAX_OUTPUT_TOKENS_PREMIUM = "500"
 
-# Cloudflare Pages preview deployments are isolated from production.
-# Replace BOTH preview placeholders before testing preview deployments. Keep the
-# test Dodo product IDs and keys only in the Preview environment.
-[[env.preview.d1_databases]]
-binding = "DB"
-database_name = "life-pulse-staging"
-database_id = "REPLACE_WITH_D1_STAGING_DATABASE_ID"
-
+# Preview intentionally has no D1 binding until a separate staging database exists.
+# Never point Preview at the production database. The Pages Function returns 503
+# for API calls in Preview while the static landing/app preview remains deployable.
 [env.preview.vars]
 FIREBASE_PROJECT_ID = "REPLACE_WITH_STAGING_FIREBASE_PROJECT_ID"
 DODO_ENVIRONMENT = "test_mode"

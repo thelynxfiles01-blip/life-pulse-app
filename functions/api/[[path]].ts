@@ -1179,6 +1179,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     const productId = input.plan === 'annual' ? env.DODO_ANNUAL_PRODUCT_ID : env.DODO_PREMIUM_PRODUCT_ID;
     const origin = getAppBase(env, url.origin);
+    // Cloudflare's edge-derived country pre-fills Dodo's editable billing-country field.
+    // Never accept a country supplied in the browser body or trust a forwarded client header.
+    const countryCandidate: unknown = request.cf?.country;
+    const detectedCountry = typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : undefined;
+    const billingAddress = typeof detectedCountry === 'string' &&
+      /^[A-Z]{2}$/.test(detectedCountry) && detectedCountry !== 'XX' && detectedCountry !== 'T1'
+      ? { country: detectedCountry }
+      : undefined;
     try {
       const response = await fetch(`${dodoBase}/checkouts`, {
         method: 'POST',
@@ -1186,6 +1194,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         body: JSON.stringify({
           product_cart: [{ product_id: productId, quantity: 1 }],
           customer: authResult.email ? { email: authResult.email, name: authResult.name || undefined } : undefined,
+          ...(billingAddress ? { billing_address: billingAddress } : {}),
           metadata: { app_user_id: authResult.uid, plan: input.plan, ...(typeof input.visitorId === 'string' && metricUuidPattern.test(input.visitorId) ? { visitor_id: input.visitorId } : {}) },
           return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`,
         }),
@@ -1514,7 +1523,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
 export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   try {
-    const response = await handle(request, env);
+    // Preview has no isolated D1 binding until a dedicated staging database is provisioned.
+    // Fail closed rather than accidentally reaching for, or mutating, production data.
+    const response = !env.DB
+      ? error('Life Pulse Preview backend is disabled until an isolated Preview D1 database is configured.', 503)
+      : await handle(request, env);
     const headers = new Headers(response.headers);
     headers.set('Access-Control-Allow-Origin', new URL(request.url).origin);
     headers.set('Vary', 'Origin');

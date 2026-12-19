@@ -429,11 +429,26 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const authHeaders = { Authorization: `Bearer ${keyPair.token}` };
   const authHeadersUser4 = { Authorization: `Bearer ${user4Token.token}` };
   const request = (urlPath, options = {}) => new Request(`https://life-pulse.test${urlPath}`, options);
+  const requestFromCountry = (country, urlPath, options = {}) => {
+    const req = request(urlPath, options);
+    Object.defineProperty(req, 'cf', { value: { country }, configurable: true });
+    return req;
+  };
   const invoke = req => onRequest({ request: req, env, params: {}, waitUntil() {}, passThroughOnException() {} });
   const body = (obj) => JSON.stringify(obj);
   const tests = [];
   const check = (name, condition) => { assert.ok(condition, name); tests.push(name); console.log(`PASS  ${name}`); };
   let r;
+
+  const previewWithoutDatabase = await onRequest({
+    request: request('/api/pulse/feed'),
+    env: { ...env, DB: undefined },
+    params: {},
+    waitUntil() {},
+    passThroughOnException() {},
+  });
+  const previewDisabledBody = await previewWithoutDatabase.json();
+  check('Preview API fails closed when no isolated D1 database is configured and never falls through to production', previewWithoutDatabase.status === 503 && previewDisabledBody.error.includes('isolated Preview D1 database'));
 
   check('shared Life Pulse voice separates real evidence from invented history and uses a concrete next move', personalityModule.exports.lifePulseVoicePolicy.includes('recorded facts') && personalityModule.exports.lifePulseVoicePolicy.includes('one useful next move'));
   check('roast preference is bounded and can disable teasing while retaining the safe base voice', personalityModule.exports.normalizeRoastMode('sharp') === 'sharp' && personalityModule.exports.normalizeRoastMode('unknown') === 'playful' && personalityModule.exports.lifePulseRoastPolicy('off').includes('Do not roast or use teasing humor.'));
@@ -497,13 +512,13 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/dodo/checkout', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ plan: 'monthly' }) }));
   check('ambiguous Dodo environment fails closed instead of routing silently to test mode', r.status === 503 && calls.length === 0);
   env.DODO_ENVIRONMENT = savedDodoEnvironment;
-  r = await invoke(request('/api/dodo/checkout', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ plan: 'monthly' }) }));
+  r = await invoke(requestFromCountry('ng', '/api/dodo/checkout', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ plan: 'monthly', country: 'US' }) }));
   const checkout = await r.json();
-  check('valid monthly checkout returns a redirect to the in-app Premium route but does not grant Premium', r.status === 200 && checkout.checkoutUrl && DB.entitlements.size === 0 && calls[0].body.product_cart[0].product_id === 'pdt_monthly_test' && calls[0].body.metadata.app_user_id === 'sim-user-1' && calls[0].body.return_url === 'https://life-pulse.test/app?status=success&plan=monthly&tab=premium');
+  check('monthly checkout pre-fills Dodo with Cloudflare edge country, normalized to ISO uppercase, without trusting browser country input', r.status === 200 && checkout.checkoutUrl && DB.entitlements.size === 0 && calls[0].body.product_cart[0].product_id === 'pdt_monthly_test' && calls[0].body.billing_address.country === 'NG' && calls[0].body.metadata.app_user_id === 'sim-user-1' && calls[0].body.return_url === 'https://life-pulse.test/app?status=success&plan=monthly&tab=premium');
   r = await invoke(request('/api/premium/status', { headers: authHeaders }));
   check('checkout return alone leaves access Free until verified webhook', (await r.json()).level === 'free');
-  r = await invoke(request('/api/dodo/checkout', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ plan: 'annual' }) }));
-  check('annual checkout uses the distinct annual product ID and returns to the Premium screen', r.status === 200 && calls[1].body.product_cart[0].product_id === 'pdt_annual_test' && calls[1].body.metadata.plan === 'annual' && calls[1].body.return_url === 'https://life-pulse.test/app?status=success&plan=annual&tab=premium');
+  r = await invoke(requestFromCountry('T1', '/api/dodo/checkout', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ plan: 'annual' }) }));
+  check('annual checkout keeps the distinct product and omits unknown/Tor country codes rather than forcing a false billing location', r.status === 200 && calls[1].body.product_cart[0].product_id === 'pdt_annual_test' && !calls[1].body.billing_address && calls[1].body.metadata.plan === 'annual' && calls[1].body.return_url === 'https://life-pulse.test/app?status=success&plan=annual&tab=premium');
   r = await invoke(request('/api/dodo/portal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({}) }));
   check('billing portal cannot be opened before an entitlement has a verified customer link', r.status === 404 && calls.length === 2);
 
