@@ -445,7 +445,7 @@ def main():
     check(all(label not in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"])
           and "recordPastWin" not in APP and "expert-questions" not in APP and "tune-panel" not in APP,
           "retired check-in paths, self-reported wins and automatic Expert quick questions are absent")
-    seal_start = APP.index("const sealDay = () => {")
+    seal_start = APP.index("const sealDay = async () => {")
     seal_end = APP.index("\n  const buildWeek", seal_start)
     seal_action = APP[seal_start:seal_end]
     check(seal_action.index("if (pendingOutcomes") < seal_action.index("setSealCelebration(true)")
