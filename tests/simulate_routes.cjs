@@ -400,6 +400,19 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     if (url.includes('securetoken@system.gserviceaccount.com')) return Response.json({ keys: [keyPair.publicJwk] });
+    if (url.includes('/products/pdt_monthly_test/localized-prices')) {
+      return Response.json({ items: [
+        { amount: 690000, currency: 'NGN', country_code: 'NG', mode: 'by_country' },
+        { amount: 44900, currency: 'INR', country_code: 'IN', mode: 'by_country' },
+        { amount: 59900, currency: 'BDT', country_code: 'BD', mode: 'by_country' },
+        { amount: 32900, currency: 'PHP', country_code: 'PH', mode: 'by_country' },
+        { amount: 89000, currency: 'IDR', country_code: 'ID', mode: 'by_country' },
+        { amount: 8900, currency: 'ZAR', country_code: 'ZA', mode: 'by_country' },
+        { amount: 2790, currency: 'BRL', country_code: 'BR', mode: 'by_country' },
+        { amount: 24900, currency: 'EGP', country_code: 'EG', mode: 'by_country' },
+      ] });
+    }
+    if (url.includes('/products/pdt_annual_test/localized-prices')) return Response.json({ items: [] });
     if (url.includes('test.dodopayments.com/checkouts')) {
       calls.push({ url, body: JSON.parse(init.body) });
       return Response.json({ checkout_url: 'https://checkout.example.test/session', session_id: 'cs-test-1' });
@@ -436,6 +449,24 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   };
   const invoke = req => onRequest({ request: req, env, params: {}, waitUntil() {}, passThroughOnException() {} });
   const body = (obj) => JSON.stringify(obj);
+  const expectedLocalizedPrices = [
+    ['NG', 690000, 'NGN'], ['IN', 44900, 'INR'], ['BD', 59900, 'BDT'],
+    ['PH', 32900, 'PHP'], ['ID', 89000, 'IDR'], ['ZA', 8900, 'ZAR'],
+    ['BR', 2790, 'BRL'], ['EG', 24900, 'EGP'],
+  ];
+  for (const [country, amount, currency] of expectedLocalizedPrices) {
+    r = await invoke(requestFromCountry(country, '/api/pricing'));
+    const quote = await r.json();
+    check(`regional Premium price reads the configured Dodo ${country} rule`,
+      r.status === 200 && quote.countryCode === country
+      && quote.monthly.amount === amount && quote.monthly.currency === currency && quote.monthly.localized === true
+      && quote.annual.amount === 5999 && quote.annual.currency === 'USD' && quote.annual.localized === false);
+  }
+  r = await invoke(requestFromCountry('US', '/api/pricing'));
+  const unsupportedPrices = await r.json();
+  check('countries outside the eight configured markets use the USD base prices',
+    r.status === 200 && unsupportedPrices.countryCode === null
+    && unsupportedPrices.monthly.amount === 799 && unsupportedPrices.annual.amount === 5999);
   const tests = [];
   const check = (name, condition) => { assert.ok(condition, name); tests.push(name); console.log(`PASS  ${name}`); };
   let r;
