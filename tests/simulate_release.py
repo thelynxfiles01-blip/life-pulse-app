@@ -245,8 +245,8 @@ def main():
           and "Premium · $7.99/mo" in LANDING and "free reset" in LANDING
           and "Try before signup" in LANDING,
           "hero leads with the concrete off-track recovery problem and exposes no-account free and paid paths")
-    check('See Premium · $7.99/mo' in LANDING and 'href="#premium"' in LANDING,
-          "day-one Premium entry point is visible from the first landing screen")
+    check('href="#premium">See Premium</a>' in LANDING and "Premium · $7.99/mo" in LANDING,
+          "day-one Premium entry point is visible from the first screen and its price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
           "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
     check(LANDING.count("question:") == 4,
