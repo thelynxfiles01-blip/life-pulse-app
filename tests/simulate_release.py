@@ -252,7 +252,7 @@ def main():
     check(LANDING.count("question:") == 5,
           "landing FAQ contains five focused questions")
     check(LANDING.find("lp-pulse-moment-wrap") < LANDING.find('id="quick-reset"') < LANDING.find('id="premium"')
-          and "earnedBadgeIds" in APP and "Balance your week, not every minute." in APP,
+          and "earnedBadgeIds" in APP and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
           "first-visit sequence delivers relief before action, then earned progress and weekly balance guidance")
     check('id="premium"' in LANDING and 'href="#premium"' in LANDING and "$59.99/year" in LANDING,
           "Premium pricing is reachable from the hero and shows both monthly and annual prices")
@@ -296,7 +296,7 @@ def main():
           "intended emotional outcome is expressed as relief, agency and self-trust")
     check("Follow-through, not a grade of you" in APP and "Life Score" in APP,
           "Life Score is explicitly not framed as a whole-person worth score")
-    check("Balance your week, not every minute." in APP and "You do <b>not</b> need all seven every day." in APP,
+    check("You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP and "You do <b>not</b> need all seven every day." in APP,
           "Balance is described as weekly coverage rather than a seven-task daily quota")
     check("daily-hub-pulse" in DAILY_HUB and "id=\"today-plan\"" in APP and "const isFirstUse = tab === 'today' && !sealedToday" in APP,
           "fresh app sessions see an optional Pulse Moment and an immediately available first-move planner")
@@ -369,7 +369,7 @@ def main():
           "Today offers secure monthly Premium checkout only after the actual planner")
     check("Life Pulse is using today's load and your recent evidence to decide what deserves attention first." in APP
           and "Nothing is inferred from days you missed." in APP
-          and "Balance your week, not every minute." in APP,
+          and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
           "the Today recommendation and tomorrow handoff are grounded in real evidence, with weekly Balance guidance")
     check("A second mind for the choices that matter." in APP
           and "Deep Expert weighs your real options today. As your record grows, the guidance becomes more personal." in APP
