@@ -227,3 +227,129 @@ html {
   .mission-add-button { animation: none; }
   .mission-add-button { transition: none; }
 }
+
+/* Life Pulse readability system — calm, confident, and easy to read. */
+.lp-landing {
+  font-size: 16px;
+  text-rendering: optimizeLegibility;
+}
+
+.lp-landing .lp-nav-links { font-size: 14px; }
+.lp-landing .lp-nav-cta,
+.lp-landing .lp-btn { font-size: 15px; }
+.lp-landing .lp-eyebrow,
+.lp-landing .lp-price-top,
+.lp-landing .lp-step-top span,
+.lp-landing .lp-strip-label,
+.lp-landing .lp-preview-kicker,
+.lp-landing .lp-preview-task-head,
+.lp-landing .lp-status-pill { font-size: 12px; letter-spacing: .09em; }
+.lp-landing .lp-hero-lede { font-size: clamp(16px, 1.25vw, 18px); line-height: 1.75; }
+.lp-landing .lp-trust-row { font-size: 13px; color: #a3b4c2; }
+.lp-landing .lp-quiet-note { font-size: 13px; color: #98aaba; }
+.lp-landing .lp-preview-score-ring small,
+.lp-landing .lp-preview-score-copy small,
+.lp-landing .lp-preview-task small,
+.lp-landing .lp-preview-task > span:last-child,
+.lp-landing .lp-preview-insight small,
+.lp-landing .lp-preview-floating small { font-size: 12px; }
+.lp-landing .lp-preview-task strong,
+.lp-landing .lp-preview-insight strong,
+.lp-landing .lp-preview-floating strong { font-size: 13px; }
+.lp-landing .lp-strip-copy strong { font-size: 16px; }
+.lp-landing .lp-strip-copy span { font-size: 14px; line-height: 1.65; }
+.lp-landing .lp-step-card h3 { font-size: 20px; }
+.lp-landing .lp-step-card p,
+.lp-landing .lp-section-heading p,
+.lp-landing .lp-evidence-layout > div > p { font-size: 15px; line-height: 1.75; }
+.lp-landing .lp-evidence-cards h3 { font-size: 16px; }
+.lp-landing .lp-evidence-cards p { font-size: 14px; line-height: 1.7; }
+.lp-landing .lp-text-link { font-size: 14px; }
+.lp-landing .lp-best-value { font-size: 12px; }
+.lp-landing .lp-price-card h3 { font-size: 24px; line-height: 1.2; }
+.lp-landing .lp-price-card > p { font-size: 15px; line-height: 1.65; }
+.lp-landing .lp-price-amount small { font-size: 14px; }
+.lp-landing .lp-annual-note { font-size: 14px; }
+.lp-landing .lp-price-card li { font-size: 14px; line-height: 1.65; }
+.lp-landing .lp-price-disclaimer { font-size: 12px; line-height: 1.6; }
+.lp-landing .lp-pricing-honesty { font-size: 13px; line-height: 1.7; }
+.lp-landing .lp-faq-intro p { font-size: 15px; }
+.lp-landing .lp-faq-list summary { font-size: 15px; }
+.lp-landing .lp-faq-list details p { font-size: 14px; line-height: 1.7; }
+.lp-landing .lp-final-cta p { font-size: 14px; line-height: 1.65; }
+.lp-landing .lp-footer > span,
+.lp-landing .lp-footer > div { font-size: 13px; }
+
+@media (max-width: 760px) {
+  .lp-landing .lp-nav-cta { font-size: 14px; }
+  .lp-landing .lp-hero-lede { font-size: 16px; }
+  .lp-landing .lp-trust-row { font-size: 13px; }
+  .lp-landing .lp-strip-label { font-size: 11px; }
+  .lp-landing .lp-strip-copy strong { font-size: 15px; }
+  .lp-landing .lp-strip-copy span { font-size: 13px; }
+  .lp-landing .lp-price-card > p,
+  .lp-landing .lp-price-card li { font-size: 14px; }
+}
+
+/* The planner uses the same readable type scale as the public landing page. */
+.app p,
+.app li { font-size: max(14px, 1em); line-height: 1.65; }
+.app small,
+.app .micro,
+.app .eyebrow,
+.app .pill,
+.app .mode-chip,
+.app .challenge-badge,
+.app .account-status,
+.app .account-identity small,
+.app .donut-core span,
+.app .lane-top span,
+.app .lane-card small,
+.app .mini-score span,
+.app .progress-meta,
+.app .task-locked,
+.app .muted,
+.app .signal-line,
+.app .local-clock,
+.app .seal-timezone-note,
+.app .composer-nudge,
+.app .premium-invite-proof,
+.app .daily-hub-lanes span { font-size: 12px !important; line-height: 1.5; }
+.app .top-actions button,
+.app .account-button,
+.app .primary,
+.app .secondary { font-size: 14px; }
+.app .task-copy span,
+.app .strategy-apply-row p,
+.app .daily-plan-guidance p,
+.app .daily-plan-guidance small,
+.app .daily-hub-pulse p { font-size: 14px !important; line-height: 1.6; }
+.app .daily-hub-lanes span { min-height: 32px; padding: 6px 10px; }
+.app .premium-invite-proof { letter-spacing: .08em; }
+
+/* A compact, readable consent panel must not dominate the first screen. */
+.lp-analytics-consent {
+  max-width: min(1100px, calc(100vw - 32px));
+  padding: 15px 18px;
+  gap: 18px;
+}
+.lp-analytics-consent-copy strong { font-size: 16px; line-height: 1.35; }
+.lp-analytics-consent-copy p { font-size: 14px; line-height: 1.55; }
+.lp-analytics-consent-copy details { margin-top: 7px; color: #c3d0df; }
+.lp-analytics-consent-copy details summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.lp-analytics-consent-copy details p { margin-top: 6px; }
+.lp-analytics-consent-actions button { min-height: 44px; padding: 10px 15px; font-size: 14px; }
+.lp-analytics-manage { font-size: 12px; padding: 8px 11px; }
+
+@media (max-width: 700px) {
+  .lp-analytics-consent {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+    padding: 14px;
+  }
+  .lp-analytics-consent-copy p { font-size: 13px; }
+  .lp-analytics-consent-actions button { min-height: 46px; font-size: 13px; }
+}
+
