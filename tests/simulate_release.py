@@ -175,7 +175,7 @@ def main():
     check("path === '/api/pulse/feed'" in API and "INSERT INTO pulse_feed" in API and "shared:pulse-feed" in API
           and "generated: false" in API,
           "the shared daily feed is cached and metered, with an explicit non-AI fallback state")
-    check("history.length >= 3 && hasRecordedLaneActivity" in APP
+    check("days.length >= 3 && hasRecordedLaneActivity" in APP
           and "const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0)" in APP
           and "const measuredBalance = getRecordedBalance(history)" in APP
           and "history.length < 3 || !history.some(day => day.areas.some(area => LIFE_AREAS.includes(area as typeof LIFE_AREAS[number])))" in BALANCE_EVIDENCE
