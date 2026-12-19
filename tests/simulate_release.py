@@ -365,9 +365,11 @@ def main():
           "first-use screen hides the weekly signal footer and reflection until the visitor is ready")
     check("isFirstUse ? 'Start from where you are.'" in APP and "ONE REAL MOVE · NO ACCOUNT NEEDED" in APP and "{isFirstUse ? (" in APP,
           "first-use header uses clear language and hides navigation/account prompts until the first move is saved")
-    check("<PremiumInvite" in APP and "onUpgrade={() => void startCheckout('monthly')}" in APP
-          and APP.index('id="today-plan"') < APP.index("<PremiumInvite"),
-          "Today offers secure monthly Premium checkout only after the actual planner")
+    check('id="today-plan"' in APP and "premium-open-loop" in APP
+          and "THE DEEPER READ IS STILL HIDDEN" in APP
+          and "See what the deeper read adds" in APP
+          and APP.index('id="today-plan"') < APP.index("premium-open-loop"),
+          "Today keeps the real planner primary and offers only a discreet evidence-based Premium open loop")
     check("Life Pulse is using today's load and your recent evidence to decide what deserves attention first." in APP
           and "Nothing is inferred from days you missed." in APP
           and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
@@ -382,8 +384,9 @@ def main():
           "checkout refuses an ambiguous Dodo environment rather than silently defaulting to test")
     check("return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`" in API,
           "checkout success route returns to the planner Premium screen rather than the landing page")
-    check("premium-home-signal" not in APP and "<PremiumInvite" in APP,
-          "Today uses the concise after-planner Premium invitation instead of a duplicate explanation panel")
+    check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
+          and "premium-open-loop" in APP and "THE DEEPER READ IS STILL HIDDEN" in APP,
+          "Today avoids a broad Premium invitation and preserves the unanswered teaser instead")
     check("askExpert(expertDraft, true)" in APP and "askExpert(decisionRoomDraft)" in APP
           and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : ''" in APP,
           "Expert forms pass question text explicitly without event-shaped handler arguments")
@@ -424,9 +427,9 @@ def main():
     check("outcome: task.outcome" in APP and "conversationSummary" in API and "slice(0, 30)" in API,
           "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
     check("daily-hub-pulse" in DAILY_HUB and "Reveal a Pulse Moment" in DAILY_HUB
-          and 'id="today-plan"' in APP and "<PremiumInvite" in APP
-          and APP.index('id="today-plan"') < APP.index("<PremiumInvite"),
-          "the optional first-use Pulse Moment leads directly to the real planner and the Premium invite follows it")
+          and 'id="today-plan"' in APP and "premium-open-loop" in APP
+          and APP.index('id="today-plan"') < APP.index("premium-open-loop"),
+          "the optional first-use Pulse Moment leads directly to the real planner, followed only by the discreet Premium teaser")
     check(all(label not in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"])
           and "recordPastWin" not in APP and "expert-questions" not in APP and "tune-panel" not in APP,
           "retired check-in paths, self-reported wins and automatic Expert quick questions are absent")
