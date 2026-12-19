@@ -420,8 +420,13 @@ def main():
           and "onClick={() => void startCheckout('monthly')}" in APP
           and "onClick={() => void startCheckout('annual')}" in APP,
           "Premium keeps the Decision Room, direct plan checkout and pricing without redundant static promo sections")
-    check("const synced = await syncAccountMemory(user)" in APP and "Premium checkout was paused because your existing Life Pulse could not be backed up yet" in APP,
-          "existing local progress must sync successfully before a newly authenticated checkout proceeds")
+    account_submit = APP[APP.find("const submitAccount"):APP.find("const scenarios")]
+    account_sync = account_submit.find("const synced = await syncAccountMemory(user)")
+    sync_guard = account_submit.find("if (!synced)", account_sync)
+    checkout_after_sync = account_submit.find("if (checkout)", sync_guard)
+    check(account_sync >= 0 and sync_guard > account_sync and "return;" in account_submit[sync_guard:checkout_after_sync]
+          and checkout_after_sync > sync_guard and "await executeCheckout(checkout)" in account_submit[checkout_after_sync:],
+          "newly authenticated checkout is held until account memory sync succeeds")
     check("pulseNeedMessages" in LANDING and "A confidence boost" in LANDING and "A moment of joy" in LANDING,
           "first Pulse Moment allows a one-tap user-selected emotional need")
     check("new URL('/app', window.location.origin).toString()" in APP and "OPEN YOUR PLANNER" in APP and "url: plannerUrl" in APP and "navigator.canShare(shareData)" in APP,
