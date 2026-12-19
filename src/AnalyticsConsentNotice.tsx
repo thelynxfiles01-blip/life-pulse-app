@@ -47,13 +47,20 @@ export default function AnalyticsConsentNotice() {
   return (
     <aside className="lp-analytics-consent" aria-label="Optional pseudonymous usage measurement">
       <div className="lp-analytics-consent-copy">
-        <strong>Help us measure what actually helps.</strong>
+        <strong>Help Life Pulse measure what actually helps.</strong>
         <p>
-          Optional measurement uses a random browser ID to count visits, Pulse moments, planner actions,
-          returns and confirmed subscriptions. It does not collect task text, reflections, mood, email,
-          account ID or IP address. Events are stored as daily totals and anonymous browser records.
-          You can turn measurement off at any time; daily totals already counted remain, while your pseudonymous visitor record is deleted when the opt-out request reaches the server.
+          Optional analytics counts visits and product actions with a random browser ID. It does not
+          collect your task text, reflections, mood, email, account ID or IP address.
         </p>
+        <details>
+          <summary>What is counted and how can I opt out?</summary>
+          <p>
+            We count visits, Pulse moments, planner actions, returns and confirmed subscriptions.
+            Events are stored as daily totals and anonymous browser records. You can turn measurement
+            off at any time. Daily totals already counted remain; your pseudonymous visitor record is
+            deleted when the opt-out request reaches the server.
+          </p>
+        </details>
       </div>
       <div className="lp-analytics-consent-actions">
         {choice === 'accepted'
