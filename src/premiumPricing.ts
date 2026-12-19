@@ -70,7 +70,7 @@ export function formatPremiumPrice(quote: PremiumPriceQuote, countryCode: string
   const locale = countryCode ? countryLocales[countryCode] || 'en-US' : 'en-US';
   try {
     const currencyFormat = new Intl.NumberFormat(locale, { style: 'currency', currency: quote.currency });
-    const digits = currencyFormat.resolvedOptions().maximumFractionDigits;
+    const digits = currencyFormat.resolvedOptions().maximumFractionDigits ?? 2;
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: quote.currency,
