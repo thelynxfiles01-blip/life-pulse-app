@@ -1181,7 +1181,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const origin = getAppBase(env, url.origin);
     // Cloudflare's edge-derived country pre-fills Dodo's editable billing-country field.
     // Never accept a country supplied in the browser body or trust a forwarded client header.
-    const detectedCountry = request.cf?.country?.toUpperCase();
+    const countryCandidate: unknown = request.cf?.country;
+    const detectedCountry = typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : undefined;
     const billingAddress = typeof detectedCountry === 'string' &&
       /^[A-Z]{2}$/.test(detectedCountry) && detectedCountry !== 'XX' && detectedCountry !== 'T1'
       ? { country: detectedCountry }
