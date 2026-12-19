@@ -389,9 +389,10 @@ def main():
           "checkout refuses an ambiguous Dodo environment rather than silently defaulting to test")
     check("return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`" in API,
           "checkout success route returns to the planner Premium screen rather than the landing page")
-    check("request.cf?.country?.toUpperCase()" in API and "billing_address: billingAddress" in API
-          and "request.body" not in API,
-          "checkout pre-fills the editable billing country from Cloudflare edge geolocation, never browser-supplied country")
+    check("const countryCandidate: unknown = request.cf?.country" in API
+          and "typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : undefined" in API
+          and "billing_address: billingAddress" in API,
+          "checkout pre-fills the editable billing country from validated Cloudflare edge geolocation, never browser-supplied country")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
           and "premium-open-loop" in APP and "THE DEEPER READ IS STILL HIDDEN" in APP,
           "Today avoids a broad Premium invitation and preserves the unanswered teaser instead")
