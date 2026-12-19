@@ -11,6 +11,7 @@ import sqlite3
 ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "functions/api/[[path]].ts").read_text()
 BALANCE_EVIDENCE = (ROOT / "src/balanceEvidence.ts").read_text()
+CORE_SYNC = (ROOT / "src/coreSync.ts").read_text()
 LANDING = (ROOT / "src/LandingPage.tsx").read_text()
 APP = (ROOT / "src/App.tsx").read_text()
 DAILY_HUB = (ROOT / "src/DailyCheckInHub.tsx").read_text()
@@ -406,8 +407,11 @@ def main():
           "returning visitors bypass the completed recovery walkthrough and can reopen the process only when desired")
     check("resetCompletedAt ? '/app' : '#quick-reset'" in LANDING and "const plannerHref" in LANDING and ": '/app?mode=reset'" in LANDING,
           "returning visitor calls-to-action open the planner instead of restarting the landing reset")
-    check("landingProgress: read('life-pulse-landing-progress-v1'" in APP and "write('life-pulse-landing-progress-v1'" in APP and "const landingProgress = localCompletion" in APP,
-          "landing completion marker follows the authenticated account through the existing D1 memory sync")
+    check("landingProgress: read('life-pulse-landing-progress-v1'" in APP
+          and "write('life-pulse-landing-progress-v1', { intent, minutes, completedAt })" in APP
+          and "const remoteLanding = isRecord(remote.landingProgress)" in CORE_SYNC
+          and "merged.landingProgress = localTime > remoteTime ? localLanding : remoteLanding" in CORE_SYNC,
+          "landing completion marker is included in account sync and merged by its real completion timestamp")
     check('className="lp-section lp-wrap lp-how-it-works" id="how-it-works">' in LANDING and "A short loop. No daily attendance rule." in LANDING,
           "the four-step explainer is collapsed by default so visitors can act before reading the long explanation")
     check("premium-decision-room" in APP and 'id="premium-plans"' in APP
