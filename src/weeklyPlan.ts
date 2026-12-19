@@ -196,7 +196,7 @@ export function adjustWeeklyPlanAllocation(
       ...allocation,
       adjustedMissionDescription: text,
       adjustedAt,
-      outcome: 'adjusted',
+      outcome: 'adjusted' as const,
     };
   });
   return changed ? { ...plan, allocations } : plan;

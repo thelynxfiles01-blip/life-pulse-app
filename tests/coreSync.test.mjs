@@ -9,7 +9,14 @@ const remote = {
   xpLedger: { total: 40, rewardedTaskIds: ['task-1'], rewardedChallengeKeys: [], sealedDates: ['2026-12-01'] },
   earnedBadgeIds: ['first-move'],
   weekPlan: ['ACTION: Complete a protected move.'],
-  weekPlanWindow: { id: 'plan-1', createdAt: '2026-12-01T10:00:00Z' },
+  weekPlanWindow: {
+    id: 'plan-1',
+    createdAt: '2026-12-01T10:00:00Z',
+    expiresAt: '2026-12-08T10:00:00.000Z',
+    timezone: 'Africa/Lagos',
+    startDate: '2026-12-01',
+    strategyVersion: 2,
+  },
 };
 
 const emptyLocal = mergeCoreSnapshots({ tasks: [], history: [], updatedAt: new Date().toISOString() }, remote);

@@ -22,13 +22,24 @@ const personalityCompiled = ts.transpileModule(personalitySource, {
 }).outputText;
 const personalityModule = { exports: {} };
 new Function('exports', 'module', personalityCompiled)(personalityModule.exports, personalityModule);
+const weeklyPlanPath = path.join(root, 'src', 'weeklyPlan.ts');
+const weeklyPlanCompiled = ts.transpileModule(fs.readFileSync(weeklyPlanPath, 'utf8'), {
+  fileName: weeklyPlanPath,
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const weeklyPlanModule = { exports: {} };
+new Function('exports', 'module', weeklyPlanCompiled)(weeklyPlanModule.exports, weeklyPlanModule);
+
 const coreSyncPath = path.join(root, 'src', 'coreSync.ts');
 const coreSyncCompiled = ts.transpileModule(fs.readFileSync(coreSyncPath, 'utf8'), {
   fileName: coreSyncPath,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 const coreSyncModule = { exports: {} };
-new Function('exports', 'module', coreSyncCompiled)(coreSyncModule.exports, coreSyncModule);
+new Function('exports', 'module', 'require', coreSyncCompiled)(coreSyncModule.exports, coreSyncModule, request => {
+  if (request === './weeklyPlan' || request === './weeklyPlan.js') return weeklyPlanModule.exports;
+  throw new Error(`Unexpected core-sync import in route simulation: ${request}`);
+});
 const compiled = ts.transpileModule(source, {
   fileName: sourcePath,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
