@@ -155,10 +155,12 @@ def main():
           "Deep Expert route is gated by server-side active Premium entitlement")
     check("AI_MONTHLY_REQUEST_LIMIT" in API and "reserved_cost_usd" in API and "estimated_cost_usd = estimated_cost_usd + ?" in API,
           "global monthly attempts and conservative cost reservation are implemented")
-    check("estimateAttemptCost(env, { ...estimatedTokens, provider: 'Groq' })" in API
-          and "estimateAttemptCost(env, { ...estimatedTokens, provider: 'GonkaRouter' })" in API
-          and "result.providerAttempts.reduce" in API,
-          "AI budget and actual cost estimates account for each configured provider attempt separately")
+    check("estimateAttemptCost(env, { ...estimatedTokens, provider: 'Groq', model:" in API
+          and "estimateAttemptCost(env, { ...estimatedTokens, provider: 'GonkaRouter', model:" in API
+          and "result.providerAttempts.reduce((sum, attempt) => sum + estimateAttemptCost(env, attempt), 0)" in API
+          and "const groqCalls = result.providerAttempts.filter(attempt => attempt.provider === 'Groq').length" in API
+          and "const gonkaCalls = result.providerAttempts.filter(attempt => attempt.provider === 'GonkaRouter').length" in API,
+          "AI budget reserves each configured provider and reconciles actual cost and per-provider call counts")
     check("payment.failed" in API and "payment.succeeded" in API and "if (isPaymentEvent)" in API and "statusIsInactive" in API,
           "payment-attempt events are separated from subscription lifecycle revocation")
     check("request.headers.get('webhook-id')" in API and "Webhook body must be a JSON object" in API
