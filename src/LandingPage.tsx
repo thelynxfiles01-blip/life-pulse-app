@@ -397,16 +397,15 @@ export default function LandingPage() {
 
         <section className="lp-section lp-wrap lp-transformation" aria-labelledby="lp-transformation-title">
           <div className="lp-section-heading">
-            <div className="lp-eyebrow">FROM TODAY'S DECISIONS TO A BETTER SEVEN DAYS</div>
-            <h2 id="lp-transformation-title">Progress should come with receipts.</h2>
-            <p>Life Pulse uses the actions and outcomes you record—not invented scores, schedules or personal patterns.</p>
+            <div className="lp-eyebrow">RELIEF FIRST · PROGRESS WITH RECEIPTS · PROTECTION WITH EVIDENCE</div>
+            <h2 id="lp-transformation-title">Feel lighter now. See what your progress is building.</h2>
+            <p>Life Pulse moves from an immediate reset to earned confidence, a believable next week and protection based only on what your sealed history can support.</p>
           </div>
           <ol className="lp-transformation-steps">
-            <li><b>01</b><strong>Recognise</strong><span>Record what you actually did.</span></li>
-            <li><b>02</b><strong>Notice coverage</strong><span>See which life lanes received attention.</span></li>
-            <li><b>03</b><strong>Spot friction</strong><span>Look for repetition only when evidence supports it.</span></li>
-            <li><b>04</b><strong>Choose direction</strong><span>Build a manageable, personal next week.</span></li>
-            <li><b>05</b><strong>Measure change</strong><span>Compare the next decisions with what happened.</span></li>
+            <li><b>01 · RELIEF</b><strong>Start lighter</strong><span>Get a quick, no-account reset before turning the day into another project.</span></li>
+            <li><b>02 · EARNED STATUS</b><strong>Progress you can prove</strong><span>Real completed moves earn XP, badges and milestones. No fake ranks.</span></li>
+            <li><b>03 · HOPE</b><strong>See a workable way forward</strong><span>Your next direction grows from actual outcomes—not generic promises.</span></li>
+            <li><b>04 · PROTECTION</b><strong>Catch quiet drift</strong><span>Life Pulse raises a concern only when enough sealed evidence supports the signal.</span></li>
           </ol>
         </section>
 
