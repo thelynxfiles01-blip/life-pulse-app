@@ -406,7 +406,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
         { amount: 44900, currency: 'INR', country_code: 'IN', mode: 'by_country' },
         { amount: 59900, currency: 'BDT', country_code: 'BD', mode: 'by_country' },
         { amount: 32900, currency: 'PHP', country_code: 'PH', mode: 'by_country' },
-        { amount: 89000, currency: 'IDR', country_code: 'ID', mode: 'by_country' },
+        { amount: 8900000, currency: 'IDR', country_code: 'ID', mode: 'by_country' },
         { amount: 8900, currency: 'ZAR', country_code: 'ZA', mode: 'by_country' },
         { amount: 2790, currency: 'BRL', country_code: 'BR', mode: 'by_country' },
         { amount: 24900, currency: 'EGP', country_code: 'EG', mode: 'by_country' },
@@ -455,7 +455,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   let r;
   const expectedLocalizedPrices = [
     ['NG', 690000, 'NGN'], ['IN', 44900, 'INR'], ['BD', 59900, 'BDT'],
-    ['PH', 32900, 'PHP'], ['ID', 89000, 'IDR'], ['ZA', 8900, 'ZAR'],
+    ['PH', 32900, 'PHP'], ['ID', 8900000, 'IDR'], ['ZA', 8900, 'ZAR'],
     ['BR', 2790, 'BRL'], ['EG', 24900, 'EGP'],
   ];
   for (const [country, amount, currency] of expectedLocalizedPrices) {
