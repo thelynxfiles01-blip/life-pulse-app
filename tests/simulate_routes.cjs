@@ -449,6 +449,10 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   };
   const invoke = req => onRequest({ request: req, env, params: {}, waitUntil() {}, passThroughOnException() {} });
   const body = (obj) => JSON.stringify(obj);
+
+  const tests = [];
+  const check = (name, condition) => { assert.ok(condition, name); tests.push(name); console.log(`PASS  ${name}`); };
+  let r;
   const expectedLocalizedPrices = [
     ['NG', 690000, 'NGN'], ['IN', 44900, 'INR'], ['BD', 59900, 'BDT'],
     ['PH', 32900, 'PHP'], ['ID', 89000, 'IDR'], ['ZA', 8900, 'ZAR'],
@@ -467,9 +471,6 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('countries outside the eight configured markets use the USD base prices',
     r.status === 200 && unsupportedPrices.countryCode === null
     && unsupportedPrices.monthly.amount === 799 && unsupportedPrices.annual.amount === 5999);
-  const tests = [];
-  const check = (name, condition) => { assert.ok(condition, name); tests.push(name); console.log(`PASS  ${name}`); };
-  let r;
 
   const previewWithoutDatabase = await onRequest({
     request: request('/api/pulse/feed'),
