@@ -10,6 +10,7 @@ import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "functions/api/[[path]].ts").read_text()
+BALANCE_EVIDENCE = (ROOT / "src/balanceEvidence.ts").read_text()
 LANDING = (ROOT / "src/LandingPage.tsx").read_text()
 APP = (ROOT / "src/App.tsx").read_text()
 DAILY_HUB = (ROOT / "src/DailyCheckInHub.tsx").read_text()
@@ -175,10 +176,11 @@ def main():
           and "generated: false" in API,
           "the shared daily feed is cached and metered, with an explicit non-AI fallback state")
     check("history.length >= 3 && hasRecordedLaneActivity" in APP
-          and "history.length >= 3 && history.some(day => day.areas.length > 0)" in APP
-          and "measuredBalance = balanceEvidenceReady ? life.balance : null" in APP
+          and "const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0)" in APP
+          and "const measuredBalance = getRecordedBalance(history)" in APP
+          and "history.length < 3 || !history.some(day => day.areas.some(area => LIFE_AREAS.includes(area as typeof LIFE_AREAS[number])))" in BALANCE_EVIDENCE
           and "not measured yet; no sealed-day evidence" in API,
-          "Balance and historical lane claims require recorded evidence, and AI is told when Balance is not measured")
+          "Balance and historical lane claims require at least three sealed days with recorded lane evidence, and AI is told when Balance is not measured")
     check("data.subscription_ids" in API and "data.is_multi_subscription === true" in API and "paymentSubscriptionIds.length > 1" in API and "new Set(allPaymentReferences).size > 1" in API,
           "Dodo top-level Payment subscription IDs fail closed for multiple or conflicting references")
     check("past_due_ends_at" in API and "hasPremiumAccess" in API and "graceEnd > now" in API,
