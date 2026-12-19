@@ -233,6 +233,69 @@ function getDodoBase(env: Env) {
   if (env.DODO_ENVIRONMENT === 'test_mode') return 'https://test.dodopayments.com';
   return null;
 }
+
+type DodoLocalizedPriceRule = { countryCode: string; amount: number; currency: string };
+type DodoLocalizedPriceRules = { monthly: DodoLocalizedPriceRule[]; annual: DodoLocalizedPriceRule[] };
+type DodoLocalizedPriceCache = { key: string; expiresAt: number; rules: DodoLocalizedPriceRules };
+const supportedPremiumPriceCountries = new Set(['NG', 'IN', 'BD', 'PH', 'ID', 'ZA', 'BR', 'EG']);
+let dodoLocalizedPriceCache: DodoLocalizedPriceCache | null = null;
+let dodoLocalizedPricePending: { key: string; promise: Promise<DodoLocalizedPriceRules> } | null = null;
+
+async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase: string): Promise<DodoLocalizedPriceRule[]> {
+  try {
+    const response = await fetch(`${dodoBase}/products/${encodeURIComponent(productId)}/localized-prices`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`, Accept: 'application/json' },
+    });
+    if (!response.ok) return [];
+    const payload = await response.json() as { items?: unknown; data?: unknown } | unknown[];
+    const items = Array.isArray(payload) ? payload
+      : Array.isArray((payload as { items?: unknown }).items) ? (payload as { items: unknown[] }).items
+      : Array.isArray((payload as { data?: unknown }).data) ? (payload as { data: unknown[] }).data
+      : [];
+    return items.flatMap(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+      const row = item as Record<string, unknown>;
+      const countryCode = typeof row.country_code === 'string' ? row.country_code.toUpperCase() : '';
+      const currency = typeof row.currency === 'string' ? row.currency.toUpperCase() : '';
+      if (!supportedPremiumPriceCountries.has(countryCode)
+        || !/^[A-Z]{3}$/.test(currency)
+        || !Number.isSafeInteger(row.amount) || Number(row.amount) <= 0
+        || (row.mode !== undefined && row.mode !== 'by_country')) return [];
+      return [{ countryCode, amount: Number(row.amount), currency }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceRules> {
+  const dodoBase = getDodoBase(env);
+  if (!dodoBase || !env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) {
+    return { monthly: [], annual: [] };
+  }
+  const key = [dodoBase, env.DODO_PREMIUM_PRODUCT_ID, env.DODO_ANNUAL_PRODUCT_ID].join('|');
+  if (dodoLocalizedPriceCache?.key === key && dodoLocalizedPriceCache.expiresAt > Date.now()) {
+    return dodoLocalizedPriceCache.rules;
+  }
+  if (dodoLocalizedPricePending?.key === key) return dodoLocalizedPricePending.promise;
+
+  const promise = (async () => {
+    const [monthly, annual] = await Promise.all([
+      readDodoLocalizedPriceRules(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase),
+      readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
+    ]);
+    const rules = { monthly, annual };
+    dodoLocalizedPriceCache = { key, expiresAt: Date.now() + 5 * 60 * 1000, rules };
+    return rules;
+  })();
+  dodoLocalizedPricePending = { key, promise };
+  try {
+    return await promise;
+  } finally {
+    if (dodoLocalizedPricePending?.promise === promise) dodoLocalizedPricePending = null;
+  }
+}
 function getAppBase(env: Env, fallback: string) { return (env.LIFE_PULSE_APP_URL || fallback).replace(/\/+$/, ''); }
 function planForProduct(productId: string | undefined, env: Env): 'monthly' | 'annual' | null {
   if (productId && env.DODO_PREMIUM_PRODUCT_ID && productId === env.DODO_PREMIUM_PRODUCT_ID) return 'monthly';
@@ -601,6 +664,25 @@ async function handle(request: Request, env: Env): Promise<Response> {
   const path = url.pathname;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': url.origin, 'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS', 'Access-Control-Allow-Headers': 'Authorization,Content-Type', 'Access-Control-Max-Age': '86400' } });
   if (!path.startsWith('/api/')) return error('Not found.', 404);
+
+  if (path === '/api/pricing' && request.method === 'GET') {
+    const countryCandidate: unknown = request.cf?.country;
+    const candidate = typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : '';
+    const countryCode = /^[A-Z]{2}$/.test(candidate) && candidate !== 'XX' && candidate !== 'T1'
+      && supportedPremiumPriceCountries.has(candidate) ? candidate : null;
+    const rules = countryCode ? await getDodoLocalizedPriceRules(env) : { monthly: [], annual: [] };
+    const quoteFor = (items: DodoLocalizedPriceRule[], fallback: { amount: number; currency: string }) => {
+      const match = countryCode ? items.find(item => item.countryCode === countryCode) : undefined;
+      return match
+        ? { amount: match.amount, currency: match.currency, localized: true }
+        : { ...fallback, localized: false };
+    };
+    return json({
+      countryCode,
+      monthly: quoteFor(rules.monthly, { amount: 799, currency: 'USD' }),
+      annual: quoteFor(rules.annual, { amount: 5999, currency: 'USD' }),
+    }, 200, { 'Cache-Control': 'no-store' });
+  }
 
   if (path === '/api/metrics/event' && request.method === 'POST') {
     const parsed = await readLimitedJson(request, 4096);
