@@ -142,7 +142,8 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
   }
   const rawActive = Array.isArray(rawProfile.activeAttributes) ? rawProfile.activeAttributes : [];
   const activeAttributes = [...new Set(rawActive.filter(isAttributeId))].slice(0, 3);
-  const validDate = (candidate: unknown) => typeof candidate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate);
+  const validDate = (candidate: unknown): candidate is string =>
+    typeof candidate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate);
   const rawCommitment = input.dailyCommitment && typeof input.dailyCommitment === 'object' && !Array.isArray(input.dailyCommitment)
     ? input.dailyCommitment as Record<string, unknown> : null;
   const rawEnvironment = input.environment && typeof input.environment === 'object' && !Array.isArray(input.environment)
@@ -176,7 +177,7 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
         date: item.date,
         recordedAt: item.recordedAt,
         xpAwarded: Math.max(0, Math.min(30, Math.round(Number(item.xpAwarded) || 0))),
-        verified: true,
+        verified: true as const,
       }];
     }).slice(-1500)
     : [];
@@ -238,7 +239,7 @@ export function recordFutureSelfEvidence(
       date: entry.date,
       recordedAt: entry.recordedAt,
       xpAwarded,
-      verified: true,
+      verified: true as const,
     }].slice(-1500),
   };
 }
