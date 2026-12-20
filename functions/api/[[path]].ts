@@ -237,9 +237,33 @@ function getDodoBase(env: Env) {
 type DodoLocalizedPriceRule = { countryCode: string; amount: number; currency: string };
 type DodoLocalizedPriceRules = { monthly: DodoLocalizedPriceRule[]; annual: DodoLocalizedPriceRule[] };
 type DodoLocalizedPriceCache = { key: string; expiresAt: number; rules: DodoLocalizedPriceRules };
-const supportedPremiumPriceCountries = new Set(['NG', 'IN', 'BD', 'PH', 'ID', 'ZA', 'BR', 'EG']);
+const supportedPremiumPriceCountries = new Set(['NG', 'IN', 'BD', 'PK', 'KE', 'GH', 'PH', 'ID', 'ZA', 'BR', 'EG']);
 let dodoLocalizedPriceCache: DodoLocalizedPriceCache | null = null;
 let dodoLocalizedPricePending: { key: string; promise: Promise<DodoLocalizedPriceRules> } | null = null;
+
+async function readDodoProductPricingMode(env: Env, productId: string, dodoBase: string): Promise<string | null> {
+  try {
+    const response = await fetch(`${dodoBase}/products/${encodeURIComponent(productId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`, Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      console.warn('Dodo product pricing-mode check failed.', { productId, status: response.status });
+      return null;
+    }
+    const payload = await response.json() as Record<string, unknown>;
+    const product = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+      ? payload.data as Record<string, unknown>
+      : payload;
+    return typeof product.pricing_mode === 'string' ? product.pricing_mode : null;
+  } catch (error) {
+    console.warn('Dodo product pricing-mode check could not be completed.', {
+      productId,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return null;
+  }
+}
 
 async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase: string): Promise<DodoLocalizedPriceRule[]> {
   try {
@@ -247,7 +271,10 @@ async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase
       method: 'GET',
       headers: { Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`, Accept: 'application/json' },
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      console.warn('Dodo localized-price list failed.', { productId, status: response.status });
+      return [];
+    }
     const payload = await response.json() as { items?: unknown; data?: unknown } | unknown[];
     const items = Array.isArray(payload) ? payload
       : Array.isArray((payload as { items?: unknown }).items) ? (payload as { items: unknown[] }).items
@@ -258,13 +285,20 @@ async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase
       const row = item as Record<string, unknown>;
       const countryCode = typeof row.country_code === 'string' ? row.country_code.toUpperCase() : '';
       const currency = typeof row.currency === 'string' ? row.currency.toUpperCase() : '';
+      if (row.mode !== undefined && row.mode !== 'by_country') {
+        console.warn('Dodo localized-price rule is not by_country.', { productId, countryCode, mode: row.mode });
+        return [];
+      }
       if (!supportedPremiumPriceCountries.has(countryCode)
         || !/^[A-Z]{3}$/.test(currency)
-        || !Number.isSafeInteger(row.amount) || Number(row.amount) <= 0
-        || (row.mode !== undefined && row.mode !== 'by_country')) return [];
+        || !Number.isSafeInteger(row.amount) || Number(row.amount) <= 0) return [];
       return [{ countryCode, amount: Number(row.amount), currency }];
     });
-  } catch {
+  } catch (error) {
+    console.warn('Dodo localized-price request could not be completed.', {
+      productId,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
     return [];
   }
 }
@@ -272,6 +306,12 @@ async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase
 async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceRules> {
   const dodoBase = getDodoBase(env);
   if (!dodoBase || !env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) {
+    console.warn('Dodo localized pricing is missing required configuration.', {
+      environmentConfigured: Boolean(dodoBase),
+      apiKeyConfigured: Boolean(env.DODO_PAYMENTS_API_KEY),
+      monthlyProductConfigured: Boolean(env.DODO_PREMIUM_PRODUCT_ID),
+      annualProductConfigured: Boolean(env.DODO_ANNUAL_PRODUCT_ID),
+    });
     return { monthly: [], annual: [] };
   }
   const key = [dodoBase, env.DODO_PREMIUM_PRODUCT_ID, env.DODO_ANNUAL_PRODUCT_ID].join('|');
@@ -281,11 +321,27 @@ async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceR
   if (dodoLocalizedPricePending?.key === key) return dodoLocalizedPricePending.promise;
 
   const promise = (async () => {
+    const [monthlyMode, annualMode] = await Promise.all([
+      readDodoProductPricingMode(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase),
+      readDodoProductPricingMode(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
+    ]);
     const [monthly, annual] = await Promise.all([
-      readDodoLocalizedPriceRules(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase),
-      readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
+      monthlyMode === 'by_country'
+        ? readDodoLocalizedPriceRules(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase)
+        : Promise.resolve([]),
+      annualMode === 'by_country'
+        ? readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase)
+        : Promise.resolve([]),
     ]);
     const rules = { monthly, annual };
+    console.info('Dodo localized pricing configuration checked.', {
+      monthlyProductMode: monthlyMode || 'base_only_or_unavailable',
+      annualProductMode: annualMode || 'base_only_or_unavailable',
+      monthlyCountries: monthly.map(rule => rule.countryCode),
+      annualCountries: annual.map(rule => rule.countryCode),
+      nigeriaMonthlyConfigured: monthly.some(rule => rule.countryCode === 'NG'),
+      nigeriaAnnualConfigured: annual.some(rule => rule.countryCode === 'NG'),
+    });
     dodoLocalizedPriceCache = { key, expiresAt: Date.now() + 5 * 60 * 1000, rules };
     return rules;
   })();

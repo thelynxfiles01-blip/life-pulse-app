@@ -17,6 +17,7 @@ APP = (ROOT / "src/App.tsx").read_text()
 PRICING = (ROOT / "src/premiumPricing.ts").read_text()
 FUTURE_SELF = (ROOT / "src/futureSelf.ts").read_text()
 EXPERIENCE_CSS = (ROOT / "src/experienceRefresh.css").read_text()
+PULSE_ENGINE = (ROOT / "src/pulseEngine.ts").read_text()
 DAILY_HUB = (ROOT / "src/DailyCheckInHub.tsx").read_text()
 CONTINUITY = (ROOT / "src/continuity.ts").read_text()
 LIFE_HISTORY = (ROOT / "src/lifeHistory.ts").read_text()
@@ -181,10 +182,11 @@ def main():
           "the shared daily feed is cached and metered, with an explicit non-AI fallback state")
     check("days.length >= 3 && hasRecordedLaneActivity" in APP
           and "const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0)" in APP
-          and "const measuredBalance = getRecordedBalance(history)" in APP
-          and "history.length < 3 || !history.some(day => day.areas.some(area => LIFE_AREAS.includes(area as typeof LIFE_AREAS[number])))" in BALANCE_EVIDENCE
+          and "const measuredBalance = lifeCoverage.evidenceDays >= 3 ? lifeCoverage.percentage : null" in APP
+          and "const nextBalance = calculateLifeCoverage(history, clockSnapshot.date, lanes).percentage" in APP
+          and "lifeCoverage.percentage" in APP
           and "not measured yet; no sealed-day evidence" in API,
-          "Balance and historical lane claims require at least three sealed days with recorded lane evidence, and AI is told when Balance is not measured")
+          "Life Balance begins at zero and is now the seven-day distinct-lane measure; strategy confidence still requires three sealed days")
     check("data.subscription_ids" in API and "data.is_multi_subscription === true" in API and "paymentSubscriptionIds.length > 1" in API and "new Set(allPaymentReferences).size > 1" in API,
           "Dodo top-level Payment subscription IDs fail closed for multiple or conflicting references")
     check("past_due_ends_at" in API and "hasPremiumAccess" in API and "graceEnd > now" in API,
@@ -318,8 +320,9 @@ def main():
     check("Your first move is saved." in APP and "Your recovery move is ready." in APP
           and "Save the move if it fits, then go try it." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
-    check("{isFirstUse ? 'Use this move' : 'Add Mission'}" in APP and "Move saved. Go try it; when you return" in APP,
-          "first move CTA and post-save feedback make the next behavior clear")
+    check("{isFirstUse ? 'Use this move' : 'Add Mission'}" in APP and "Move added · the flute means the intention is saved." in APP
+          and "Complete it and record" in APP,
+          "first move CTA distinguishes saved intentions from completed evidence")
     check("premium-monthly-review" in APP and "latestLifeMonth.sealedDays" in APP
           and "premium-example-report" not in APP,
           "Premium history review uses recorded account evidence instead of static sample statistics")
@@ -426,6 +429,28 @@ def main():
     check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([18, 26, 18])" in APP
           and "typing-emission" in EXPERIENCE_CSS and "mission-draft-colorflow" in EXPERIENCE_CSS,
           "mission entry has tactile Add feedback, character emission animation and reduced-motion styling")
+    check("calculatePulseImpact" in PULSE_ENGINE and "readMissionIntent" in PULSE_ENGINE
+          and "buildPulseLearningProfile" in PULSE_ENGINE and "buildDailyPulseCoach" in PULSE_ENGINE,
+          "the local Pulse Engine scores verified outcomes, reads task wording and learns recurring patterns without an AI-provider request")
+    check("new Map" in PULSE_ENGINE and "repeatedMissedMission" in PULSE_ENGINE and "trendPoints" in PULSE_ENGINE
+          and "historyValue" in PULSE_ENGINE and "30" in PULSE_ENGINE,
+          "Pulse Engine derives 30-day mission, repeated-miss and week-over-week patterns from sealed history")
+    check("calculatePulseImpact" in APP and "todayIntentSummary" in APP and "pulseCoach" in APP
+          and "lifeScoreReading" in APP and "lifeBalanceReading" in APP,
+          "Today connects the local Pulse Engine to mission intents, score movement and explanatory coaching")
+    check("scoreTrendPath" in APP and "balanceTrendPath" in APP
+          and 'strokeDasharray="4 5"' in APP and 'strokeDasharray="3 5"' in APP,
+          "Life Score and seven-day Balance show separate dotted history traces")
+    check("width: 7px" in EXPERIENCE_CSS and "donut-fluid" in EXPERIENCE_CSS
+          and "donut-fluid-orbit" in EXPERIENCE_CSS and "metric-rings-visible" in EXPERIENCE_CSS
+          and "setCoverageDonutVisible(Boolean(entries[0]?.isIntersecting))" in APP,
+          "donut endpoints are small and smooth, with fluid glow animated only while the measurement rings are in view")
+    check("setFutureSelfStartingAssessment" in APP and "future-self-assessment-cue" in APP
+          and "radial-gradient(circle" in EXPERIENCE_CSS and "describeSelfAssessment" in PULSE_ENGINE,
+          "Future Self baseline sliders use dotted stages and transient honest self-assessment labels")
+    check("playMissionFlute" in APP and "AudioContext" in APP and "setMissionAddGlowLevel" in APP
+          and "mission-add-button-lit" in APP and "haptic([32, 24, 32])" in APP,
+          "successful mission adds trigger a soft local flute sound, tactile feedback and cumulative button glow")
     check("premium-plans-modern" in EXPERIENCE_CSS and "plan-points span::before" in EXPERIENCE_CSS
           and ".future-self-attribute-grid" in EXPERIENCE_CSS,
           "Premium plans use separated benefit rows and the Future Self dashboard has responsive visual styling")
