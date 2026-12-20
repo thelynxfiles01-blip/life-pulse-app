@@ -4940,7 +4940,7 @@ export default function App() {
                 {!premiumActive && (
                   <button
                     className="primary premium-hero-cta"
-                    disabled={checkoutPlan === 'monthly'}
+                    disabled={!pricingReady || checkoutPlan === 'monthly'}
                     onClick={() => void startCheckout('monthly')}
                   >
                     {checkoutPlan === 'monthly' ? 'Opening secure checkout…' : `Unlock Deep Expert · ${monthlyPrice}/month`}
@@ -5050,11 +5050,11 @@ export default function App() {
                   <strong>{monthlyPrice}<span>/mo</span></strong>
                   <p className="premium-plan-intro">Deep Expert challenges what you plan to park, what you need to protect and the next move that fits your real workload. Strategy Lab turns that reasoning into a testable plan; Pattern Replay gets more specific as evidence grows.</p>
                   <div className="plan-points">
-                    <span>✓ Review today's actual tasks and trade-offs</span>
-                    <span>✓ Challenge what to park vs what to protect</span>
-                    <span>✓ Turn the answer into a testable strategy</span>
+                    <span>Review today's actual tasks and trade-offs</span>
+                    <span>Challenge what to park vs what to protect</span>
+                    <span>Turn the answer into a testable strategy</span>
                   </div>
-                  <button className="primary" disabled={checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                  <button className="primary" disabled={!pricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
                     {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
                   </button>
                 </article>
@@ -5065,11 +5065,11 @@ export default function App() {
                   <strong>{annualPrice}<span>/year</span></strong>
                   <p className="premium-plan-intro">For people who want to keep the deeper interpretation available across months. Billed annually; cancel or manage through the linked billing portal when configured.</p>
                   <div className="plan-points">
-                    <span>✓ Turn scattered days into a clearer story</span>
-                    <span>✓ See repeated friction before it repeats again</span>
-                    <span>✓ Give tomorrow more than a blank checklist</span>
+                    <span>Turn scattered days into a clearer story</span>
+                    <span>See repeated friction before it repeats again</span>
+                    <span>Give tomorrow more than a blank checklist</span>
                   </div>
-                  <button className="primary" disabled={checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                  <button className="primary" disabled={!pricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
                     {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
                   </button>
                 </article>
