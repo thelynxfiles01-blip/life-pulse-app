@@ -2590,7 +2590,7 @@ export default function App() {
       return `My Life Pulse is ${life.score}/100${measuredBalance === null ? '' : ` with a ${measuredBalance}/100 recorded Balance signal`}. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
     }
     if (kind === 'challenge') {    if (kind === 'character') {
-      const attributes = futureSelfProgress.map(item => `${item.label}: ${item.currentAssessment}% self-assessed · Level ${item.attributeLevel} practice`).join(' | ');
+      const attributes = futureSelfProgress.map(item => `${item.label}: ${item.assessed ? `${item.currentAssessment}% self-assessed` : 'not rated'} · Level ${item.attributeLevel} practice`).join(' | ');
       return `My Future Self character: ${futureSelf.profile.displayName}. ${attributes}. ${futureSelfXp} verified practice XP across ${futureSelfVerifiedMissions} recorded reps. My direction is deliberate practice, not perfection.\\n\\n${invitation}`;
     }
 
@@ -2649,7 +2649,7 @@ export default function App() {
         ctx.fillText(attribute.label, 72, y);
         ctx.fillStyle = '#9fb5c5';
         ctx.font = '600 17px Inter, Arial, sans-serif';
-        ctx.fillText(`${attribute.currentAssessment}% self-rated · Level ${attribute.attributeLevel} practice · ${attribute.verifiedMissions} reps`, 420, y);
+        ctx.fillText(`${attribute.assessed ? `${attribute.currentAssessment}% self-rated` : 'not rated'} · Level ${attribute.attributeLevel} practice · ${attribute.verifiedMissions} reps`, 420, y);
         ctx.fillStyle = 'rgba(255,255,255,.12)';
         ctx.fillRect(72, y + 10, 1020, 8);
         ctx.fillStyle = '#59ddff';
@@ -3221,6 +3221,11 @@ export default function App() {
       setToast('Choose exactly three attributes to train first. You can change them later.');
       return;
     }
+    const missingAssessment = active.find(id => !futureSelf.profile.attributes[id].assessed);
+    if (missingAssessment) {
+      setToast(`Set your own starting self-assessment for ${CHARACTER_ATTRIBUTES.find(item => item.id === missingAssessment)?.label} before saving.`);
+      return;
+    }
     const missingVision = active.find(id => !futureSelf.profile.attributes[id].idealVision.trim());
     if (missingVision) {
       setToast(`Describe what your ideal ${CHARACTER_ATTRIBUTES.find(item => item.id === missingVision)?.label} looks like before saving your character.`);
@@ -3234,7 +3239,8 @@ export default function App() {
         attributes[id] = {
           ...row,
           startingAssessment: row.startingAssessment,
-          currentAssessment: row.startingAssessment,
+          currentAssessment: current.profile.createdAt ? row.currentAssessment : row.startingAssessment,
+          assessed: row.assessed,
           lastAssessedAt: now,
         };
       }
@@ -3320,7 +3326,7 @@ export default function App() {
   };
 
   const saveFutureSelfAssessment = (id: FutureSelfAttributeId, value: number) => {
-    updateFutureSelfAttribute(id, { currentAssessment: Math.max(0, Math.min(100, Math.round(value))), lastAssessedAt: new Date().toISOString() });
+    updateFutureSelfAttribute(id, { currentAssessment: Math.max(0, Math.min(100, Math.round(value))), assessed: true, lastAssessedAt: new Date().toISOString() });
   };
 
   const scenarios = {
@@ -4371,8 +4377,9 @@ export default function App() {
                             <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
                           </label>
                           <label className="future-self-range">
-                            <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.startingAssessment}%</strong></span>
-                            <input type="range" min="0" max="100" step="1" value={row.startingAssessment} onChange={event => updateFutureSelfAttribute(attribute.id, { startingAssessment: Number(event.target.value) })} />
+                            <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
+                            <input type="range" min="0" max="100" step="1" value={row.startingAssessment} onChange={event => updateFutureSelfAttribute(attribute.id, { startingAssessment: Number(event.target.value), assessed: true })} />
+                            <label className="future-self-assessed-toggle"><input type="checkbox" checked={row.assessed} onChange={event => updateFutureSelfAttribute(attribute.id, { assessed: event.target.checked })}/> <span>I have assessed this attribute honestly.</span></label>
                             <small>This is your own starting reflection. Life Pulse will not claim to objectively measure this attribute.</small>
                           </label>
                         </article>
@@ -4426,7 +4433,7 @@ export default function App() {
                             <div><strong>{attribute.label}</strong><small>{active ? 'ACTIVE DEVELOPMENT' : 'OBSERVATION'}</small></div>
                           </div>
                           <div className="future-self-self-rating">
-                            <span>Your self-assessment</span><strong>{attribute.currentAssessment}%</strong>
+                            <span>Your self-assessment</span><strong>{attribute.assessed ? `${attribute.currentAssessment}%` : 'Not rated'}</strong>
                           </div>
                           <div className="future-self-rating-track" role="img" aria-label={`Your self-assessment for ${attribute.label}: ${attribute.currentAssessment} percent`}>
                             <i style={{ width: `${attribute.currentAssessment}%` }} />
