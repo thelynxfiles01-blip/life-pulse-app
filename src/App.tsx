@@ -2582,20 +2582,24 @@ export default function App() {
     setToast('Plan adjusted. The original action and its linked mission outcome remain in the record.');
   };
 
-  const shareText = (kind: 'pulse' | 'challenge' | 'week') => {
+  const shareText = (kind: 'pulse' | 'challenge' | 'week' | 'character') => {
     const plannerUrl = new URL('/app', window.location.origin).toString();
     const invitation = `Open the Life Pulse planner: ${plannerUrl}`;
     if (kind === 'pulse') {
       const latestBadge = earnedBadges[earnedBadges.length - 1];
       return `My Life Pulse is ${life.score}/100${measuredBalance === null ? '' : ` with a ${measuredBalance}/100 recorded Balance signal`}. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
     }
-    if (kind === 'challenge') {
+    if (kind === 'challenge') {    if (kind === 'character') {
+      const attributes = futureSelfProgress.map(item => `${item.label}: ${item.currentAssessment}% self-assessed · Level ${item.attributeLevel} practice`).join(' | ');
+      return `My Future Self character: ${futureSelf.profile.displayName}. ${attributes}. ${futureSelfXp} verified practice XP across ${futureSelfVerifiedMissions} recorded reps. My direction is deliberate practice, not perfection.\\n\\n${invitation}`;
+    }
+
       return `I'm taking on today's Life Pulse challenge: ${challenge.title}. Take it with me.\n\n${invitation}`;
     }
     return `My Life Pulse week: ${weeklyAverage}/100 average. I'm using the next week to ${weekPlan[0]?.toLowerCase() || 'build a better rhythm'}.\n\n${invitation}`;
   };
 
-  const buildShareImage = async (kind: 'pulse' | 'challenge' | 'week') => {
+  const buildShareImage = async (kind: 'pulse' | 'challenge' | 'week' | 'character') => {
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
     canvas.height = 630;
@@ -2615,7 +2619,7 @@ export default function App() {
     ctx.fillText('LIFE PULSE', 72, 76);
     ctx.fillStyle = '#eef7ff';
     ctx.font = '800 56px Inter, Arial, sans-serif';
-    ctx.fillText(kind === 'challenge' ? 'TODAY’S CHALLENGE' : kind === 'week' ? 'MY PULSE WEEK' : 'MY PULSE', 72, 145);
+    ctx.fillText(kind === 'character' ? 'MY FUTURE SELF' : kind === 'challenge' ? 'TODAY’S CHALLENGE' : kind === 'week' ? 'MY PULSE WEEK' : 'MY PULSE', 72, 145);
     const wrap = (text: string, x: number, y: number, maxWidth: number, lineHeight: number, font: string) => {
       ctx.font = font;
       const words = text.split(' ');
@@ -2631,7 +2635,30 @@ export default function App() {
       }
       if (line) ctx.fillText(line, x, yy);
     };
-    if (kind === 'challenge') {
+    if (kind === 'character') {
+      ctx.fillStyle = '#dff0f7';
+      ctx.font = '800 36px Inter, Arial, sans-serif';
+      ctx.fillText(futureSelf.profile.displayName.slice(0, 38), 72, 220);
+      ctx.fillStyle = '#9fb5c5';
+      ctx.font = '600 18px Inter, Arial, sans-serif';
+      ctx.fillText('SELF-ASSESSMENT + VERIFIED PRACTICE · NOT A WORTH SCORE', 72, 260);
+      futureSelfProgress.forEach((attribute, index) => {
+        const y = 325 + index * 53;
+        ctx.fillStyle = '#dff0f7';
+        ctx.font = '700 20px Inter, Arial, sans-serif';
+        ctx.fillText(attribute.label, 72, y);
+        ctx.fillStyle = '#9fb5c5';
+        ctx.font = '600 17px Inter, Arial, sans-serif';
+        ctx.fillText(`${attribute.currentAssessment}% self-rated · Level ${attribute.attributeLevel} practice · ${attribute.verifiedMissions} reps`, 420, y);
+        ctx.fillStyle = 'rgba(255,255,255,.12)';
+        ctx.fillRect(72, y + 10, 1020, 8);
+        ctx.fillStyle = '#59ddff';
+        ctx.fillRect(72, y + 10, Math.round(1020 * attribute.currentAssessment / 100), 8);
+      });
+      ctx.fillStyle = '#5ce6b2';
+      ctx.font = '800 20px Inter, Arial, sans-serif';
+      ctx.fillText(`${futureSelfXp} VERIFIED PRACTICE XP · ${futureSelfVerifiedMissions} RECORDED REPS`, 72, 600);
+    } else if (kind === 'challenge') {
       ctx.fillStyle = '#dff0f7';
       wrap(challenge.title, 72, 220, 720, 52, '800 38px Inter, Arial, sans-serif');
       ctx.fillStyle = '#9fb5c5';
@@ -2673,13 +2700,13 @@ export default function App() {
     return new File([blob], `life-pulse-${kind}.png`, { type: 'image/png' });
   };
 
-  const share = async (kind: 'pulse' | 'challenge' | 'week') => {
+  const share = async (kind: 'pulse' | 'challenge' | 'week' | 'character') => {
     const text = shareText(kind);
     try {
       const image = await buildShareImage(kind);
       const plannerUrl = new URL('/app', window.location.origin).toString();
       const shareData = {
-        title: kind === 'challenge' ? 'Life Pulse Challenge' : kind === 'week' ? 'My Life Pulse Week' : 'My Life Pulse',
+        title: kind === 'character' ? 'My Future Self character' : kind === 'challenge' ? 'Life Pulse Challenge' : kind === 'week' ? 'My Life Pulse Week' : 'My Life Pulse',
         text,
         url: plannerUrl,
         files: [image],
