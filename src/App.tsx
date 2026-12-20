@@ -502,7 +502,7 @@ const dailyBrief = (
     title: `${history.length} sealed day${history.length === 1 ? '' : 's'} are shaping today's read.`,
     detail: appendCompletionInsight(`${recordedLine ? `${recordedLine} ` : ''}${balance === null
       ? 'There is not enough history for a longer-range reading. Keep recording real outcomes; no quieter area is being guessed.'
-      : `The older stored Balance score is ${balance}/100; it uses a prior heuristic and is separate from the new seven-day coverage ring.`} ${lead ? `Your next open move is “${lead.text}” in ${lead.area}.` : 'Add a current priority only if something important is missing from today’s record.'}`,
+      : `Life Balance is ${balance}%: the share of seven life lanes with a completed action recorded in the rolling seven-day window.`} ${lead ? `Your next open move is “${lead.text}” in ${lead.area}.` : 'Add a current priority only if something important is missing from today’s record.'}`,
     ),
     fingerprint,
   };
@@ -553,7 +553,7 @@ const playSealHurray = () => {
   try {
     if (!window.AudioContext) return;
     context = new window.AudioContext();
-    if (context.state === 'suspended') void context.resume();
+    if (context.state === 'suspended') void context.resume().catch(() => undefined);
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((frequency, index) => {
       const startAt = context!.currentTime + index * 0.095;
@@ -580,7 +580,7 @@ const playMissionFlute = () => {
   try {
     if (!window.AudioContext) return;
     context = new window.AudioContext();
-    if (context.state === 'suspended') void context.resume();
+    if (context.state === 'suspended') void context.resume().catch(() => undefined);
     const startAt = context.currentTime + 0.008;
     const master = context.createGain();
     const filter = context.createBiquadFilter();
@@ -1956,7 +1956,7 @@ export default function App() {
     saveDailyCheckIn('plan', 'Saved a move today');
     setDraft('');
     setIntendedTime('');
-    setToast('Move saved. Go try it; when you return, record what happened. That evidence helps tomorrow fit better.');
+    setToast('Move added · the flute means the intention is saved. Complete it and record “Did it” to earn XP and give the Pulse Engine real evidence.');
   };
 
   const bringCarryoverForward = (id: string) => {
@@ -4481,7 +4481,13 @@ export default function App() {
                           </label>
                           <label className="future-self-range">
                             <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
-                            <input type="range" min="0" max="100" step="1" value={row.startingAssessment} onChange={event => updateFutureSelfAttribute(attribute.id, { startingAssessment: Number(event.target.value), assessed: true })} />
+                            <input type="range" min="0" max="100" step="5" value={row.startingAssessment} style={{ '--range-progress': `${row.startingAssessment}%` } as CSSProperties} onChange={event => setFutureSelfStartingAssessment(attribute.id, Number(event.target.value))} />
+                            {assessmentCue?.id === attribute.id && (
+                              <div className="future-self-assessment-cue" role="status" aria-live="polite">
+                                <strong>{assessmentCue.value}% · {assessmentCue.label}</strong>
+                                <span>{assessmentCue.description}</span>
+                              </div>
+                            )}
                             <label className="future-self-assessed-toggle"><input type="checkbox" checked={row.assessed} onChange={event => updateFutureSelfAttribute(attribute.id, { assessed: event.target.checked })}/> <span>I have assessed this attribute honestly.</span></label>
                             <small>This is your own starting reflection. Life Pulse will not claim to objectively measure this attribute.</small>
                           </label>
