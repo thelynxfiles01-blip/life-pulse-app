@@ -41,6 +41,9 @@ function parsePricing(value: unknown): PremiumPricing | null {
   const countryCode = typeof result.countryCode === 'string' && supportedCountries.has(result.countryCode)
     ? result.countryCode : null;
   if (!isPriceQuote(result.monthly) || !isPriceQuote(result.annual)) return null;
+  // A covered country must have both product-specific localized rules. Never
+  // silently show the USD fallback to a visitor inside the supported region.
+  if (countryCode && (!result.monthly.localized || !result.annual.localized)) return null;
   return { countryCode, monthly: result.monthly, annual: result.annual, status: 'ready' };
 }
 
