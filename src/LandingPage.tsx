@@ -108,8 +108,9 @@ const faqs = [
 
 export default function LandingPage() {
   const premiumPricing = usePremiumPricing();
-  const monthlyPrice = formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode);
-  const annualPrice = formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode);
+  const pricingReady = premiumPricing.status === 'ready';
+  const monthlyPrice = pricingReady ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode) : 'Checking regional price…';
+  const annualPrice = pricingReady ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode) : 'Checking regional price…';
   const [initialLandingProgress] = useState<SavedLandingProgress>(readLandingProgress);
   const [resetIntent, setResetIntent] = useState<ResetIntent | null>(initialLandingProgress.intent);
   const [nextMove, setNextMove] = useState('');
