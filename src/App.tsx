@@ -2655,7 +2655,7 @@ export default function App() {
         ctx.fillStyle = 'rgba(255,255,255,.12)';
         ctx.fillRect(72, y + 10, 1020, 8);
         ctx.fillStyle = '#59ddff';
-        ctx.fillRect(72, y + 10, Math.round(1020 * attribute.currentAssessment / 100), 8);
+        ctx.fillRect(72, y + 10, Math.round(1020 * (attribute.assessed ? attribute.currentAssessment : 0) / 100), 8);
       });
       ctx.fillStyle = '#5ce6b2';
       ctx.font = '800 20px Inter, Arial, sans-serif';
@@ -4438,7 +4438,7 @@ export default function App() {
                             <span>Your self-assessment</span><strong>{attribute.assessed ? `${attribute.currentAssessment}%` : 'Not rated'}</strong>
                           </div>
                           <div className="future-self-rating-track" role="img" aria-label={`Your self-assessment for ${attribute.label}: ${attribute.currentAssessment} percent`}>
-                            <i style={{ width: `${attribute.currentAssessment}%` }} />
+                            <i style={{ width: `${attribute.assessed ? attribute.currentAssessment : 0}%` }} />
                           </div>
                           <div className="future-self-practice-level">
                             <div><span>Verified practice level</span><strong>Level {attribute.attributeLevel}</strong></div>
