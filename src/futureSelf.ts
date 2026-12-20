@@ -186,7 +186,7 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
     : null;
   return {
     profile: {
-      setupComplete: rawProfile.setupComplete === true && activeAttributes.length > 0,
+      setupComplete: rawProfile.setupComplete === true && activeAttributes.length === 3,
       displayName: typeof rawProfile.displayName === 'string' ? rawProfile.displayName.slice(0, 60) : 'My Future Self',
       activeAttributes: activeAttributes.length ? activeAttributes : fallback.profile.activeAttributes,
       attributes,
