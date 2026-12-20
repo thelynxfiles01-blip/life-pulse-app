@@ -49,7 +49,7 @@ const limited = normalizeFutureSelfState({
   profile: { setupComplete: true, activeAttributes: ['intelligence', 'made-up'], attributes: { intelligence: { startingAssessment: 130, currentAssessment: -5 } } },
   evidence: [{ id: 'bad', attribute: 'nope', verified: true }],
 });
-assert.equal(limited.profile.activeAttributes.includes('made-up' as never), false);
+assert.equal(limited.profile.activeAttributes.includes('made-up'), false);
 assert.equal(limited.profile.attributes.intelligence.startingAssessment, 100);
 assert.equal(limited.profile.attributes.intelligence.currentAssessment, 0);
 assert.equal(limited.profile.attributes.intelligence.assessed, false);
