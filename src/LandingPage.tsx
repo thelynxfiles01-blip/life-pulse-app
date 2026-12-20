@@ -109,8 +109,8 @@ const faqs = [
 export default function LandingPage() {
   const premiumPricing = usePremiumPricing();
   const pricingReady = premiumPricing.status === 'ready';
-  const monthlyPrice = pricingReady ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode) : 'Checking regional price…';
-  const annualPrice = pricingReady ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode) : 'Checking regional price…';
+  const monthlyPrice = pricingReady ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode) : premiumPricing.status === 'error' ? 'Regional price unavailable' : 'Checking regional price…';
+  const annualPrice = pricingReady ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode) : premiumPricing.status === 'error' ? 'Regional price unavailable' : 'Checking regional price…';
   const [initialLandingProgress] = useState<SavedLandingProgress>(readLandingProgress);
   const [resetIntent, setResetIntent] = useState<ResetIntent | null>(initialLandingProgress.intent);
   const [nextMove, setNextMove] = useState('');
