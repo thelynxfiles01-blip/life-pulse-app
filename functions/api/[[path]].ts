@@ -247,7 +247,10 @@ async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase
       method: 'GET',
       headers: { Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`, Accept: 'application/json' },
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      console.warn('Dodo localized-price list failed.', { productId, status: response.status });
+      return [];
+    }
     const payload = await response.json() as { items?: unknown; data?: unknown } | unknown[];
     const items = Array.isArray(payload) ? payload
       : Array.isArray((payload as { items?: unknown }).items) ? (payload as { items: unknown[] }).items
@@ -258,13 +261,20 @@ async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase
       const row = item as Record<string, unknown>;
       const countryCode = typeof row.country_code === 'string' ? row.country_code.toUpperCase() : '';
       const currency = typeof row.currency === 'string' ? row.currency.toUpperCase() : '';
+      if (row.mode !== undefined && row.mode !== 'by_country') {
+        console.warn('Dodo localized-price rule is not by_country.', { productId, countryCode, mode: row.mode });
+        return [];
+      }
       if (!supportedPremiumPriceCountries.has(countryCode)
         || !/^[A-Z]{3}$/.test(currency)
-        || !Number.isSafeInteger(row.amount) || Number(row.amount) <= 0
-        || (row.mode !== undefined && row.mode !== 'by_country')) return [];
+        || !Number.isSafeInteger(row.amount) || Number(row.amount) <= 0) return [];
       return [{ countryCode, amount: Number(row.amount), currency }];
     });
-  } catch {
+  } catch (error) {
+    console.warn('Dodo localized-price request could not be completed.', {
+      productId,
+      error: error instanceof Error ? error.name : 'unknown',
+    });
     return [];
   }
 }
@@ -272,6 +282,12 @@ async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase
 async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceRules> {
   const dodoBase = getDodoBase(env);
   if (!dodoBase || !env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) {
+    console.warn('Dodo localized pricing is missing required configuration.', {
+      environmentConfigured: Boolean(dodoBase),
+      apiKeyConfigured: Boolean(env.DODO_PAYMENTS_API_KEY),
+      monthlyProductConfigured: Boolean(env.DODO_PREMIUM_PRODUCT_ID),
+      annualProductConfigured: Boolean(env.DODO_ANNUAL_PRODUCT_ID),
+    });
     return { monthly: [], annual: [] };
   }
   const key = [dodoBase, env.DODO_PREMIUM_PRODUCT_ID, env.DODO_ANNUAL_PRODUCT_ID].join('|');
@@ -286,6 +302,12 @@ async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceR
       readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
     ]);
     const rules = { monthly, annual };
+    console.info('Dodo localized pricing rules loaded.', {
+      monthlyCountries: monthly.map(rule => rule.countryCode),
+      annualCountries: annual.map(rule => rule.countryCode),
+      nigeriaMonthlyConfigured: monthly.some(rule => rule.countryCode === 'NG'),
+      nigeriaAnnualConfigured: annual.some(rule => rule.countryCode === 'NG'),
+    });
     dodoLocalizedPriceCache = { key, expiresAt: Date.now() + 5 * 60 * 1000, rules };
     return rules;
   })();
