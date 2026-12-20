@@ -4,6 +4,7 @@ import {
   buildDottedTrend,
   buildPulseLearningProfile,
   calculatePulseImpact,
+  describeSelfAssessment,
   explainLifeBalance,
   explainLifeScore,
   explainStreak,
