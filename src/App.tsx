@@ -1087,7 +1087,10 @@ export default function App() {
     normalizeRoastMode(read<unknown>(KEY + '-roastMode', DEFAULT_ROAST_MODE))
   );
   const [sharedPulseFeed, setSharedPulseFeed] = useState<SharedPulseFeed | null>(null);
-  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'premium' ? 'premium' : 'today');
+  const [tab, setTab] = useState<Tab>(() => {
+    const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    return requestedTab === 'premium' || requestedTab === 'journey' ? requestedTab : 'today';
+  });
   const [replayLaneFilter, setReplayLaneFilter] = useState<Area | 'all'>('all');
   const [replayOutcomeFilter, setReplayOutcomeFilter] = useState<ReplayOutcomeFilter>('all');
   const [replayDateFilter, setReplayDateFilter] = useState('');
