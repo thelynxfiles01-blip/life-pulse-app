@@ -880,11 +880,20 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
 
   const sealPayload = {
     timezone: 'UTC',
-    day: { id: 'seal-sim-1', score: 61, balance: 42, scoreDelta: 1, balanceDelta: 2, completed: 2, total: 3, areas: ['Work', 'Health'], mode: 'STEADY' },
+    day: {
+      id: 'seal-sim-1', score: 61, balance: 42, scoreDelta: 1, balanceDelta: 2,
+      completed: 2, total: 3, areas: ['Work', 'Health'], mode: 'STEADY',
+      challengeId: 'focus20', challengeCompleted: true, challengeAttribute: 'intelligence',
+      missions: [
+        { id: 'mission-valid', text: 'Practise a valuable skill', area: 'Learning', outcome: 'did', developmentAttribute: 'intelligence' },
+        { id: 'mission-invalid', text: 'Unmapped activity', area: 'Work', outcome: 'did', developmentAttribute: 'popularity' },
+      ],
+    },
   };
   r = await invoke(request('/api/seal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body(sealPayload) }));
   const firstSeal = await r.json();
   check('authenticated day seal stores server time and verified account ownership', r.status === 201 && firstSeal.sealed === true && firstSeal.seal.sealedAt && firstSeal.seal.timezone === 'UTC' && firstSeal.seal.lifePulseDayNumber >= 1 && DB.seals.has(`sim-user-1|${firstSeal.seal.date}`));
+  check('authenticated seal preserves allowlisted Future Self attribute evidence and drops invalid attributes', firstSeal.seal.missions[0].developmentAttribute === 'intelligence' && firstSeal.seal.missions[1].developmentAttribute === undefined && firstSeal.seal.challengeAttribute === 'intelligence');
   r = await invoke(request('/api/seal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body(sealPayload) }));
   check('server rejects a duplicate seal for the same local calendar date', r.status === 409);
   r = await invoke(request(`/api/seal/status?timezone=${encodeURIComponent('UTC')}`, { headers: authHeaders }));
