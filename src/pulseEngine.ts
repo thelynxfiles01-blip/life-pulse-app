@@ -238,9 +238,9 @@ export function explainLifeBalance(coveredLanes: number, evidenceDays: number): 
   let meaning: string;
   if (count === 0) {
     label = 'Baseline · no lane evidence yet';
-    headline = 'The first real action creates the first dot.';
+    headline = 'Your life is not empty. This dashboard just needs its first receipt.';
     meaning = evidenceDays === 0
-      ? 'No completed move has been sealed in any of the seven life lanes in this rolling window. That does not mean your life is empty; it means this app has not recorded the evidence yet.'
+      ? '0/7 means no completed life-lane action has been sealed in this seven-day window. Your life is not starting from zero; Life Pulse simply has no lane evidence yet. Give it one real move—there is no need to pretend you need all seven today.'
       : 'There are sealed days in the window, but none records a completed move in a life lane. Your life is not being judged; the measurement is simply at its starting point.';
   } else if (count <= 2) {
     label = 'Narrow recorded week';
@@ -312,11 +312,14 @@ export function buildDailyPulseCoach(
     };
   }
   if (completed > 0) {
+    const patternLine = learning.strongestLane
+      ? ` In your sealed record, ${learning.strongestLane} currently has the strongest completion rate among lanes with at least three resolved missions.`
+      : '';
     return {
       headline: `${completed} real move${completed === 1 ? '' : 's'} completed.`,
       detail: options.roastMode === 'off'
-        ? 'That is recorded follow-through. Choose the next move only if it genuinely matters.'
-        : 'An intention became evidence. That is the flex; no imaginary trophy needed.',
+        ? `That is recorded follow-through. Choose the next move only if it genuinely matters.${patternLine}`
+        : `An intention became evidence. That is the flex; no imaginary trophy needed.${patternLine}`,
       tone: 'earned',
     };
   }
@@ -326,6 +329,14 @@ export function buildDailyPulseCoach(
       detail: options.roastMode === 'off'
         ? 'No move has been added yet. One real action gives the Engine its first useful signal.'
         : 'Your dashboard has seven lanes and currently zero clues. Give it one real move and let the system earn its first opinion.',
+      tone: options.roastMode === 'off' ? 'neutral' : 'roast',
+    };
+  }
+  if (learning.hardestLane && learning.missedMissions > 0 && learning.sealedDays >= 3) {
+    const laneStats = learning.intentCounts.slice(0, 3).map(item => item.intent).join(', ');
+    return {
+      headline: `${learning.hardestLane} needs a smaller first step.`,
+      detail: `Across at least three resolved missions in that lane, your sealed record shows the lowest completion rate. Try defining the first five minutes rather than adding more tasks. The intent categories seen in your recent record include ${laneStats || 'mixed activities'}; check whether the selected lane and task wording still fit.`,
       tone: options.roastMode === 'off' ? 'neutral' : 'roast',
     };
   }
