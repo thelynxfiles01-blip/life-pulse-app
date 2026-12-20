@@ -12,7 +12,7 @@ import { auth, createAccount, firebaseAuthErrorCode, firebaseAuthErrorMessage, g
 import { mergeCoreSnapshots, saveBeforeSignOut, selectLocalCoreSnapshot } from './coreSync';
 import { buildWeeklyStrategy } from './weeklyStrategy';
 import { calendarDayNumber, getLocalClockSnapshot, isSealedToday } from './localTime';
-import { calculateBalanceDelta, getRecordedBalance, LIFE_AREAS } from './balanceEvidence';
+import { LIFE_AREAS } from './balanceEvidence';
 import { calculateLifeCoverage } from './lifeCoverage';
 import {
   adjustWeeklyPlanAllocation,
@@ -26,6 +26,7 @@ import {
 } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import { CHARACTER_ATTRIBUTES, challengeDevelopment as getChallengeDevelopment, createFutureSelfState, getFutureSelfAttributeProgress, futureSelfOpportunityCost, isFutureSelfState, normalizeFutureSelfState, recordFutureSelfEvidence, type FutureSelfAttributeId, type FutureSelfState } from './futureSelf';
+import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, describeSelfAssessment, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
 import {
   BarChart3,
   CalendarDays,
@@ -574,6 +575,47 @@ const playSealHurray = () => {
   }
 };
 
+const playMissionFlute = () => {
+  let context: AudioContext | null = null;
+  try {
+    if (!window.AudioContext) return;
+    context = new window.AudioContext();
+    if (context.state === 'suspended') void context.resume();
+    const startAt = context.currentTime + 0.008;
+    const master = context.createGain();
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2600, startAt);
+    master.gain.setValueAtTime(0.0001, startAt);
+    master.gain.exponentialRampToValueAtTime(0.035, startAt + 0.035);
+    master.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.30);
+    filter.connect(master);
+    master.connect(context.destination);
+    const fundamental = context.createOscillator();
+    fundamental.type = 'sine';
+    fundamental.frequency.setValueAtTime(698.46, startAt);
+    fundamental.frequency.exponentialRampToValueAtTime(880, startAt + 0.14);
+    fundamental.frequency.exponentialRampToValueAtTime(783.99, startAt + 0.29);
+    fundamental.connect(filter);
+    fundamental.start(startAt);
+    fundamental.stop(startAt + 0.31);
+    const breathTone = context.createOscillator();
+    const breathGain = context.createGain();
+    breathTone.type = 'sine';
+    breathTone.frequency.setValueAtTime(1567.98, startAt);
+    breathGain.gain.setValueAtTime(0.0001, startAt);
+    breathGain.gain.exponentialRampToValueAtTime(0.005, startAt + 0.045);
+    breathGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.28);
+    breathTone.connect(breathGain);
+    breathGain.connect(filter);
+    breathTone.start(startAt);
+    breathTone.stop(startAt + 0.30);
+    window.setTimeout(() => { void context?.close().catch(() => undefined); }, 700);
+  } catch {
+    void context?.close().catch(() => undefined);
+  }
+};
+
 const normalizeTasks = (raw: unknown): Task[] => {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -660,7 +702,7 @@ const getStoredHistory = () =>
 
 const getStoredState = (history: Day[]): LifeState => {
   const fallbackScore = history[0]?.score ?? 50;
-  const fallbackBalance = history[0]?.balance ?? 50;
+  const fallbackBalance = history[0]?.balance ?? 0;
   return read<LifeState>(KEY + '-state', {
     score: clamp(fallbackScore),
     balance: clamp(fallbackBalance),
@@ -699,34 +741,8 @@ const weeklyLaneCounts = (history: Day[]) => {
 const currentLoad = (tasks: Task[]) =>
   tasks.reduce((sum, task) => sum + (isPendingTask(task) ? weights[task.priority] : 0), 0);
 
-const dailyImpact = (
-  tasks: Task[],
-  challengeCompleted: boolean,
-  history: Day[]
-): number => {
-  const did = tasks.filter(isDidTask);
-  const missed = tasks.filter(isMissedTask);
-  if (!did.length && !missed.length && !challengeCompleted) return 0;
-
-  const totalWeight = tasks.reduce((sum, task) => sum + weights[task.priority], 0);
-  const didWeight = did.reduce((sum, task) => sum + weights[task.priority], 0);
-  const completionRatio = totalWeight ? didWeight / totalWeight : 0;
-  const lanes = new Set(did.map(task => task.area)).size;
-
-  let gain = did.length ? 1 + Math.round(completionRatio * 4) : 0;
-  if (lanes >= 3) gain += 1;
-  if (completionRatio >= 0.8) gain += 1;
-  if (challengeCompleted) gain += did.length ? 1 : 2;
-
-  const missedWeight = missed.reduce((sum, task) => sum + weights[task.priority], 0);
-  let penalty = missed.length ? 1 + Math.min(7, Math.round(missedWeight * 1.35)) : 0;
-  if (missed.some(task => task.priority === 'high')) penalty += 2;
-
-  const recent = history.slice(0, 3);
-  if (recent.length === 3 && recent.every(day => day.scoreDelta <= -3)) penalty += 2;
-
-  return Math.max(-12, Math.min(7, gain - penalty));
-};
+const dailyImpact = (tasks: Task[], challengeCompleted: boolean, history: Day[]): number =>
+  calculatePulseImpact(tasks, challengeCompleted, history);
 
 const reflectionSignal = (text: string) => {
   const value = text.toLowerCase();
@@ -1115,6 +1131,9 @@ export default function App() {
   const [composerNudgeStage, setComposerNudgeStage] = useState(0);
   const [lastAddedTaskId, setLastAddedTaskId] = useState<string | null>(null);
   const [addAnimationKey, setAddAnimationKey] = useState(0);
+  const [missionAddGlowLevel, setMissionAddGlowLevel] = useState(0);
+  const [assessmentCue, setAssessmentCue] = useState<{ id: FutureSelfAttributeId; value: number; label: string; description: string } | null>(null);
+  const assessmentCueTimerRef = useRef<number | null>(null);
   const [rewardFlash, setRewardFlash] = useState<{ amount: number; label: string } | null>(null);
   const [badgeCelebration, setBadgeCelebration] = useState<BadgeDefinition[]>([]);
   const [earnedBadgeIds, setEarnedBadgeIds] = useState<string[]>(() => {
@@ -1645,13 +1664,29 @@ export default function App() {
     }
   };
 
-  const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
-  const measuredBalance = getRecordedBalance(history);
-  const recordedBalance = typeof history[0]?.balance === 'number' && Number.isFinite(history[0].balance)
-    ? history[0].balance
-    : null;
   const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const clockSnapshot = getLocalClockSnapshot(clockNow, localTimezone);
+  const todayTaskLanes = useMemo(
+    () => [...new Set(tasks.filter(isDidTask).map(task => task.area))],
+    [tasks]
+  );
+  const todayLanes = useMemo(() => {
+    const next = new Set<Area>(todayTaskLanes);
+    if (challengeDone && challenge.area !== 'Balance') next.add(challenge.area);
+    return [...next];
+  }, [todayTaskLanes, challengeDone, challenge.area]);
+  const lifeCoverage = useMemo(
+    () => calculateLifeCoverage(
+      history,
+      clockSnapshot.date,
+      todayLanes,
+      tasks.filter(task => task.protected).map(task => task.area),
+    ),
+    [history, clockSnapshot.date, todayLanes, tasks],
+  );
+  // Strategy decisions wait for a minimum history window; the visible Balance starts at 0.
+  const measuredBalance = lifeCoverage.evidenceDays >= 3 ? lifeCoverage.percentage : null;
+  const pattern = useMemo(() => buildPatternIntelligence(history), [history]);
 
   useEffect(() => {
     const currentLocalDate = getLocalClockSnapshot(clockNow, localTimezone).date;
@@ -1722,34 +1757,13 @@ export default function App() {
       return;
     }
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
-        setCoverageDonutVisible(true);
-        observer.disconnect();
-      }
+      setCoverageDonutVisible(Boolean(entries[0]?.isIntersecting));
     }, { threshold: 0.2 });
     observer.observe(element);
     return () => observer.disconnect();
   }, [tab, isFirstUse]);
   const lifeHistorySummary = summarizeLifeHistory(lifeHistoryArchive);
   const pendingOutcomes = tasks.filter(isPendingTask).length;
-  const todayTaskLanes = useMemo(
-    () => [...new Set(tasks.filter(isDidTask).map(task => task.area))],
-    [tasks]
-  );
-  const todayLanes = useMemo(() => {
-    const next = new Set<Area>(todayTaskLanes);
-    if (challengeDone && challenge.area !== 'Balance') next.add(challenge.area);
-    return [...next];
-  }, [todayTaskLanes, challengeDone, challenge.area]);
-  const lifeCoverage = useMemo(
-    () => calculateLifeCoverage(
-      history,
-      clockSnapshot.date,
-      todayLanes,
-      tasks.filter(task => task.protected).map(task => task.area),
-    ),
-    [history, clockSnapshot.date, todayLanes, tasks],
-  );
   const futureSelfProgress = useMemo(() => getFutureSelfAttributeProgress(futureSelf), [futureSelf]);
   const futureSelfXp = futureSelf.evidence.reduce((total, entry) => total + entry.xpAwarded, 0);
   const futureSelfVerifiedMissions = futureSelf.evidence.length;
@@ -1767,6 +1781,26 @@ export default function App() {
     return futureSelfOpportunityCost(counts, evidenceDates.size);
   }, [history, clockSnapshot.date, todayLanes]);
   const todayFutureSelfCommitment = futureSelf.dailyCommitment?.date === clockSnapshot.date ? futureSelf.dailyCommitment : null;
+  const pulseLearning = useMemo(() => buildPulseLearningProfile(history), [history]);
+  const pulseCoach = useMemo(() => buildDailyPulseCoach(tasks, pulseLearning, {
+    roastMode,
+    vulnerable: hasVulnerabilitySignal(mood, [reflection, ...tasks.map(task => task.text)].join(' ')),
+  }), [tasks, pulseLearning, roastMode, mood, reflection]);
+  const todayIntentSummary = [...new Set(tasks.flatMap(task => readMissionIntent(task.text, task.area).tags))].slice(0, 3);
+  const lifeScoreReading = explainLifeScore(life.score, history[0] || null);
+  const lifeBalanceReading = explainLifeBalance(lifeCoverage.count, lifeCoverage.evidenceDays);
+  const scoreTrendPoints = useMemo(
+    () => buildDottedTrend(history.slice(0, 14).reverse().map(day => day.score)),
+    [history],
+  );
+  const balanceTrendPoints = useMemo(
+    () => buildDottedTrend(history.slice(0, 14).reverse().flatMap(day =>
+      typeof day.coverage === 'number' ? [Math.round(day.coverage / 7 * 100)] : []
+    )),
+    [history],
+  );
+  const scoreTrendPath = scoreTrendPoints.map(point => `${point.x},${point.y}`).join(' ');
+  const balanceTrendPath = balanceTrendPoints.map(point => `${point.x},${point.y}`).join(' ');
   const dailyZinger = carryoverTasks.length
     ? `“${carryoverTasks[carryoverTasks.length - 1].text}” has appeared in an earlier plan. Make its first step smaller—or decide it no longer matters.`
     : todayMissed
@@ -1810,6 +1844,7 @@ export default function App() {
 
   const level = Math.max(1, Math.floor(xp / XP_PER_LEVEL) + 1);
   const levelProgress = ((xp % XP_PER_LEVEL) / XP_PER_LEVEL) * 100;
+  const xpReading = explainXp(xp, level, XP_PER_LEVEL - (xp % XP_PER_LEVEL));
   const challengeDevelopmentRead = getChallengeDevelopment(challenge.id);
   const badgeProgress = useMemo(
     () => calculateBadgeProgress(history, tasks, challengeDone && !sealedToday, challenge.area),
@@ -1855,6 +1890,7 @@ export default function App() {
     }
     return count;
   }, [history]);
+  const streakReading = explainStreak(streak);
 
   const feedbackText = sealedToday && history[0]
     ? `Sealed today: ${history[0].completed}/${history[0].total} moves honored · Life Score ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta} · result committed`
@@ -1903,6 +1939,8 @@ export default function App() {
     setAddAnimationKey(value => value + 1);
     setComposerNudge('Added to today. One real move is no longer floating around in your head.');
     haptic([18, 26, 18]);
+    playMissionFlute();
+    setMissionAddGlowLevel(current => Math.min(8, current + 1));
     if (futureSelf.profile.randomMode && futureSelf.profile.activeAttributes.length) {
       const attributes = futureSelf.profile.activeAttributes;
       const currentIndex = attributes.indexOf(selectedCharacterAttribute as FutureSelfAttributeId);
@@ -2394,9 +2432,10 @@ export default function App() {
       ...tasks.filter(isDidTask).map(task => task.area),
       ...(challengeDone && challenge.area !== 'Balance' ? [challenge.area] : []),
     ])];
-    const balanceDelta = calculateBalanceDelta(lanes, history);
     const nextScore = clamp(life.score + scoreDelta);
-    const nextBalance = clamp((recordedBalance ?? life.balance) + balanceDelta);
+    const previousBalance = calculateLifeCoverage(history, clockSnapshot.date, []).percentage;
+    const nextBalance = calculateLifeCoverage(history, clockSnapshot.date, lanes).percentage;
+    const balanceDelta = nextBalance - previousBalance;
     const sealedAt = new Date().toISOString();
     const dayNumber = calendarDayNumber(pulseStartedOn, clockSnapshot.date);
     let day: Day = {
@@ -3210,6 +3249,18 @@ export default function App() {
     }));
   };
 
+  const setFutureSelfStartingAssessment = (id: FutureSelfAttributeId, value: number) => {
+    const score = Math.max(0, Math.min(100, Math.round(value)));
+    const stage = describeSelfAssessment(score);
+    updateFutureSelfAttribute(id, { startingAssessment: score, assessed: true });
+    setAssessmentCue({ id, value: score, ...stage });
+    if (assessmentCueTimerRef.current !== null) window.clearTimeout(assessmentCueTimerRef.current);
+    assessmentCueTimerRef.current = window.setTimeout(() => {
+      setAssessmentCue(current => current?.id === id ? null : current);
+      assessmentCueTimerRef.current = null;
+    }, 1150);
+  };
+
   const toggleFutureSelfAttribute = (id: FutureSelfAttributeId) => {
     const active = futureSelf.profile.activeAttributes;
     if (active.includes(id)) {
@@ -3564,10 +3615,10 @@ export default function App() {
                 <div className="signal-line">{feedbackText}</div>
               </div>
 
-              <div className="score-stack">
+              <div ref={coverageDonutRef} className={`score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
                 <div
                   key={`score-donut-${visualPulse}`}
-                  className="donut donut-react"
+                  className={`donut donut-score ${coverageDonutVisible ? 'donut-in-view' : ''}`}
                   style={
                     {
                       '--progress': `${life.score}%`,
@@ -3576,6 +3627,7 @@ export default function App() {
                     } as CSSProperties
                   }
                 >
+                  <span className="donut-fluid" aria-hidden="true" />
                   <div className="donut-core">
                     <b>{life.score}</b>
                     <span>Life Score</span>
@@ -3592,8 +3644,7 @@ export default function App() {
                   </div>
                 </div>
                 <div
-                  ref={coverageDonutRef}
-                  className={`donut coverage-donut ${lifeCoverage.count === 0 ? 'balance-unmeasured' : ''}`}
+                  className={`donut coverage-donut balance-donut ${coverageDonutVisible ? 'donut-in-view' : ''}`}
                   style={
                     {
                       '--coverage-angle': `${displayCoverageAngle}deg`,
@@ -3601,13 +3652,51 @@ export default function App() {
                     } as CSSProperties
                   }
                 >
+                  <span className="donut-fluid" aria-hidden="true" />
                   <div className="donut-core">
-                    <b>{lifeCoverage.count}/7</b>
-                    <span>Life Coverage</span>
-                    <small>{lifeCoverage.percentage}% · distinct lanes</small>
+                    <b>{lifeCoverage.percentage}%</b>
+                    <span>Life Balance</span>
+                    <small>{lifeCoverage.count}/7 lanes · last 7 days</small>
                     <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
                   </div>
                 </div>
+              </div>
+              <div className="metric-meaning-grid">
+                <article className="metric-meaning-card score-meaning-card">
+                  <div className="metric-meaning-kicker"><span>WHAT LIFE SCORE MEANS</span><b>{lifeScoreReading.label}</b></div>
+                  <strong>{lifeScoreReading.headline}</strong>
+                  <p>{lifeScoreReading.meaning}</p>
+                  <div className="metric-trend-row"><span>SEALED SCORE TRACE · LAST 14 DAYS</span><span>{scoreTrendPoints.length ? `${scoreTrendPoints.length} points` : 'Awaiting first seal'}</span></div>
+                  {scoreTrendPoints.length >= 2 ? (
+                    <svg className="metric-trend-chart" viewBox="0 0 240 42" role="img" aria-label="Dotted line chart of Life Score across recent sealed days">
+                      <polyline points={scoreTrendPath} fill="none" stroke="#59ddff" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" strokeLinejoin="round" />
+                      {scoreTrendPoints.map((point, index) => <circle key={`score-point-${index}`} cx={point.x} cy={point.y} r="2.3" fill="#9beeff" />)}
+                    </svg>
+                  ) : <small className="metric-trend-empty">The trend line appears after at least two sealed days.</small>}
+                </article>
+                <article className="metric-meaning-card balance-meaning-card">
+                  <div className="metric-meaning-kicker"><span>WHAT LIFE BALANCE MEANS</span><b>{lifeBalanceReading.label}</b></div>
+                  <strong>{lifeBalanceReading.headline}</strong>
+                  <p>{lifeBalanceReading.meaning}</p>
+                  <div className="metric-trend-row"><span>7-DAY LANE TRACE · LAST 14 SEALS</span><span>{balanceTrendPoints.length ? `${balanceTrendPoints.length} points` : 'Starting at zero'}</span></div>
+                  {balanceTrendPoints.length >= 2 ? (
+                    <svg className="metric-trend-chart" viewBox="0 0 240 42" role="img" aria-label="Dotted line chart of seven-day Life Balance coverage">
+                      <polyline points={balanceTrendPath} fill="none" stroke="#5ce6b2" strokeWidth="2.5" strokeDasharray="3 5" strokeLinecap="round" strokeLinejoin="round" />
+                      {balanceTrendPoints.map((point, index) => <circle key={`balance-point-${index}`} cx={point.x} cy={point.y} r="2.3" fill="#a5f2d8" />)}
+                    </svg>
+                  ) : <small className="metric-trend-empty">The first Balance point appears when a day is sealed.</small>}
+                </article>
+              </div>
+              <div className="metric-ledger-row">
+                <article><div><span>XP · VERIFIED PRACTICE</span><strong>{xp.toLocaleString()}</strong></div><b>{xpReading.label}</b><p>{xpReading.meaning}</p></article>
+                <article><div><span>STREAK · SEALED DAYS</span><strong>{streak}</strong></div><b>{streakReading.headline}</b><p>{streakReading.meaning}</p></article>
+              </div>
+              <div className={`pulse-engine-coach pulse-engine-${pulseCoach.tone}`}>
+                <div className="pulse-engine-coach-top"><span>LOCAL PULSE ENGINE · {pulseLearning.confidence.toUpperCase()} CONFIDENCE</span><b>MEASUREMENTS NEED NO AI API KEY</b></div>
+                <strong>{pulseCoach.headline}</strong>
+                <p>{pulseCoach.detail}</p>
+                {todayIntentSummary.length > 0 && <small>Task wording signals: {todayIntentSummary.join(' · ')}. The life lane you selected remains authoritative.</small>}
+                {pulseLearning.trendPoints !== null && <small>Recent completion rate is {Math.abs(pulseLearning.trendPoints)} points {pulseLearning.trendPoints >= 0 ? 'above' : 'below'} the previous sealed window.</small>}
               </div>
             </section>
             )}
@@ -3837,7 +3926,7 @@ export default function App() {
                     <option value="high">Critical</option>
                   </select>
                 )}
-                <button key={addAnimationKey} className="primary mission-add-button" onClick={add}>
+                <button key={addAnimationKey} className={`primary mission-add-button ${missionAddGlowLevel ? 'mission-add-button-lit' : ''}`} style={{ boxShadow: `0 0 ${18 + missionAddGlowLevel * 4}px rgba(89, 221, 255, ${0.12 + missionAddGlowLevel * 0.055}), 0 0 ${12 + missionAddGlowLevel * 2}px rgba(92, 230, 178, ${0.12 + missionAddGlowLevel * 0.025})` }} onClick={add}>
                   <Plus size={18} />
                   {isFirstUse ? 'Use this move' : 'Add Mission'}
                 </button>
