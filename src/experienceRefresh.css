@@ -867,7 +867,12 @@ html {
 .mission-draft-input:focus {
   border-color: rgba(89, 221, 255, .58) !important;
   box-shadow: 0 0 0 3px rgba(89, 221, 255, .075), 0 0 24px rgba(89, 221, 255, .08);
-  text-shadow: 0 0 16px rgba(89, 221, 255, .22);
+  animation: mission-draft-colorflow 2.8s ease-in-out infinite alternate;
+}
+@keyframes mission-draft-colorflow {
+  0% { color: #e9fbff; text-shadow: 0 0 9px rgba(89,221,255,.20), 0 0 17px rgba(89,221,255,.12); }
+  52% { color: #a5f5dc; text-shadow: 0 0 11px rgba(92,230,178,.28), 0 0 21px rgba(92,230,178,.15); }
+  100% { color: #bceaff; text-shadow: 0 0 11px rgba(89,221,255,.30), 0 0 22px rgba(89,221,255,.16); }
 }
 .mission-draft-input::selection { background: rgba(89, 221, 255, .34); color: #fff; }
 .typing-spark-layer {
@@ -917,7 +922,7 @@ html {
 }
 @media (prefers-reduced-motion: reduce) {
   .typing-spark { animation: none; opacity: 0; }
-  .mission-draft-input { transition: none; }
+  .mission-draft-input { transition: none; animation: none !important; }
 }
 
 /* Measurement labels make the different readings interpretable rather than interchangeable. */
