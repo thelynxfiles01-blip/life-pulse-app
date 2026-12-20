@@ -3715,6 +3715,20 @@ export default function App() {
                     <span className="micro">ONE DELIBERATE STEP TOWARD FUTURE YOU</span>
                     <strong>{todayFutureSelfCommitment ? CHARACTER_ATTRIBUTES.find(item => item.id === todayFutureSelfCommitment.attribute)?.label : futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label).filter(Boolean).join(' · ')}</strong>
                     <p>{todayFutureSelfCommitment ? todayFutureSelfCommitment.action : 'Choose one action that gives one of your three active attributes a real practice rep today. This is a direction, not a literal percentage score.'}</p>
+                    {todayFutureSelfCommitment && !sealedToday && (
+                      <button type="button" className="secondary future-self-use-commitment" onClick={() => {
+                        setDraft(todayFutureSelfCommitment.action);
+                        setSelectedCharacterAttribute(todayFutureSelfCommitment.attribute);
+                        const laneForAttribute: Record<FutureSelfAttributeId, Area> = {
+                          appearance: 'Health', intelligence: 'Learning', wealth: 'Finance',
+                          socialAbility: 'Relationships', discipline: 'Work',
+                        };
+                        setArea(laneForAttribute[todayFutureSelfCommitment.attribute]);
+                        document.getElementById('today-plan')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        setToast('Your Future Self practice is ready to become a real mission. Review it and add it when it fits.');
+                        haptic(12);
+                      }}>Use as today's mission</button>
+                    )}
                   </div>
                 )}
               </div>
