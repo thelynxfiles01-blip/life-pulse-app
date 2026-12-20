@@ -1016,3 +1016,58 @@ html {
 .future-self-evidence-log article b { color: #89e7c9; font-size: 12px; white-space: nowrap; }
 .future-self-evidence-log > p { margin: 0; color: #91a9b4; font-size: 12px; line-height: 1.5; }
 
+/* Public Future Self story: a product promise grounded in the actual character workflow. */
+.lp-landing .lp-future-self-intro {
+  display: grid;
+  gap: 24px;
+  padding: clamp(26px, 4.5vw, 52px);
+  border: 1px solid rgba(89, 221, 255, .16);
+  border-radius: 30px;
+  background: radial-gradient(ellipse at 92% 0%, rgba(89,221,255,.08), transparent 44%), linear-gradient(145deg, rgba(11,28,43,.94), rgba(4,14,24,.98));
+  box-shadow: 0 25px 72px rgba(0,0,0,.2);
+}
+.lp-landing .lp-future-self-attribute-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 11px;
+}
+.lp-landing .lp-future-self-attribute-grid article {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+  padding: 17px 14px;
+  border: 1px solid rgba(150,190,207,.14);
+  border-radius: 17px;
+  background: rgba(255,255,255,.025);
+}
+.lp-landing .lp-future-self-attribute-grid article > span { font-size: 24px; }
+.lp-landing .lp-future-self-attribute-grid article strong { color: #e9f7fb; font-size: 15px; line-height: 1.35; }
+.lp-landing .lp-future-self-attribute-grid article p { margin: 0; color: #9db4c0; font-size: 13px; line-height: 1.55; }
+.lp-landing .lp-future-self-proof {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.lp-landing .lp-future-self-proof > div {
+  display: grid;
+  gap: 7px;
+  padding: 15px;
+  border-left: 2px solid rgba(89,221,255,.48);
+  border-radius: 0 13px 13px 0;
+  background: rgba(89,221,255,.045);
+}
+.lp-landing .lp-future-self-proof b { color: #8de8d0; font-size: 12px; letter-spacing: .08em; }
+.lp-landing .lp-future-self-proof span { color: #b3c7d0; font-size: 14px; line-height: 1.55; }
+.lp-landing .lp-future-self-honesty { margin: 0; color: #91a9b6; font-size: 13px; line-height: 1.6; }
+.lp-landing .lp-future-self-cta { justify-self: start; min-height: 52px; }
+@media (max-width: 900px) {
+  .lp-landing .lp-future-self-attribute-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+}
+@media (max-width: 620px) {
+  .lp-landing .lp-future-self-intro { padding: 22px 18px; border-radius: 23px; }
+  .lp-landing .lp-future-self-attribute-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .lp-landing .lp-future-self-proof { grid-template-columns: minmax(0,1fr); }
+  .lp-landing .lp-future-self-cta { width: 100%; justify-content: center; }
+}
+
