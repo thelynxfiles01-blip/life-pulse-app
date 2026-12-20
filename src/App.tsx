@@ -3692,7 +3692,7 @@ export default function App() {
                 <article><div><span>STREAK · SEALED DAYS</span><strong>{streak}</strong></div><b>{streakReading.headline}</b><p>{streakReading.meaning}</p></article>
               </div>
               <div className={`pulse-engine-coach pulse-engine-${pulseCoach.tone}`}>
-                <div className="pulse-engine-coach-top"><span>LOCAL PULSE ENGINE · {pulseLearning.confidence.toUpperCase()} CONFIDENCE</span><b>MEASUREMENTS NEED NO AI API KEY</b></div>
+                <div className="pulse-engine-coach-top"><span>LOCAL PULSE ENGINE · {pulseLearning.confidence.toUpperCase()} CONFIDENCE</span><b>LEARNING FROM REAL OUTCOMES</b></div>
                 <strong>{pulseCoach.headline}</strong>
                 <p>{pulseCoach.detail}</p>
                 {todayIntentSummary.length > 0 && <small>Task wording signals: {todayIntentSummary.join(' · ')}. The life lane you selected remains authoritative.</small>}
