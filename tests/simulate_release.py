@@ -424,7 +424,7 @@ def main():
     check("challengeDevelopment" in APP and "challenge-development-read" in APP,
           "daily challenges explain the real practice they are intended to develop")
     check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([18, 26, 18])" in APP
-          and "typing-emission" in EXPERIENCE_CSS,
+          and "typing-emission" in EXPERIENCE_CSS and "mission-draft-colorflow" in EXPERIENCE_CSS,
           "mission entry has tactile Add feedback, character emission animation and reduced-motion styling")
     check("premium-plans-modern" in EXPERIENCE_CSS and "plan-points span::before" in EXPERIENCE_CSS
           and ".future-self-attribute-grid" in EXPERIENCE_CSS,
