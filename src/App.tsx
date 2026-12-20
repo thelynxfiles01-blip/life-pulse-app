@@ -2605,7 +2605,7 @@ export default function App() {
     }
     if (kind === 'character') {
       const attributes = futureSelfProgress.map(item => `${item.label}: ${item.assessed ? `${item.currentAssessment}% self-assessed` : 'not rated'} · ${item.attributeLevel ? `Level ${item.attributeLevel}` : 'practice not started'}`).join(' | ');
-      return `My Future Self character: ${futureSelf.profile.displayName}. ${attributes}. ${futureSelfXp} verified practice XP across ${futureSelfVerifiedMissions} recorded reps. My direction is deliberate practice, not perfection.\\n\\n${invitation}`;
+      return `My Future Self character: ${futureSelf.profile.displayName}. ${attributes}. ${futureSelfXp} verified practice XP across ${futureSelfVerifiedMissions} recorded reps. My direction is deliberate practice, not perfection.\n\n${invitation}`;
     }
     if (kind === 'challenge') {
       return `I'm taking on today's Life Pulse challenge: ${challenge.title}. Take it with me.\n\n${invitation}`;
