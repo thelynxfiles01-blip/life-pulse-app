@@ -1405,6 +1405,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const elapsedDay = startDate ? calendarDayDistance(local.date, startDate) + 1 : 1;
     const lifePulseDayNumber = Math.max(1, elapsedDay, Number(previous?.life_pulse_day_number || 0) + (previous ? 1 : 0));
     const validAreas = new Set(['Learning', 'Health', 'Work', 'Relationships', 'Finance', 'Home', 'Creativity']);
+    const validCharacterAttributes = new Set(['appearance', 'intelligence', 'wealth', 'socialAbility', 'discipline']);
+    const validCharacterAttribute = (value: unknown) => typeof value === 'string' && validCharacterAttributes.has(value) ? value : undefined;
     const validTimestamp = (value: unknown) =>
       typeof value === 'string' && value.length <= 40 && Number.isFinite(Date.parse(value))
         ? value
@@ -1438,6 +1440,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
             localDate,
             localTime,
             timezone: typeof mission.timezone === 'string' ? boundedText(mission.timezone, 80) : undefined,
+            developmentAttribute: validCharacterAttribute(mission.developmentAttribute),
             lifePulseDayNumber,
             sealedAt,
           }];
@@ -1458,6 +1461,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       areas: Array.isArray(sourceDay.areas) ? [...new Set(sourceDay.areas.filter((area): area is string => typeof area === 'string' && validAreas.has(area)))].slice(0, 7) : [],
       challengeId: boundedText(sourceDay.challengeId, 80),
       challengeCompleted: sourceDay.challengeCompleted === true,
+      challengeAttribute: sourceDay.challengeCompleted === true ? validCharacterAttribute(sourceDay.challengeAttribute) : undefined,
       reflection: boundedText(sourceDay.reflection, 1000),
       protectedCount: boundedNumber(sourceDay.protectedCount, 0, 100),
       xpEarned: boundedNumber(sourceDay.xpEarned, 0, 10000),

@@ -47,6 +47,10 @@ assert.equal(merged.life.score, 58, 'life score follows the newest sealed record
 assert.equal(merged.life.totalSeals, 2);
 assert.equal(merged.xpLedger.total, 40);
 assert.deepEqual(new Set(merged.earnedBadgeIds), new Set(['first-move', 'three-wins']));
+assert.equal(mergeCoreSnapshots({ futureSelf: { profile: { displayName: 'Local', updatedAt: '2026-12-20T12:00:00Z' }, evidence: [{ id: 'local' }] } }, { futureSelf: { profile: { displayName: 'Cloud', updatedAt: '2026-12-19T12:00:00Z' }, evidence: [{ id: 'cloud' }] } }).futureSelf.profile.displayName, 'Local', 'newer future-self profile wins');
+const localFutureEvidence = { id: 'local', attribute: 'discipline', source: 'mission', description: 'Local practice', area: 'Work', date: '2026-12-20', recordedAt: '2026-12-20T12:00:00.000Z', xpAwarded: 15, verified: true };
+const cloudFutureEvidence = { id: 'cloud', attribute: 'wealth', source: 'mission', description: 'Cloud practice', area: 'Finance', date: '2026-12-19', recordedAt: '2026-12-19T12:00:00.000Z', xpAwarded: 10, verified: true };
+assert.deepEqual(new Set(mergeCoreSnapshots({ futureSelf: { evidence: [localFutureEvidence] } }, { futureSelf: { evidence: [cloudFutureEvidence] } }).futureSelf.evidence.map(item => item.id)), new Set(['cloud', 'local']), 'valid future-self evidence from both devices is retained');
 
 const isolated = selectLocalCoreSnapshot(
   'account-b',

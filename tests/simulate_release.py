@@ -15,6 +15,8 @@ CORE_SYNC = (ROOT / "src/coreSync.ts").read_text()
 LANDING = (ROOT / "src/LandingPage.tsx").read_text()
 APP = (ROOT / "src/App.tsx").read_text()
 PRICING = (ROOT / "src/premiumPricing.ts").read_text()
+FUTURE_SELF = (ROOT / "src/futureSelf.ts").read_text()
+EXPERIENCE_CSS = (ROOT / "src/experienceRefresh.css").read_text()
 DAILY_HUB = (ROOT / "src/DailyCheckInHub.tsx").read_text()
 CONTINUITY = (ROOT / "src/continuity.ts").read_text()
 LIFE_HISTORY = (ROOT / "src/lifeHistory.ts").read_text()
@@ -316,7 +318,7 @@ def main():
     check("Your first move is saved." in APP and "Your recovery move is ready." in APP
           and "Save the move if it fits, then go try it." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
-    check("{isFirstUse ? 'Use this move' : 'Add'}" in APP and "Move saved. Go try it; when you return" in APP,
+    check("{isFirstUse ? 'Use this move' : 'Add Mission'}" in APP and "Move saved. Go try it; when you return" in APP,
           "first move CTA and post-save feedback make the next behavior clear")
     check("premium-monthly-review" in APP and "latestLifeMonth.sealedDays" in APP
           and "premium-example-report" not in APP,
@@ -398,11 +400,35 @@ def main():
           and "supportedPremiumPriceCountries" in API and "Cache-Control': 'no-store'" in API,
           "pricing endpoint reads Dodo product-specific by-country rules and prevents shared caching of geolocated quotes")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
-          and "countryLocales" in PRICING and "localized: false" in PRICING,
-          "browser formats Dodo quotes with currency-aware locale formatting and retains USD base fallbacks")
+          and "countryLocales" in PRICING and "status: 'loading'" in PRICING
+          and "status: 'error'" in PRICING and "covered country must have both product-specific localized rules" in PRICING,
+          "regional pricing waits for the trusted country result and fails closed if a covered product rule is missing")
     check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
           and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
           "public and in-app Premium prices are driven by geolocated product quotes instead of hardcoded dollars")
+    check("disabled={!pricingReady" in APP and "Checking regional price" in APP,
+          "in-app Premium checkout is disabled until the regional monthly and annual quote is ready")
+    check("appearance" in FUTURE_SELF and "intelligence" in FUTURE_SELF and "wealth" in FUTURE_SELF
+          and "socialAbility" in FUTURE_SELF and "discipline" in FUTURE_SELF,
+          "Future Self model defines the five deliberately chosen character attributes")
+    check("recordFutureSelfEvidence" in FUTURE_SELF and "sameDayForAttribute < 2" in FUTURE_SELF
+          and "verified: true" in FUTURE_SELF,
+          "character development is built from deduplicated verified practice with a daily anti-farming reward cap")
+    check("mergeFutureSelfStates" in CORE_SYNC and "futureSelf: mergeFutureSelfStates" in CORE_SYNC and "futureSelf" in APP,
+          "Future Self profile and evidence are included in the existing local/cloud account sync")
+    check("futureSelfOpportunityCost" in FUTURE_SELF and "do not prove it was neglected" in FUTURE_SELF,
+          "lane opportunity-cost interpretation preserves the distinction between missing records and neglect")
+    check("CHARACTER CREATION" in APP and "MY FUTURE SELF" in APP and "share('character')" in APP
+          and "environment-reset-panel" in APP,
+          "Journey contains character creation, a Future Self Replay dashboard, environment reset and shareable character sheet")
+    check("challengeDevelopment" in APP and "challenge-development-read" in APP,
+          "daily challenges explain the real practice they are intended to develop")
+    check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([18, 26, 18])" in APP
+          and "typing-emission" in EXPERIENCE_CSS,
+          "mission entry has tactile Add feedback, character emission animation and reduced-motion styling")
+    check("premium-plans-modern" in EXPERIENCE_CSS and "plan-points span::before" in EXPERIENCE_CSS
+          and ".future-self-attribute-grid" in EXPERIENCE_CSS,
+          "Premium plans use separated benefit rows and the Future Self dashboard has responsive visual styling")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
           and "premium-open-loop" in APP and "THE DEEPER READ IS STILL HIDDEN" in APP,
           "Today avoids a broad Premium invitation and preserves the unanswered teaser instead")
