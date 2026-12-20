@@ -195,6 +195,16 @@ export function buildPulseLearningProfile(historyValue: PulseDay[]): PulseLearni
   };
 }
 
+export function describeSelfAssessment(value: number): { label: string; description: string } {
+  const score = clamp(Math.round(value), 0, 100);
+  if (score < 20) return { label: 'Not established yet', description: 'This is the starting point you chose, not an app judgement.' };
+  if (score < 40) return { label: 'Beginning to form', description: 'You see this quality as early in its development.' };
+  if (score < 60) return { label: 'Building a base', description: 'You see some foundation, with room to practise.' };
+  if (score < 80) return { label: 'Taking shape', description: 'You see this quality becoming more consistent.' };
+  if (score < 95) return { label: 'Strong foundation', description: 'You see this as a strength you want to keep developing.' };
+  return { label: 'Close to your chosen ideal', description: 'Your self-rating is near the direction you described.' };
+}
+
 export function explainLifeScore(scoreValue: number, latestDay?: PulseDay | null): PulseStage {
   const score = clamp(Math.round(scoreValue), 0, 100);
   let label: string;
@@ -308,6 +318,15 @@ export function buildDailyPulseCoach(
         ? 'That is recorded follow-through. Choose the next move only if it genuinely matters.'
         : 'An intention became evidence. That is the flex; no imaginary trophy needed.',
       tone: 'earned',
+    };
+  }
+  if (!tasks.length && learning.sealedDays === 0) {
+    return {
+      headline: 'The blank plan is undefeated.',
+      detail: options.roastMode === 'off'
+        ? 'No move has been added yet. One real action gives the Engine its first useful signal.'
+        : 'Your dashboard has seven lanes and currently zero clues. Give it one real move and let the system earn its first opinion.',
+      tone: options.roastMode === 'off' ? 'neutral' : 'roast',
     };
   }
   if (learning.repeatedMissedMission) {
