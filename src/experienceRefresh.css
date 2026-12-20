@@ -1078,7 +1078,7 @@ html {
 
 /* Perfectly round progress tracks. The endpoint is intentionally small so it
    reads as a light on the track, not a lump hanging off the circle. */
-.donut { --donut-cap-offset: 71.5px; isolation: isolate; }
+.donut { --donut-cap-offset: 68.5px; isolation: isolate; }
 .donut::after { z-index: 0; }
 .donut::before {
   width: 7px;
@@ -1119,7 +1119,7 @@ html {
     rgba(89,221,255,.2) 296deg,
     transparent 310deg 360deg
   );
-  -webkit-mask: radial-gradient(circle, transparent 0 49%, #000 50% 57%, transparent 58% 100%);
+  -webkit-mask: radial-gradient(circle, transparent 0 41%, #000 42% 50%, transparent 51% 100%);
   mask: radial-gradient(circle, transparent 0 49%, #000 50% 57%, transparent 58% 100%);
   filter: blur(.45px);
 }
@@ -1279,7 +1279,7 @@ html {
 .app .mission-add-button:active { transform: translateY(1px) scale(.985); filter: brightness(1.15); }
 .app .mission-add-button-lit { border-color: rgba(178,244,255,.45); }
 @media (max-width: 760px) {
-  .score-stack .donut { --donut-cap-offset: calc(min(150px, 43vw) / 2 - 3.5px); }
+  .score-stack .donut { --donut-cap-offset: calc(min(150px, 43vw) / 2 - 6.5px); }
   .metric-meaning-grid, .metric-ledger-row { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 380px) {
