@@ -1744,14 +1744,16 @@ export default function App() {
   const futureSelfOpportunity = useMemo(() => {
     const counts: Record<string, number> = Object.fromEntries(areas.map(area => [area, 0]));
     const start = new Date(`${clockSnapshot.date}T00:00:00.000Z`);
-    start.setUTCDate(start.getUTCDate() - 6);
+    start.setUTCDate(start.getUTCDate() - 29);
     const firstDate = start.toISOString().slice(0, 10);
-    history.filter(day => day.date >= firstDate && day.date <= clockSnapshot.date).forEach(day => {
+    const measuredHistory = history.filter(day => day.date >= firstDate && day.date <= clockSnapshot.date);
+    const evidenceDates = new Set(measuredHistory.map(day => day.date));
+    measuredHistory.forEach(day => {
       day.areas.forEach(area => { if (area in counts) counts[area] += 1; });
     });
     todayLanes.forEach(area => { if (area in counts) counts[area] += 1; });
-    return futureSelfOpportunityCost(counts, lifeCoverage.evidenceDays);
-  }, [history, clockSnapshot.date, todayLanes, lifeCoverage.evidenceDays]);
+    return futureSelfOpportunityCost(counts, evidenceDates.size);
+  }, [history, clockSnapshot.date, todayLanes]);
   const todayFutureSelfCommitment = futureSelf.dailyCommitment?.date === clockSnapshot.date ? futureSelf.dailyCommitment : null;
   const dailyZinger = carryoverTasks.length
     ? `“${carryoverTasks[carryoverTasks.length - 1].text}” has appeared in an earlier plan. Make its first step smaller—or decide it no longer matters.`
@@ -4512,7 +4514,7 @@ export default function App() {
                 </section>
 
                 <section className="glass panel future-self-opportunity" aria-labelledby="future-self-opportunity-title">
-                  <div className="eyebrow">LIFE COVERAGE · WHAT MAY BE GETTING CROWDED OUT</div>
+                  <div className="eyebrow">RECORDED LIFE ACTIVITY · LAST 30 LOCAL DAYS</div>
                   <h3 id="future-self-opportunity-title">{futureSelfOpportunity.headline}</h3>
                   <p>{futureSelfOpportunity.detail}</p>
                   <div className="future-self-confidence"><span>Evidence confidence</span><strong>{futureSelfOpportunity.confidence}</strong><span>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in the measured window</span></div>
