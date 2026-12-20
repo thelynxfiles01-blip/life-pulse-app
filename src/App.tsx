@@ -2592,7 +2592,7 @@ export default function App() {
       return `My Life Pulse is ${life.score}/100${measuredBalance === null ? '' : ` with a ${measuredBalance}/100 recorded Balance signal`}. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
     }
     if (kind === 'challenge') {    if (kind === 'character') {
-      const attributes = futureSelfProgress.map(item => `${item.label}: ${item.assessed ? `${item.currentAssessment}% self-assessed` : 'not rated'} · Level ${item.attributeLevel} practice`).join(' | ');
+      const attributes = futureSelfProgress.map(item => `${item.label}: ${item.assessed ? `${item.currentAssessment}% self-assessed` : 'not rated'} · ${item.attributeLevel ? `Level ${item.attributeLevel}` : 'practice not started'}`).join(' | ');
       return `My Future Self character: ${futureSelf.profile.displayName}. ${attributes}. ${futureSelfXp} verified practice XP across ${futureSelfVerifiedMissions} recorded reps. My direction is deliberate practice, not perfection.\\n\\n${invitation}`;
     }
 
@@ -2651,7 +2651,7 @@ export default function App() {
         ctx.fillText(attribute.label, 72, y);
         ctx.fillStyle = '#9fb5c5';
         ctx.font = '600 17px Inter, Arial, sans-serif';
-        ctx.fillText(`${attribute.assessed ? `${attribute.currentAssessment}% self-rated` : 'not rated'} · Level ${attribute.attributeLevel} practice · ${attribute.verifiedMissions} reps`, 420, y);
+        ctx.fillText(`${attribute.assessed ? `${attribute.currentAssessment}% self-rated` : 'not rated'} · ${attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'practice not started'} · ${attribute.verifiedMissions} reps`, 420, y);
         ctx.fillStyle = 'rgba(255,255,255,.12)';
         ctx.fillRect(72, y + 10, 1020, 8);
         ctx.fillStyle = '#59ddff';
@@ -4441,7 +4441,7 @@ export default function App() {
                             <i style={{ width: `${attribute.assessed ? attribute.currentAssessment : 0}%` }} />
                           </div>
                           <div className="future-self-practice-level">
-                            <div><span>Verified practice level</span><strong>Level {attribute.attributeLevel}</strong></div>
+                            <div><span>Verified practice level</span><strong>{attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'Not started'}</strong></div>
                             <div className="future-self-practice-track"><i style={{ width: `${attribute.levelProgress}%` }} /></div>
                             <small>{attribute.evidenceXp} practice XP · {attribute.verifiedMissions} recorded reps</small>
                           </div>
