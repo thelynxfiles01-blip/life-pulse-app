@@ -4265,6 +4265,189 @@ export default function App() {
               </div>
             </section>
 
+            <section className="glass panel future-self-panel" aria-labelledby="future-self-title">
+              {!futureSelf.profile.setupComplete ? (
+                <>
+                  <div className="future-self-heading">
+                    <div>
+                      <span className="eyebrow">CHARACTER CREATION · YOUR NEXT CHAPTER</span>
+                      <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
+                      <p>Describe your ideal direction, take an honest starting self-assessment and choose three attributes to practise first. These ratings are yours—not a scientific measurement or a judgement of your worth.</p>
+                    </div>
+                    <div className="future-self-avatar" aria-hidden="true"><span>✦</span></div>
+                  </div>
+                  <div className="future-self-setup-grid">
+                    <label className="future-self-field">
+                      <span>CHARACTER NAME</span>
+                      <input value={futureSelf.profile.displayName} maxLength={60} onChange={event => updateFutureSelfProfile({ displayName: event.target.value })} placeholder="My Future Self" />
+                    </label>
+                    <div className="future-self-setup-note">
+                      **Choose three attributes to train first.**
+
+                      You can change your focus later. The other two remain visible in your character sheet.
+                    </div>
+                  </div>
+                  <div className="future-self-attribute-editor">
+                    {CHARACTER_ATTRIBUTES.map(attribute => {
+                      const row = futureSelf.profile.attributes[attribute.id];
+                      const active = futureSelf.profile.activeAttributes.includes(attribute.id);
+                      return (
+                        <article className={`future-self-editor-card ${active ? 'selected' : ''}`} key={attribute.id}>
+                          <div className="future-self-editor-title">
+                            <span className="future-self-attribute-icon">{attribute.icon}</span>
+                            <div><strong>{attribute.label}</strong><p>{attribute.description}</p></div>
+                            <button type="button" className={`future-self-select ${active ? 'active' : ''}`} aria-pressed={active} onClick={() => toggleFutureSelfAttribute(attribute.id)}>
+                              {active ? 'Selected' : 'Choose'}
+                            </button>
+                          </div>
+                          <label>
+                            <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
+                            <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
+                          </label>
+                          <label className="future-self-range">
+                            <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.startingAssessment}%</strong></span>
+                            <input type="range" min="0" max="100" step="1" value={row.startingAssessment} onChange={event => updateFutureSelfAttribute(attribute.id, { startingAssessment: Number(event.target.value) })} />
+                            <small>This is your own starting reflection. Life Pulse will not claim to objectively measure this attribute.</small>
+                          </label>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <div className="future-self-personality-settings">
+                    <div><span className="eyebrow">CHARACTER SETTINGS</span><p>These sliders describe how you currently see yourself. They are not tests or scores assigned by Life Pulse.</p></div>
+                    {([
+                      ['personality', 'Personality'],
+                      ['confidence', 'Confidence'],
+                      ['selfBelief', 'Belief in yourself'],
+                    ] as const).map(([key, label]) => (
+                      <label className="future-self-range" key={key}>
+                        <span><b>{label}</b><strong>{futureSelf.profile[key]}%</strong></span>
+                        <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
+                      </label>
+                    ))}
+                    <label className="future-self-random-toggle">
+                      <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
+                      <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
+                    </label>
+                  </div>
+                  <div className="future-self-setup-footer">
+                    <span>{futureSelf.profile.activeAttributes.length}/3 active attributes selected</span>
+                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Save my character <Sparkles size={17}/></button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="future-self-heading">
+                    <div>
+                      <span className="eyebrow">YOUR CHARACTER · EVIDENCE OVER TIME</span>
+                      <h3 id="future-self-title">{futureSelf.profile.displayName || 'My Future Self'}</h3>
+                      <p>Your ideal self is the direction. Your verified missions are the practice. The gap is a place to work—not a reason to judge yourself.</p>
+                    </div>
+                    <div className="future-self-avatar" aria-hidden="true"><span>✦</span></div>
+                  </div>
+                  <div className="future-self-stats">
+                    <article><strong>{futureSelfXp.toLocaleString()}</strong><span>character practice XP</span></article>
+                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>verified practice records</span></article>
+                    <article><strong>{futureSelf.profile.activeAttributes.length}/3</strong><span>active attributes</span></article>
+                  </div>
+                  <div className="future-self-attribute-grid">
+                    {futureSelfProgress.map(attribute => {
+                      const active = futureSelf.profile.activeAttributes.includes(attribute.id);
+                      return (
+                        <article className={`future-self-attribute-card ${active ? 'active' : ''}`} key={attribute.id}>
+                          <div className="future-self-attribute-title">
+                            <span className="future-self-attribute-icon">{attribute.icon}</span>
+                            <div><strong>{attribute.label}</strong><small>{active ? 'ACTIVE DEVELOPMENT' : 'OBSERVATION'}</small></div>
+                          </div>
+                          <div className="future-self-self-rating">
+                            <span>Your self-assessment</span><strong>{attribute.currentAssessment}%</strong>
+                          </div>
+                          <div className="future-self-rating-track" role="img" aria-label={`Your self-assessment for ${attribute.label}: ${attribute.currentAssessment} percent`}>
+                            <i style={{ width: `${attribute.currentAssessment}%` }} />
+                          </div>
+                          <div className="future-self-practice-level">
+                            <div><span>Verified practice level</span><strong>Level {attribute.attributeLevel}</strong></div>
+                            <div className="future-self-practice-track"><i style={{ width: `${attribute.levelProgress}%` }} /></div>
+                            <small>{attribute.evidenceXp} practice XP · {attribute.verifiedMissions} recorded reps</small>
+                          </div>
+                          <p className="future-self-vision">{attribute.idealVision || 'Add a description of the version you want to build.'}</p>
+                          <label className="future-self-range">
+                            <span><b>UPDATE YOUR SELF-ASSESSMENT</b><strong>{attribute.currentAssessment}%</strong></span>
+                            <input type="range" min="0" max="100" value={attribute.currentAssessment} onChange={event => saveFutureSelfAssessment(attribute.id, Number(event.target.value))} />
+                          </label>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <div className="future-self-action-row">
+                    <button type="button" className="secondary" onClick={() => share('character')}><Share2 size={16}/> Share character sheet</button>
+                    <button type="button" className="secondary" onClick={() => setFutureSelf(current => ({ ...current, profile: { ...current.profile, setupComplete: false, updatedAt: new Date().toISOString() } }))}>Edit character design</button>
+                  </div>
+                </>
+              )}
+            </section>
+
+            {futureSelf.profile.setupComplete && (
+              <>
+                <section className="glass panel future-self-daily" aria-labelledby="future-self-daily-title">
+                  <div className="section-head">
+                    <div>
+                      <span className="eyebrow">THE 1% BETTER PRACTICE</span>
+                      <h3 id="future-self-daily-title">One small move toward your future self.</h3>
+                      <p>This is a daily direction, not a literal calculation that you improved by exactly 1%. Choose a practical rep you can complete today.</p>
+                    </div>
+                  </div>
+                  <div className="future-self-commitment-form">
+                    <label>
+                      <span>ATTRIBUTE TO PRACTISE</span>
+                      <select value={dailyCommitmentAttribute} onChange={event => setDailyCommitmentAttribute(event.target.value as FutureSelfAttributeId)}>
+                        {futureSelf.profile.activeAttributes.map(id => <option value={id} key={id}>{CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span>TODAY'S SMALL PRACTICE</span>
+                      <input value={dailyCommitmentDraft} maxLength={240} onChange={event => setDailyCommitmentDraft(event.target.value)} placeholder={CHARACTER_ATTRIBUTES.find(item => item.id === dailyCommitmentAttribute)?.mission} />
+                    </label>
+                    <button className="primary" type="button" onClick={saveFutureSelfDailyCommitment}>Save today's practice</button>
+                  </div>
+                  {todayFutureSelfCommitment && <p className="future-self-saved-commitment"><span>✓ TODAY'S DIRECTION SAVED</span> {todayFutureSelfCommitment.action}</p>}
+                </section>
+
+                <section className="glass panel environment-reset-panel" aria-labelledby="environment-reset-title">
+                  <div className="section-head">
+                    <div>
+                      <span className="eyebrow">ENVIRONMENT RESET · THE OLD SYSTEM</span>
+                      <h3 id="environment-reset-title">Make the next version easier to practise.</h3>
+                      <p>Identify one environmental cue you can change. You decide what is healthy and realistic for your circumstances; this is not a demand to abandon your home, city or relationships.</p>
+                    </div>
+                  </div>
+                  <div className="environment-reset-grid">
+                    {([
+                      ['digital', '📱', 'Digital environment', 'Reduce one distraction or change an app/notification setting.'],
+                      ['physical', '🪴', 'Physical environment', 'Prepare your room, desk or tools for the person you want to become.'],
+                      ['social', '🤝', 'Social environment', 'Choose one constructive boundary or connection to support your direction.'],
+                      ['routine', '⏱️', 'Daily routine', 'Change one repeated cue that makes an old habit automatic.'],
+                    ] as const).map(([id, icon, label, hint]) => (
+                      <article key={id} className={futureSelf.environment[id].completed ? 'completed' : ''}>
+                        <div><span>{icon}</span><strong>{label}</strong></div>
+                        <p>{hint}</p>
+                        <input value={futureSelf.environment[id].action} maxLength={240} onChange={event => updateEnvironmentAction(id, { action: event.target.value, completed: false })} placeholder="My environment reset action…" />
+                        <label><input type="checkbox" checked={futureSelf.environment[id].completed} disabled={!futureSelf.environment[id].action.trim()} onChange={event => updateEnvironmentAction(id, { completed: event.target.checked })}/> <span>I've made this change</span></label>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="glass panel future-self-opportunity" aria-labelledby="future-self-opportunity-title">
+                  <div className="eyebrow">LIFE COVERAGE · WHAT MAY BE GETTING CROWDED OUT</div>
+                  <h3 id="future-self-opportunity-title">{futureSelfOpportunity.headline}</h3>
+                  <p>{futureSelfOpportunity.detail}</p>
+                  <div className="future-self-confidence"><span>Evidence confidence</span><strong>{futureSelfOpportunity.confidence}</strong><span>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in the measured window</span></div>
+                  <p className="future-self-evidence-disclaimer">Life Score is recorded follow-through. Life Coverage is lane activity over seven local days. Neither is a measure of your value or a diagnosis of what happens outside the app. Missing records are not proof of neglect.</p>
+                </section>
+              </>
+            )}
+
             <section className="glass panel continuity-panel" aria-labelledby="continuity-title">
               <div className="continuity-heading">
                 <div>
