@@ -1288,11 +1288,12 @@ export default function App() {
   useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger]);
   useEffect(() => write(KEY + '-future-self', futureSelf), [futureSelf]);
   useEffect(() => {
-    if (futureSelf.dailyCommitment?.date !== clockSnapshot.date) {
+    const currentLocalDate = getLocalClockSnapshot(clockNow, localTimezone).date;
+    if (futureSelf.dailyCommitment?.date !== currentLocalDate) {
       setDailyCommitmentDraft('');
       setDailyCommitmentAttribute(futureSelf.profile.activeAttributes[0] || 'discipline');
     }
-  }, [clockSnapshot.date]);
+  }, [clockNow, localTimezone, futureSelf.dailyCommitment?.date, futureSelf.profile.activeAttributes]);
   useEffect(() => {
     if (futureSelf.profile.setupComplete && selectedCharacterAttribute === 'none') {
       setSelectedCharacterAttribute(futureSelf.profile.activeAttributes[0] || 'intelligence');
@@ -2600,11 +2601,11 @@ export default function App() {
       const latestBadge = earnedBadges[earnedBadges.length - 1];
       return `My Life Pulse is ${life.score}/100${measuredBalance === null ? '' : ` with a ${measuredBalance}/100 recorded Balance signal`}. ${latestBadge ? `Achievement: ${latestBadge.name}. ` : ''}${streak ? `${streak}-day streak. ` : ''}What is your Pulse?\n\n${invitation}`;
     }
-    if (kind === 'challenge') {    if (kind === 'character') {
+    if (kind === 'character') {
       const attributes = futureSelfProgress.map(item => `${item.label}: ${item.assessed ? `${item.currentAssessment}% self-assessed` : 'not rated'} · ${item.attributeLevel ? `Level ${item.attributeLevel}` : 'practice not started'}`).join(' | ');
       return `My Future Self character: ${futureSelf.profile.displayName}. ${attributes}. ${futureSelfXp} verified practice XP across ${futureSelfVerifiedMissions} recorded reps. My direction is deliberate practice, not perfection.\\n\\n${invitation}`;
     }
-
+    if (kind === 'challenge') {
       return `I'm taking on today's Life Pulse challenge: ${challenge.title}. Take it with me.\n\n${invitation}`;
     }
     return `My Life Pulse week: ${weeklyAverage}/100 average. I'm using the next week to ${weekPlan[0]?.toLowerCase() || 'build a better rhythm'}.\n\n${invitation}`;
