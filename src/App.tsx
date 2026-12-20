@@ -1287,13 +1287,7 @@ export default function App() {
   useEffect(() => write(KEY + '-badges', earnedBadgeIds), [earnedBadgeIds]);
   useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger]);
   useEffect(() => write(KEY + '-future-self', futureSelf), [futureSelf]);
-  useEffect(() => {
-    const currentLocalDate = getLocalClockSnapshot(clockNow, localTimezone).date;
-    if (futureSelf.dailyCommitment?.date !== currentLocalDate) {
-      setDailyCommitmentDraft('');
-      setDailyCommitmentAttribute(futureSelf.profile.activeAttributes[0] || 'discipline');
-    }
-  }, [clockNow, localTimezone, futureSelf.dailyCommitment?.date, futureSelf.profile.activeAttributes]);
+
   useEffect(() => {
     if (futureSelf.profile.setupComplete && selectedCharacterAttribute === 'none') {
       setSelectedCharacterAttribute(futureSelf.profile.activeAttributes[0] || 'intelligence');
@@ -1658,6 +1652,14 @@ export default function App() {
     : null;
   const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const clockSnapshot = getLocalClockSnapshot(clockNow, localTimezone);
+
+  useEffect(() => {
+    const currentLocalDate = getLocalClockSnapshot(clockNow, localTimezone).date;
+    if (futureSelf.dailyCommitment?.date !== currentLocalDate) {
+      setDailyCommitmentDraft('');
+      setDailyCommitmentAttribute(futureSelf.profile.activeAttributes[0] || 'discipline');
+    }
+  }, [clockNow, localTimezone, futureSelf.dailyCommitment?.date, futureSelf.profile.activeAttributes]);
   const lifePulseDayNumber = calendarDayNumber(pulseStartedOn, clockSnapshot.date);
   const dailyRoutinePrompt = clockSnapshot.period === 'Morning'
     ? 'Choose your direction.'
