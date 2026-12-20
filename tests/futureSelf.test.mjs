@@ -15,6 +15,7 @@ let state = createFutureSelfState();
 assert.equal(isFutureSelfState(state), true);
 assert.equal(CHARACTER_ATTRIBUTES.length, 5);
 assert.deepEqual(state.profile.activeAttributes, ['intelligence', 'wealth', 'discipline']);
+assert.equal(state.profile.attributes.intelligence.assessed, false, 'default percentages are not treated as user assessments');
 
 state = recordFutureSelfEvidence(state, {
   id: 'mission-1', attribute: 'intelligence', source: 'mission',
@@ -48,6 +49,7 @@ const limited = normalizeFutureSelfState({
 assert.equal(limited.profile.activeAttributes.includes('made-up' as never), false);
 assert.equal(limited.profile.attributes.intelligence.startingAssessment, 100);
 assert.equal(limited.profile.attributes.intelligence.currentAssessment, 0);
+assert.equal(limited.profile.attributes.intelligence.assessed, false);
 assert.equal(limited.evidence.length, 0, 'invalid evidence is rejected');
 
 const remote = createFutureSelfState();
