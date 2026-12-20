@@ -216,7 +216,7 @@ export function explainLifeScore(scoreValue: number, latestDay?: PulseDay | null
   else if (score < 90) { label = 'Strong rhythm'; headline = 'Your records show consistent follow-through.'; }
   else { label = 'High consistency'; headline = 'Your recent record shows a very high completion rhythm.'; }
 
-  const movement = latestDay && Number.isFinite(latestDay.scoreDelta)
+  const movement = latestDay && typeof latestDay.scoreDelta === 'number' && Number.isFinite(latestDay.scoreDelta)
     ? latestDay.scoreDelta
     : null;
   const movementLine = movement === null || movement === 0
