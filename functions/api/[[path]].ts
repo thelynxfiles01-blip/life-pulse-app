@@ -237,7 +237,7 @@ function getDodoBase(env: Env) {
 type DodoLocalizedPriceRule = { countryCode: string; amount: number; currency: string };
 type DodoLocalizedPriceRules = { monthly: DodoLocalizedPriceRule[]; annual: DodoLocalizedPriceRule[] };
 type DodoLocalizedPriceCache = { key: string; expiresAt: number; rules: DodoLocalizedPriceRules };
-const supportedPremiumPriceCountries = new Set(['NG', 'IN', 'BD', 'PH', 'ID', 'ZA', 'BR', 'EG']);
+const supportedPremiumPriceCountries = new Set(['NG', 'IN', 'BD', 'PK', 'KE', 'GH', 'PH', 'ID', 'ZA', 'BR', 'EG']);
 let dodoLocalizedPriceCache: DodoLocalizedPriceCache | null = null;
 let dodoLocalizedPricePending: { key: string; promise: Promise<DodoLocalizedPriceRules> } | null = null;
 
@@ -321,11 +321,17 @@ async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceR
   if (dodoLocalizedPricePending?.key === key) return dodoLocalizedPricePending.promise;
 
   const promise = (async () => {
-    const [monthly, annual, monthlyMode, annualMode] = await Promise.all([
-      readDodoLocalizedPriceRules(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase),
-      readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
+    const [monthlyMode, annualMode] = await Promise.all([
       readDodoProductPricingMode(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase),
       readDodoProductPricingMode(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
+    ]);
+    const [monthly, annual] = await Promise.all([
+      monthlyMode === 'by_country'
+        ? readDodoLocalizedPriceRules(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase)
+        : Promise.resolve([]),
+      annualMode === 'by_country'
+        ? readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase)
+        : Promise.resolve([]),
     ]);
     const rules = { monthly, annual };
     console.info('Dodo localized pricing configuration checked.', {
