@@ -422,6 +422,8 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
       ] });
     }
     if (url.includes('/products/pdt_annual_test/localized-prices')) return Response.json({ items: [] });
+    if (url.endsWith('/products/pdt_monthly_test')) return Response.json({ pricing_mode: 'by_country' });
+    if (url.endsWith('/products/pdt_annual_test')) return Response.json({ pricing_mode: 'by_country' });
     if (url.includes('test.dodopayments.com/checkouts')) {
       calls.push({ url, body: JSON.parse(init.body) });
       return Response.json({ checkout_url: 'https://checkout.example.test/session', session_id: 'cs-test-1' });
