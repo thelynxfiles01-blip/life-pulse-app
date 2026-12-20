@@ -15,6 +15,8 @@ let state = createFutureSelfState();
 assert.equal(isFutureSelfState(state), true);
 assert.equal(CHARACTER_ATTRIBUTES.length, 5);
 assert.deepEqual(state.profile.activeAttributes, ['intelligence', 'wealth', 'discipline']);
+assert.equal(state.profile.attributes.intelligence.assessed, false, 'new characters do not receive app-assigned self-ratings');
+assert.equal(getFutureSelfAttributeProgress(state).find(item => item.id === 'intelligence')?.attributeLevel, 0, 'attributes have no practice level before evidence');
 assert.equal(state.profile.attributes.intelligence.assessed, false, 'default percentages are not treated as user assessments');
 
 state = recordFutureSelfEvidence(state, {
@@ -41,6 +43,7 @@ state = recordFutureSelfEvidence(state, {
 assert.equal(state.evidence[2].xpAwarded, 0, 'third same-attribute action is recorded without farming extra progress');
 assert.equal(getFutureSelfAttributeProgress(state).find(item => item.id === 'intelligence')?.evidenceXp, 35);
 assert.equal(getFutureSelfAttributeProgress(state).find(item => item.id === 'intelligence')?.verifiedMissions, 3);
+assert.equal(getFutureSelfAttributeProgress(state).find(item => item.id === 'intelligence')?.attributeLevel, 1);
 
 const limited = normalizeFutureSelfState({
   profile: { setupComplete: true, activeAttributes: ['intelligence', 'made-up'], attributes: { intelligence: { startingAssessment: 130, currentAssessment: -5 } } },
@@ -50,6 +53,7 @@ assert.equal(limited.profile.activeAttributes.includes('made-up' as never), fals
 assert.equal(limited.profile.attributes.intelligence.startingAssessment, 100);
 assert.equal(limited.profile.attributes.intelligence.currentAssessment, 0);
 assert.equal(limited.profile.attributes.intelligence.assessed, false);
+assert.equal(limited.profile.setupComplete, false, 'invalid active-attribute choices cannot mark setup complete');
 assert.equal(limited.evidence.length, 0, 'invalid evidence is rejected');
 
 const remote = createFutureSelfState();
