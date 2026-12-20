@@ -448,7 +448,7 @@ def main():
           and "radial-gradient(circle" in EXPERIENCE_CSS and "describeSelfAssessment" in PULSE_ENGINE,
           "Future Self baseline sliders use dotted stages and transient honest self-assessment labels")
     check("playMissionFlute" in APP and "AudioContext" in APP and "setMissionAddGlowLevel" in APP
-          and "mission-add-button-lit" in APP and "haptic([18, 26, 18])" in APP,
+          and "mission-add-button-lit" in APP and "haptic([32, 24, 32])" in APP,
           "successful mission adds trigger a soft local flute sound, tactile feedback and cumulative button glow")
     check("premium-plans-modern" in EXPERIENCE_CSS and "plan-points span::before" in EXPERIENCE_CSS
           and ".future-self-attribute-grid" in EXPERIENCE_CSS,
