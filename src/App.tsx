@@ -4354,7 +4354,7 @@ export default function App() {
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
                       <p>Describe your ideal direction, take an honest starting self-assessment and choose three attributes to practise first. These ratings are yours—not a scientific measurement or a judgement of your worth.</p>
                     </div>
-                    <div className="future-self-avatar" aria-hidden="true"><span>✦</span></div>
+                    <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
                   <div className="future-self-setup-grid">
                     <label className="future-self-field">
@@ -4424,7 +4424,7 @@ export default function App() {
                       <h3 id="future-self-title">{futureSelf.profile.displayName || 'My Future Self'}</h3>
                       <p>Your ideal self is the direction. Your verified missions are the practice. The gap is a place to work—not a reason to judge yourself.</p>
                     </div>
-                    <div className="future-self-avatar" aria-hidden="true"><span>✦</span></div>
+                    <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
                   <div className="future-self-stats">
                     <article><strong>{futureSelfXp.toLocaleString()}</strong><span>character practice XP</span></article>
@@ -4452,6 +4452,20 @@ export default function App() {
                             <small>{attribute.evidenceXp} practice XP · {attribute.verifiedMissions} recorded reps</small>
                           </div>
                           <p className="future-self-vision">{attribute.idealVision || 'Add a description of the version you want to build.'}</p>
+                          <details className="future-self-evidence-log">
+                            <summary>{attribute.verifiedMissions} verified practice record{attribute.verifiedMissions === 1 ? '' : 's'} · view evidence</summary>
+                            {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().length ? (
+                              <div>
+                                {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().map(entry => (
+                                  <article key={entry.id}>
+                                    <strong>{entry.description}</strong>
+                                    <span>{entry.area} · {entry.date} · {entry.source === 'challenge' ? 'Challenge' : 'Mission'}</span>
+                                    <b>+{entry.xpAwarded} practice XP</b>
+                                  </article>
+                                ))}
+                              </div>
+                            ) : <p>No completed practice has been recorded for this attribute yet. A saved intention alone does not count as completed evidence.</p>}
+                          </details>
                           <label className="future-self-range">
                             <span><b>UPDATE YOUR SELF-ASSESSMENT</b><strong>{attribute.currentAssessment}%</strong></span>
                             <input type="range" min="0" max="100" value={attribute.currentAssessment} onChange={event => saveFutureSelfAssessment(attribute.id, Number(event.target.value))} />
