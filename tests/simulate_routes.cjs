@@ -410,18 +410,11 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
     const url = String(input);
     if (url.includes('securetoken@system.gserviceaccount.com')) return Response.json({ keys: [keyPair.publicJwk] });
     if (url.includes('/products/pdt_monthly_test/localized-prices')) {
-      return Response.json({ items: [
-        { amount: 690000, currency: 'NGN', country_code: 'NG', mode: 'by_country' },
-        { amount: 44900, currency: 'INR', country_code: 'IN', mode: 'by_country' },
-        { amount: 59900, currency: 'BDT', country_code: 'BD', mode: 'by_country' },
-        { amount: 32900, currency: 'PHP', country_code: 'PH', mode: 'by_country' },
-        { amount: 8900000, currency: 'IDR', country_code: 'ID', mode: 'by_country' },
-        { amount: 8900, currency: 'ZAR', country_code: 'ZA', mode: 'by_country' },
-        { amount: 2790, currency: 'BRL', country_code: 'BR', mode: 'by_country' },
-        { amount: 24900, currency: 'EGP', country_code: 'EG', mode: 'by_country' },
-      ] });
+      return Response.json({ items: [{amount:690000,currency:'NGN',country_code:'NG',mode:'by_country'},{amount:44900,currency:'INR',country_code:'IN',mode:'by_country'},{amount:59900,currency:'BDT',country_code:'BD',mode:'by_country'},{amount:139900,currency:'PKR',country_code:'PK',mode:'by_country'},{amount:64900,currency:'KES',country_code:'KE',mode:'by_country'},{amount:5900,currency:'GHS',country_code:'GH',mode:'by_country'},{amount:32900,currency:'PHP',country_code:'PH',mode:'by_country'},{amount:8900000,currency:'IDR',country_code:'ID',mode:'by_country'},{amount:8900,currency:'ZAR',country_code:'ZA',mode:'by_country'},{amount:2790,currency:'BRL',country_code:'BR',mode:'by_country'},{amount:24900,currency:'EGP',country_code:'EG',mode:'by_country'}] });
     }
-    if (url.includes('/products/pdt_annual_test/localized-prices')) return Response.json({ items: [] });
+    if (url.includes('/products/pdt_annual_test/localized-prices')) {
+      return Response.json({ items: [{amount:5190000,currency:'NGN',country_code:'NG',mode:'by_country'},{amount:339900,currency:'INR',country_code:'IN',mode:'by_country'},{amount:449900,currency:'BDT',country_code:'BD',mode:'by_country'},{amount:1049900,currency:'PKR',country_code:'PK',mode:'by_country'},{amount:489900,currency:'KES',country_code:'KE',mode:'by_country'},{amount:44900,currency:'GHS',country_code:'GH',mode:'by_country'},{amount:249900,currency:'PHP',country_code:'PH',mode:'by_country'},{amount:66900000,currency:'IDR',country_code:'ID',mode:'by_country'},{amount:66900,currency:'ZAR',country_code:'ZA',mode:'by_country'},{amount:20900,currency:'BRL',country_code:'BR',mode:'by_country'},{amount:189900,currency:'EGP',country_code:'EG',mode:'by_country'}] });
+    }
     if (url.endsWith('/products/pdt_monthly_test')) return Response.json({ pricing_mode: 'by_country' });
     if (url.endsWith('/products/pdt_annual_test')) return Response.json({ pricing_mode: 'by_country' });
     if (url.includes('test.dodopayments.com/checkouts')) {
@@ -465,21 +458,22 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const check = (name, condition) => { assert.ok(condition, name); tests.push(name); console.log(`PASS  ${name}`); };
   let r;
   const expectedLocalizedPrices = [
-    ['NG', 690000, 'NGN'], ['IN', 44900, 'INR'], ['BD', 59900, 'BDT'],
-    ['PH', 32900, 'PHP'], ['ID', 8900000, 'IDR'], ['ZA', 8900, 'ZAR'],
-    ['BR', 2790, 'BRL'], ['EG', 24900, 'EGP'],
+    ['NG', 690000, 'NGN', 5190000], ['IN', 44900, 'INR', 339900], ['BD', 59900, 'BDT', 449900],
+    ['PK', 139900, 'PKR', 1049900], ['KE', 64900, 'KES', 489900], ['GH', 5900, 'GHS', 44900],
+    ['PH', 32900, 'PHP', 249900], ['ID', 8900000, 'IDR', 66900000], ['ZA', 8900, 'ZAR', 66900],
+    ['BR', 2790, 'BRL', 20900], ['EG', 24900, 'EGP', 189900],
   ];
-  for (const [country, amount, currency] of expectedLocalizedPrices) {
+  for (const [country, monthlyAmount, currency, annualAmount] of expectedLocalizedPrices) {
     r = await invoke(requestFromCountry(country, '/api/pricing'));
     const quote = await r.json();
-    check(`regional Premium price reads the configured Dodo ${country} rule`,
+    check(`regional Premium prices read both configured Dodo ${country} rules`,
       r.status === 200 && quote.countryCode === country
-      && quote.monthly.amount === amount && quote.monthly.currency === currency && quote.monthly.localized === true
-      && quote.annual.amount === 5999 && quote.annual.currency === 'USD' && quote.annual.localized === false);
+      && quote.monthly.amount === monthlyAmount && quote.monthly.currency === currency && quote.monthly.localized === true
+      && quote.annual.amount === annualAmount && quote.annual.currency === currency && quote.annual.localized === true);
   }
   r = await invoke(requestFromCountry('US', '/api/pricing'));
   const unsupportedPrices = await r.json();
-  check('countries outside the eight configured markets use the USD base prices',
+  check('countries outside the eleven configured markets use the USD base prices',
     r.status === 200 && unsupportedPrices.countryCode === null
     && unsupportedPrices.monthly.amount === 799 && unsupportedPrices.annual.amount === 5999);
 
