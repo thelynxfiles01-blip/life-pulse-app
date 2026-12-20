@@ -258,7 +258,7 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState): Fut
       verifiedMissions: evidence.length,
       evidenceXp,
       lastEvidenceDate: evidence.reduce<string | null>((latest, item) => !latest || item.date > latest ? item.date : latest, null),
-      attributeLevel: Math.floor(evidenceXp / 100) + 1,
+      attributeLevel: evidenceXp > 0 ? Math.floor(evidenceXp / 100) + 1 : 0,
       levelProgress: evidenceXp % 100,
     };
   });
