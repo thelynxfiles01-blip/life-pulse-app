@@ -3259,14 +3259,40 @@ export default function App() {
     area: keyof FutureSelfState['environment'],
     patch: Partial<FutureSelfState['environment'][typeof area]>,
   ) => {
-    setFutureSelf(current => ({
-      ...current,
-      environment: {
-        ...current.environment,
-        [area]: { ...current.environment[area], ...patch, updatedAt: new Date().toISOString() },
-      },
-      profile: { ...current.profile, updatedAt: new Date().toISOString() },
-    }));
+    const now = new Date();
+    const attributeByArea: Record<keyof FutureSelfState['environment'], FutureSelfAttributeId> = {
+      digital: 'discipline',
+      physical: 'appearance',
+      social: 'socialAbility',
+      routine: 'discipline',
+    };
+    setFutureSelf(current => {
+      const previous = current.environment[area];
+      const action = typeof patch.action === 'string' ? patch.action.trim() : previous.action.trim();
+      const next = {
+        ...current,
+        environment: {
+          ...current.environment,
+          [area]: { ...previous, ...patch, updatedAt: now.toISOString() },
+        },
+        profile: { ...current.profile, updatedAt: now.toISOString() },
+      };
+      if (patch.completed !== true || previous.completed || !action) return next;
+      return recordFutureSelfEvidence(next, {
+        id: `environment:${area}:${clockSnapshot.date}`,
+        attribute: attributeByArea[area],
+        source: 'mission',
+        description: action,
+        area: area === 'physical' ? 'Health' : area === 'social' ? 'Relationships' : area === 'digital' ? 'Learning' : 'Home',
+        date: clockSnapshot.date,
+        recordedAt: now.toISOString(),
+        baseXp: 10,
+      });
+    });
+    if (patch.completed === true) {
+      setToast('Environment change recorded as a practice you chose and confirmed—not an objective personality measurement.');
+      haptic(16);
+    }
   };
 
   const saveFutureSelfDailyCommitment = () => {
@@ -3295,7 +3321,6 @@ export default function App() {
 
   const saveFutureSelfAssessment = (id: FutureSelfAttributeId, value: number) => {
     updateFutureSelfAttribute(id, { currentAssessment: Math.max(0, Math.min(100, Math.round(value))), lastAssessedAt: new Date().toISOString() });
-    setToast('Self-assessment updated. Verified practice history remains separate from this personal rating.');
   };
 
   const scenarios = {
@@ -4484,7 +4509,17 @@ export default function App() {
                   <h3 id="future-self-opportunity-title">{futureSelfOpportunity.headline}</h3>
                   <p>{futureSelfOpportunity.detail}</p>
                   <div className="future-self-confidence"><span>Evidence confidence</span><strong>{futureSelfOpportunity.confidence}</strong><span>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in the measured window</span></div>
-                  <p className="future-self-evidence-disclaimer">Life Score is recorded follow-through. Life Coverage is lane activity over seven local days. Neither is a measure of your value or a diagnosis of what happens outside the app. Missing records are not proof of neglect.</p>
+                  <div className="future-self-measurement-guide">
+                    <article><b>LIFE SCORE</b><p>A 0–100 signal derived from recorded follow-through and day outcomes. It is not a measure of your worth, health or happiness.</p></article>
+                    <article><b>LIFE COVERAGE</b><p>The number of seven life lanes with at least one completed action in the last seven local days. You do not need all seven every day.</p></article>
+                    <article><b>HISTORICAL BALANCE</b><p>An older stored signal from previous seals. It is not the same as the current seven-day Life Coverage ring; old values are not rewritten.</p></article>
+                  </div>
+                  <div className="future-self-stage-read">
+                    <span className="eyebrow">{stage.label} · EVIDENCE STAGE</span>
+                    <strong>{stage.title}</strong>
+                    <p>{stage.detail}</p>
+                  </div>
+                  <p className="future-self-evidence-disclaimer">These readings describe only the records Life Pulse has. A quiet lane may still be active outside the app. Missing records are not proof of neglect.</p>
                 </section>
               </>
             )}
