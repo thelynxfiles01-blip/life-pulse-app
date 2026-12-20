@@ -10,6 +10,7 @@ export type PremiumPricing = {
   countryCode: string | null;
   monthly: PremiumPriceQuote;
   annual: PremiumPriceQuote;
+  status: 'loading' | 'ready' | 'error';
 };
 
 const supportedCountries = new Set(['NG', 'IN', 'BD', 'PH', 'ID', 'ZA', 'BR', 'EG']);
@@ -18,6 +19,7 @@ const defaultPricing: PremiumPricing = {
   countryCode: null,
   monthly: { amount: 799, currency: 'USD', localized: false },
   annual: { amount: 5999, currency: 'USD', localized: false },
+  status: 'loading',
 };
 
 const countryLocales: Record<string, string> = {
@@ -39,25 +41,34 @@ function parsePricing(value: unknown): PremiumPricing | null {
   const countryCode = typeof result.countryCode === 'string' && supportedCountries.has(result.countryCode)
     ? result.countryCode : null;
   if (!isPriceQuote(result.monthly) || !isPriceQuote(result.annual)) return null;
-  return { countryCode, monthly: result.monthly, annual: result.annual };
+  return { countryCode, monthly: result.monthly, annual: result.annual, status: 'ready' };
 }
 
 export function usePremiumPricing(): PremiumPricing {
+  // Never render the USD base price while a visitor's edge country is still unknown.
+  // The endpoint returns an explicit USD quote for countries outside the localized coverage.
   const [pricing, setPricing] = useState<PremiumPricing>(defaultPricing);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/pricing', { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store' })
+    fetch('/api/pricing', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
       .then(response => {
         if (!response.ok) throw new Error('Regional pricing is temporarily unavailable.');
         return response.json() as Promise<unknown>;
       })
       .then(data => {
         const parsed = parsePricing(data);
-        if (active && parsed) setPricing(parsed);
+        if (!parsed) throw new Error('Regional pricing response was not valid.');
+        if (active) setPricing(parsed);
       })
       .catch(() => {
-        // Keep the valid USD base prices if geolocation or Dodo pricing lookup fails.
+        // Fail closed: do not show USD to a visitor whose country could not be resolved.
+        if (active) setPricing(current => ({ ...current, status: 'error' }));
       });
     return () => { active = false; };
   }, []);
