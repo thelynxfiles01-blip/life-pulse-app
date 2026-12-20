@@ -414,6 +414,28 @@ export default function LandingPage() {
           </ol>
         </section>
 
+        <section className="lp-section lp-wrap lp-future-self-intro" aria-labelledby="lp-future-self-title">
+          <div className="lp-section-heading">
+            <div className="lp-eyebrow">YOUR REAL-LIFE CHARACTER · BUILT THROUGH PRACTICE</div>
+            <h2 id="lp-future-self-title">You've upgraded fictional characters. What could deliberate practice build in you?</h2>
+            <p>Define the version of yourself you want to work towards. Choose three attributes to train, turn real-world actions into missions, and use Replay to see the practice you have actually recorded.</p>
+          </div>
+          <div className="lp-future-self-attribute-grid">
+            <article><span>✨</span><strong>Appearance</strong><p>Care, presentation and physical confidence.</p></article>
+            <article><span>🧠</span><strong>Intelligence</strong><p>Learning, judgement and useful skills.</p></article>
+            <article><span>💎</span><strong>Wealth</strong><p>Earning skills and deliberate financial decisions.</p></article>
+            <article><span>🗣️</span><strong>Social Ability</strong><p>Communication and meaningful connection.</p></article>
+            <article><span>⚡</span><strong>Discipline</strong><p>Keeping commitments and returning to what matters.</p></article>
+          </div>
+          <div className="lp-future-self-proof">
+            <div><b>01 · DESIGN</b><span>Describe your own ideal direction and starting point.</span></div>
+            <div><b>02 · TRAIN</b><span>Choose practical missions in the seven areas of your life.</span></div>
+            <div><b>03 · REPLAY</b><span>See your self-assessment beside evidence from completed practice.</span></div>
+          </div>
+          <p className="lp-future-self-honesty">Your starting percentages are self-assessments, not scores assigned by Life Pulse. Practice progress comes from actions you confirm and record. One small step is enough to begin.</p>
+          <a className="lp-btn lp-btn-primary lp-future-self-cta" href="/app?tab=journey">Design my Future Self <ArrowRight size={18}/></a>
+        </section>
+
         <section className="lp-section lp-wrap lp-premium-section" id="premium">
           <div className="lp-section-heading">
             <div className="lp-eyebrow">FREE TO START · PREMIUM FOR THE FULL REVIEW</div>
