@@ -1938,7 +1938,7 @@ export default function App() {
     setLastAddedTaskId(newTaskId);
     setAddAnimationKey(value => value + 1);
     setComposerNudge('Added to today. One real move is no longer floating around in your head.');
-    haptic([18, 26, 18]);
+    haptic([32, 24, 32]);
     playMissionFlute();
     setMissionAddGlowLevel(current => Math.min(8, current + 1));
     if (futureSelf.profile.randomMode && futureSelf.profile.activeAttributes.length) {
