@@ -1,4 +1,5 @@
 import { mergeWeeklyPlanWindows } from './weeklyPlan.js';
+import { mergeFutureSelfStates } from './futureSelf.js';
 
 type RecordValue = Record<string, unknown>;
 
@@ -143,6 +144,7 @@ export function mergeCoreSnapshots(localValue: unknown, remoteValue: unknown): R
     dailyCheckIns,
     life: mergeLife(remote.life, local.life, history),
     xpLedger: mergeLedger(remote.xpLedger, local.xpLedger),
+    futureSelf: mergeFutureSelfStates(remote.futureSelf, local.futureSelf),
     earnedBadgeIds: [...new Set([
       ...(Array.isArray(remote.earnedBadgeIds) ? remote.earnedBadgeIds : []),
       ...(Array.isArray(local.earnedBadgeIds) ? local.earnedBadgeIds : []),
