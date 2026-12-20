@@ -25,6 +25,7 @@ import {
   type WeeklyPlanWindow,
 } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
+import { CHARACTER_ATTRIBUTES, challengeDevelopment as getChallengeDevelopment, createFutureSelfState, getFutureSelfAttributeProgress, futureSelfOpportunityCost, isFutureSelfState, normalizeFutureSelfState, recordFutureSelfEvidence, type FutureSelfAttributeId, type FutureSelfState } from './futureSelf';
 import {
   BarChart3,
   CalendarDays,
@@ -125,6 +126,7 @@ type Task = {
   timezone?: string;
   localDate?: string;
   localTime?: string;
+  developmentAttribute?: FutureSelfAttributeId;
 };
 
 type MissionEvidence = {
@@ -142,6 +144,7 @@ type MissionEvidence = {
   timezone?: string;
   lifePulseDayNumber?: number;
   sealedAt?: string;
+  developmentAttribute?: FutureSelfAttributeId;
 };
 
 type Day = {
@@ -164,6 +167,7 @@ type Day = {
   areas: string[];
   challengeId: string;
   challengeCompleted: boolean;
+  challengeAttribute?: FutureSelfAttributeId;
   reflection: string;
   protectedCount: number;
   /** XP earned from this sealed day under the transparent reward schedule. */
@@ -178,6 +182,7 @@ type Challenge = {
   area: Area | 'Balance';
   minutes: number;
   date?: string;
+  developmentAttribute?: FutureSelfAttributeId;
 };
 
 type ChallengeProgress = {
@@ -324,6 +329,7 @@ const emptyAccountSnapshot = () => ({
   selectedScenario: 'Stabilize',
   xpLedger: { total: 0, rewardedTaskIds: [], rewardedChallengeKeys: [], sealedDates: [] },
   earnedBadgeIds: [],
+  futureSelf: createFutureSelfState(),
 });
 
 const areas: Area[] = [...LIFE_AREAS];
@@ -344,6 +350,7 @@ const localChallenges: Challenge[] = [
     detail: 'Work uninterrupted on one meaningful task.',
     area: 'Work',
     minutes: 20,
+    developmentAttribute: 'intelligence',
   },
   {
     id: 'three',
@@ -351,6 +358,7 @@ const localChallenges: Challenge[] = [
     detail: 'Create one win in three different life areas.',
     area: 'Balance',
     minutes: 0,
+    developmentAttribute: 'discipline',
   },
   {
     id: 'energy',
@@ -358,6 +366,7 @@ const localChallenges: Challenge[] = [
     detail: 'Take a genuine 15-minute break before another major task.',
     area: 'Health',
     minutes: 15,
+    developmentAttribute: 'discipline',
   },
   {
     id: 'tomorrow',
@@ -365,6 +374,7 @@ const localChallenges: Challenge[] = [
     detail: 'Finish one small action that makes tomorrow easier.',
     area: 'Learning',
     minutes: 0,
+    developmentAttribute: 'discipline',
   },
   {
     id: 'connection',
@@ -372,6 +382,7 @@ const localChallenges: Challenge[] = [
     detail: 'Send one thoughtful message or make one useful call.',
     area: 'Relationships',
     minutes: 0,
+    developmentAttribute: 'socialAbility',
   },
 ];
 
@@ -1025,8 +1036,10 @@ const tomorrowPlan = (
 
 export default function App() {
   const premiumPricing = usePremiumPricing();
-  const monthlyPrice = formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode);
-  const annualPrice = formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode);
+  const pricingReady = premiumPricing.status === 'ready';
+  const unavailablePriceLabel = premiumPricing.status === 'error' ? 'Regional price unavailable' : 'Checking regional price…';
+  const monthlyPrice = pricingReady ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode) : unavailablePriceLabel;
+  const annualPrice = pricingReady ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode) : unavailablePriceLabel;
   const initialHistory = getStoredHistory();
   const firstSealedDate = initialHistory
     .map(day => day.date)
@@ -1131,6 +1144,18 @@ export default function App() {
           initialChallengeIsCurrent && Boolean(initialChallengeProgress?.completed),
           initialChallenge.id
         );
+  });
+  const [futureSelf, setFutureSelf] = useState<FutureSelfState>(() => normalizeFutureSelfState(read<unknown>(KEY + '-future-self', null)));
+  const [selectedCharacterAttribute, setSelectedCharacterAttribute] = useState<FutureSelfAttributeId | 'none'>('none');
+  const [typingSparks, setTypingSparks] = useState<Array<{ id: number; glyph: string; character: string; left: number }>>([]);
+  const typingSparkCounterRef = useRef(0);
+  const [dailyCommitmentDraft, setDailyCommitmentDraft] = useState(() => {
+    const saved = normalizeFutureSelfState(read<unknown>(KEY + '-future-self', null));
+    return saved.dailyCommitment?.date === today() ? saved.dailyCommitment.action : '';
+  });
+  const [dailyCommitmentAttribute, setDailyCommitmentAttribute] = useState<FutureSelfAttributeId>(() => {
+    const saved = normalizeFutureSelfState(read<unknown>(KEY + '-future-self', null));
+    return saved.dailyCommitment?.attribute || saved.profile.activeAttributes[0] || 'discipline';
   });
   const [challengeProof, setChallengeProof] = useState(
     () => initialChallengeIsCurrent ? initialChallengeProgress?.proof || '' : ''
@@ -1258,6 +1283,12 @@ export default function App() {
   }, []);
   useEffect(() => write(KEY + '-badges', earnedBadgeIds), [earnedBadgeIds]);
   useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger]);
+  useEffect(() => write(KEY + '-future-self', futureSelf), [futureSelf]);
+  useEffect(() => {
+    if (futureSelf.profile.setupComplete && selectedCharacterAttribute === 'none') {
+      setSelectedCharacterAttribute(futureSelf.profile.activeAttributes[0] || 'intelligence');
+    }
+  }, [futureSelf.profile.setupComplete, futureSelf.profile.activeAttributes, selectedCharacterAttribute]);
 
   useEffect(() => {
     if (!rewardFlash) return;
@@ -1707,6 +1738,21 @@ export default function App() {
     ),
     [history, clockSnapshot.date, todayLanes, tasks],
   );
+  const futureSelfProgress = useMemo(() => getFutureSelfAttributeProgress(futureSelf), [futureSelf]);
+  const futureSelfXp = futureSelf.evidence.reduce((total, entry) => total + entry.xpAwarded, 0);
+  const futureSelfVerifiedMissions = futureSelf.evidence.length;
+  const futureSelfOpportunity = useMemo(() => {
+    const counts: Record<string, number> = Object.fromEntries(areas.map(area => [area, 0]));
+    const start = new Date(`${clockSnapshot.date}T00:00:00.000Z`);
+    start.setUTCDate(start.getUTCDate() - 6);
+    const firstDate = start.toISOString().slice(0, 10);
+    history.filter(day => day.date >= firstDate && day.date <= clockSnapshot.date).forEach(day => {
+      day.areas.forEach(area => { if (area in counts) counts[area] += 1; });
+    });
+    todayLanes.forEach(area => { if (area in counts) counts[area] += 1; });
+    return futureSelfOpportunityCost(counts, lifeCoverage.evidenceDays);
+  }, [history, clockSnapshot.date, todayLanes, lifeCoverage.evidenceDays]);
+  const todayFutureSelfCommitment = futureSelf.dailyCommitment?.date === clockSnapshot.date ? futureSelf.dailyCommitment : null;
   const dailyZinger = carryoverTasks.length
     ? `“${carryoverTasks[carryoverTasks.length - 1].text}” has appeared in an earlier plan. Make its first step smaller—or decide it no longer matters.`
     : todayMissed
@@ -1750,6 +1796,7 @@ export default function App() {
 
   const level = Math.max(1, Math.floor(xp / XP_PER_LEVEL) + 1);
   const levelProgress = ((xp % XP_PER_LEVEL) / XP_PER_LEVEL) * 100;
+  const challengeDevelopmentRead = getChallengeDevelopment(challenge.id);
   const badgeProgress = useMemo(
     () => calculateBadgeProgress(history, tasks, challengeDone && !sealedToday, challenge.area),
     [history, tasks, challengeDone, sealedToday, challenge.area]
@@ -1835,12 +1882,19 @@ export default function App() {
         intendedTime: intendedTime || undefined,
         timezone: localTimezone,
         localDate: clockSnapshot.date,
+        developmentAttribute: futureSelf.profile.setupComplete && selectedCharacterAttribute !== 'none' ? selectedCharacterAttribute : undefined,
       },
     ]);
     setLastAddedTaskId(newTaskId);
     setAddAnimationKey(value => value + 1);
     setComposerNudge('Added to today. One real move is no longer floating around in your head.');
-    haptic(9);
+    haptic([18, 26, 18]);
+    if (futureSelf.profile.randomMode && futureSelf.profile.activeAttributes.length) {
+      const attributes = futureSelf.profile.activeAttributes;
+      const currentIndex = attributes.indexOf(selectedCharacterAttribute as FutureSelfAttributeId);
+      setSelectedCharacterAttribute(attributes[(currentIndex + 1) % attributes.length]);
+    }
+    setTypingSparks([]);
     window.setTimeout(() => {
       setLastAddedTaskId(current => current === newTaskId ? null : current);
     }, 1650);
@@ -1945,6 +1999,18 @@ export default function App() {
     );
     triggerVisualPulse();
     if (outcome === 'did') {
+      if (task.developmentAttribute) {
+        setFutureSelf(current => recordFutureSelfEvidence(current, {
+          id: `mission:${task.id}`,
+          attribute: task.developmentAttribute!,
+          source: 'mission',
+          description: task.text,
+          area: task.area,
+          date: outcomeClock.date,
+          recordedAt: outcomeAt.toISOString(),
+          baseXp: task.priority === 'high' ? 20 : task.priority === 'medium' ? 15 : 10,
+        }));
+      }
       const earned = updateXpLedger(current => current.rewardedTaskIds.includes(task.id)
         ? current
         : { ...current, total: current.total + XP_PER_COMPLETED_MOVE, rewardedTaskIds: [...current.rewardedTaskIds, task.id] });
@@ -2244,6 +2310,17 @@ export default function App() {
       completed: true,
     } satisfies ChallengeProgress;
     setChallengeDone(true);
+    const challengeRead = getChallengeDevelopment(challenge.id);
+    setFutureSelf(current => recordFutureSelfEvidence(current, {
+      id: `challenge:${today()}:${challenge.id}`,
+      attribute: challengeRead.attribute,
+      source: 'challenge',
+      description: challengeProof.trim() || challenge.title,
+      area: challenge.area,
+      date: today(),
+      recordedAt: new Date().toISOString(),
+      baseXp: 20,
+    }));
     write(KEY + '-challenge', completed);
     localStorage.removeItem(KEY + '-challengeStart');
     setChallengeStart(null);
@@ -2327,6 +2404,7 @@ export default function App() {
       areas: lanes,
       challengeId: challenge.id,
       challengeCompleted: challengeDone,
+      challengeAttribute: challengeDone ? getChallengeDevelopment(challenge.id).attribute : undefined,
       reflection,
       protectedCount: tasks.filter(task => task.protected).length,
       xpEarned: dayXpEarned,
@@ -2346,6 +2424,7 @@ export default function App() {
         timezone: task.timezone,
         lifePulseDayNumber: dayNumber,
         sealedAt,
+        developmentAttribute: task.developmentAttribute,
       })),
     };
 
@@ -2641,6 +2720,7 @@ export default function App() {
     selectedScenario,
     xpLedger,
     earnedBadgeIds,
+    futureSelf,
     updatedAt: new Date().toISOString(),
   });
   coreSnapshotRef.current = buildCoreSnapshot();
@@ -2713,6 +2793,14 @@ export default function App() {
       setXpLedger(remote.xpLedger);
       write(KEY + '-xpLedger', remote.xpLedger);
     }
+    const restoredFutureSelf = remote.futureSelf && isFutureSelfState(remote.futureSelf)
+      ? normalizeFutureSelfState(remote.futureSelf)
+      : createFutureSelfState();
+    setFutureSelf(restoredFutureSelf);
+    write(KEY + '-future-self', restoredFutureSelf);
+    setDailyCommitmentDraft(restoredFutureSelf.dailyCommitment?.date === today() ? restoredFutureSelf.dailyCommitment.action : '');
+    setDailyCommitmentAttribute(restoredFutureSelf.dailyCommitment?.attribute || restoredFutureSelf.profile.activeAttributes[0] || 'discipline');
+    setSelectedCharacterAttribute(restoredFutureSelf.profile.setupComplete ? restoredFutureSelf.profile.activeAttributes[0] || 'none' : 'none');
     if (Array.isArray(remote.earnedBadgeIds)) {
       const badges = remote.earnedBadgeIds.filter((id): id is string => typeof id === 'string');
       setEarnedBadgeIds(badges);
@@ -2980,6 +3068,10 @@ export default function App() {
 
   const startCheckout = async (plan: 'monthly' | 'annual') => {
     if (checkoutPlan) return;
+    if (!pricingReady) {
+      setToast(premiumPricing.status === 'error' ? 'Regional pricing could not be verified. Refresh the page before starting checkout.' : 'Checking the price for your region first. Please try again in a moment.');
+      return;
+    }
     if (!authUser) {
       setPendingCheckoutPlan(plan);
       setAccountIntent('checkout');
@@ -3465,6 +3557,13 @@ export default function App() {
                         : 'Capture only what must not slip. You do not owe the planner a full catch-up session tonight.'}
                 </p>
                 <small>Plan the important parts of your day—not every minute. Your time belongs to you.</small>
+                {futureSelf.profile.setupComplete && (
+                  <div className="future-self-today-focus">
+                    <span className="micro">ONE DELIBERATE STEP TOWARD FUTURE YOU</span>
+                    <strong>{todayFutureSelfCommitment ? CHARACTER_ATTRIBUTES.find(item => item.id === todayFutureSelfCommitment.attribute)?.label : futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label).filter(Boolean).join(' · ')}</strong>
+                    <p>{todayFutureSelfCommitment ? todayFutureSelfCommitment.action : 'Choose one action that gives one of your three active attributes a real practice rep today. This is a direction, not a literal percentage score.'}</p>
+                  </div>
+                )}
               </div>
               {composerNudge && <div className="composer-nudge" role="status">{composerNudge}</div>}
 
@@ -3475,14 +3574,31 @@ export default function App() {
               </details>
 
               <div className="add-row">
-                <input
-                  value={draft}
-                  onChange={event => setDraft(event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Enter') add();
-                  }}
-                  placeholder="What is one real thing you want to move forward today?"
-                />
+                <div className="mission-input-shell">
+                  <input
+                    value={draft}
+                    onChange={event => {
+                      const next = event.currentTarget.value;
+                      setDraft(next);
+                      if (next.length >= draft.length && next.length > 0) {
+                        const id = ++typingSparkCounterRef.current;
+                        const caret = event.currentTarget.selectionStart ?? next.length;
+                        const glyphs = ['✨', '⚡', '💎', '🌱', '✦'];
+                        const left = Math.max(4, Math.min(92, 4 + (caret / Math.max(1, next.length)) * 88));
+                        setTypingSparks(current => [...current.slice(-5), { id, glyph: glyphs[id % glyphs.length], character: [...next][Math.max(0, caret - 1)] || '✦', left }]);
+                        window.setTimeout(() => setTypingSparks(current => current.filter(item => item.id !== id)), 820);
+                      }
+                    }}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') add();
+                    }}
+                    className="mission-draft-input"
+                    placeholder="What is one real thing you want to move forward today?"
+                  />
+                  <span className="typing-spark-layer" aria-hidden="true">
+                    {typingSparks.map(spark => <span className="typing-spark" key={spark.id} style={{ left: `${spark.left}%` }}><b>{spark.character}</b><i>{spark.glyph}</i></span>)}
+                  </span>
+                </div>
                 <select
                   value={area}
                   onChange={event => setArea(event.target.value as Area)}
@@ -3492,6 +3608,12 @@ export default function App() {
                     <option key={item}>{item}</option>
                   ))}
                 </select>
+                {futureSelf.profile.setupComplete && (
+                  <select value={selectedCharacterAttribute} onChange={event => setSelectedCharacterAttribute(event.target.value as FutureSelfAttributeId | 'none')} aria-label="Character attribute this mission trains">
+                    <option value="none">No character attribute</option>
+                    {futureSelf.profile.activeAttributes.map(id => <option key={id} value={id}>{CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label}</option>)}
+                  </select>
+                )}
                 {!isFirstUse && (
                   <select
                     value={priority}
@@ -3505,7 +3627,7 @@ export default function App() {
                 )}
                 <button key={addAnimationKey} className="primary mission-add-button" onClick={add}>
                   <Plus size={18} />
-                  {isFirstUse ? 'Use this move' : 'Add'}
+                  {isFirstUse ? 'Use this move' : 'Add Mission'}
                 </button>
               </div>
 
@@ -3665,6 +3787,10 @@ export default function App() {
                     It supports your current {mode.toLowerCase()} strategy and
                     gives the Engine another real signal.
                   </strong>
+                </div>
+                <div className="challenge-development-read">
+                  <div><span>{CHARACTER_ATTRIBUTES.find(item => item.id === challengeDevelopmentRead.attribute)?.icon}</span><div><b>WHAT THIS TRAINS · {CHARACTER_ATTRIBUTES.find(item => item.id === challengeDevelopmentRead.attribute)?.label}</b><p>{challengeDevelopmentRead.purpose}</p></div></div>
+                  <p>{challengeDone ? challengeDevelopmentRead.completionMeaning : 'Completing this challenge gives you one verified practice rep. It does not claim you have mastered the attribute.'}</p>
                 </div>
                 {challengeStart && !challengeDone && challenge.minutes > 0 && (
                   <div className="challenge-timer">
