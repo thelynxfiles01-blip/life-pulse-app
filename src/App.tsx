@@ -3145,6 +3145,132 @@ export default function App() {
     }
   };
 
+  const updateFutureSelfProfile = (patch: Partial<FutureSelfState['profile']>) => {
+    setFutureSelf(current => ({
+      ...current,
+      profile: { ...current.profile, ...patch, updatedAt: new Date().toISOString() },
+    }));
+  };
+
+  const updateFutureSelfAttribute = (
+    id: FutureSelfAttributeId,
+    patch: Partial<FutureSelfState['profile']['attributes'][FutureSelfAttributeId]>,
+  ) => {
+    setFutureSelf(current => ({
+      ...current,
+      profile: {
+        ...current.profile,
+        updatedAt: new Date().toISOString(),
+        attributes: {
+          ...current.profile.attributes,
+          [id]: { ...current.profile.attributes[id], ...patch },
+        },
+      },
+    }));
+  };
+
+  const toggleFutureSelfAttribute = (id: FutureSelfAttributeId) => {
+    const active = futureSelf.profile.activeAttributes;
+    if (active.includes(id)) {
+      if (active.length <= 1) {
+        setToast('Keep at least one attribute active. Your future self needs a direction.');
+        return;
+      }
+      updateFutureSelfProfile({ activeAttributes: active.filter(item => item !== id) });
+      if (selectedCharacterAttribute === id) setSelectedCharacterAttribute(active.find(item => item !== id) || 'none');
+      return;
+    }
+    if (active.length >= 3) {
+      setToast('Choose up to three active attributes. You can change your focus later.');
+      return;
+    }
+    updateFutureSelfProfile({ activeAttributes: [...active, id] });
+    if (selectedCharacterAttribute === 'none') setSelectedCharacterAttribute(id);
+  };
+
+  const saveFutureSelfCharacter = () => {
+    const active = futureSelf.profile.activeAttributes;
+    if (active.length !== 3) {
+      setToast('Choose exactly three attributes to train first. You can change them later.');
+      return;
+    }
+    const missingVision = active.find(id => !futureSelf.profile.attributes[id].idealVision.trim());
+    if (missingVision) {
+      setToast(`Describe what your ideal ${CHARACTER_ATTRIBUTES.find(item => item.id === missingVision)?.label} looks like before saving your character.`);
+      return;
+    }
+    const now = new Date().toISOString();
+    setFutureSelf(current => {
+      const attributes = { ...current.profile.attributes };
+      for (const id of active) {
+        const row = attributes[id];
+        attributes[id] = {
+          ...row,
+          startingAssessment: row.startingAssessment,
+          currentAssessment: row.startingAssessment,
+          lastAssessedAt: now,
+        };
+      }
+      return {
+        ...current,
+        profile: {
+          ...current.profile,
+          setupComplete: true,
+          attributes,
+          createdAt: current.profile.createdAt || now,
+          updatedAt: now,
+        },
+      };
+    });
+    setSelectedCharacterAttribute(active[0]);
+    setDailyCommitmentAttribute(active[0]);
+    setToast('Your character direction is saved. Choose one small practice mission for today.');
+    haptic([18, 26, 18]);
+  };
+
+  const updateEnvironmentAction = (
+    area: keyof FutureSelfState['environment'],
+    patch: Partial<FutureSelfState['environment'][typeof area]>,
+  ) => {
+    setFutureSelf(current => ({
+      ...current,
+      environment: {
+        ...current.environment,
+        [area]: { ...current.environment[area], ...patch, updatedAt: new Date().toISOString() },
+      },
+      profile: { ...current.profile, updatedAt: new Date().toISOString() },
+    }));
+  };
+
+  const saveFutureSelfDailyCommitment = () => {
+    const action = dailyCommitmentDraft.trim();
+    if (!action) {
+      setToast('Write one small action you can actually practise today.');
+      return;
+    }
+    if (!futureSelf.profile.activeAttributes.includes(dailyCommitmentAttribute)) {
+      setToast('Choose one of your three active character attributes.');
+      return;
+    }
+    setFutureSelf(current => ({
+      ...current,
+      dailyCommitment: {
+        date: clockSnapshot.date,
+        attribute: dailyCommitmentAttribute,
+        action: action.slice(0, 240),
+      },
+      profile: { ...current.profile, updatedAt: new Date().toISOString() },
+    }));
+    setSelectedCharacterAttribute(dailyCommitmentAttribute);
+    setToast('Future-self practice saved. It is a direction for today, not a pass/fail test.');
+    haptic(16);
+  };
+
+  const saveFutureSelfAssessment = (id: FutureSelfAttributeId, value: number) => {
+    updateFutureSelfAttribute(id, { currentAssessment: Math.max(0, Math.min(100, Math.round(value))), lastAssessedAt: new Date().toISOString() });
+    setToast('Self-assessment updated. Verified practice history remains separate from this personal rating.');
+  };
+
   const scenarios = {
     Stabilize: [
       'Reduce overload',
