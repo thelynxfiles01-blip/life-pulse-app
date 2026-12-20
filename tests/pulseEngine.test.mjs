@@ -50,6 +50,8 @@ assert.match(roast.detail, /marked missed/);
 const gentle = buildDailyPulseCoach(missed, learning, { roastMode: 'sharp', vulnerable: true });
 assert.equal(gentle.tone, 'neutral', 'roast is suppressed when the reflection signals vulnerability');
 
+assert.equal(describeSelfAssessment(17).label, 'Not established yet');
+assert.equal(describeSelfAssessment(78).label, 'Taking shape');
 assert.match(explainLifeScore(55, history[0]).meaning, /moved the score down 3 points/);
 assert.match(explainLifeBalance(0, 0).meaning, /does not mean your life is empty/);
 assert.match(explainLifeBalance(7, 7).meaning, /recorded breadth/);
