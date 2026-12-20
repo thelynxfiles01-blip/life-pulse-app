@@ -920,3 +920,60 @@ html {
   .mission-draft-input { transition: none; }
 }
 
+/* Measurement labels make the different readings interpretable rather than interchangeable. */
+.future-self-assessed-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #a5bbc6;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.future-self-assessed-toggle input { width: 17px; height: 17px; accent-color: #59ddff; }
+.future-self-measurement-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+}
+.future-self-measurement-guide article {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid rgba(150,190,207,.14);
+  border-radius: 14px;
+  background: rgba(255,255,255,.025);
+}
+.future-self-measurement-guide article b { color: #9fe6d4; font-size: 11px; letter-spacing: .075em; }
+.future-self-measurement-guide article p { margin: 6px 0 0; color: #a4bbc6; font-size: 13px; line-height: 1.6; }
+.future-self-stage-read {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid rgba(89,221,255,.16);
+  border-radius: 15px;
+  background: rgba(89,221,255,.045);
+}
+.future-self-stage-read strong { color: #e3f5fa; font-size: 16px; }
+.future-self-stage-read p { margin: 0; color: #9fb6c2; font-size: 13px; line-height: 1.6; }
+.future-self-use-commitment { justify-self: start; min-height: 38px; padding: 8px 12px; font-size: 13px; }
+.app .add-row.future-self-add-row {
+  grid-template-columns: minmax(0, 1fr) 145px 145px 125px auto;
+}
+.app .first-use-plan-panel .add-row.future-self-add-row {
+  grid-template-columns: minmax(0, 1fr) 125px 125px auto;
+}
+@media (max-width: 760px) {
+  .future-self-measurement-guide { grid-template-columns: minmax(0,1fr); }
+  .app .add-row.future-self-add-row,
+  .app .first-use-plan-panel .add-row.future-self-add-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app .add-row .mission-input-shell { grid-column: 1 / -1; }
+  .app .first-use-plan-panel .add-row .mission-input-shell { grid-column: 1 / -1; }
+}
+@media (max-width: 360px) {
+  .app .add-row.future-self-add-row,
+  .app .first-use-plan-panel .add-row.future-self-add-row { grid-template-columns: minmax(0,1fr); }
+  .app .add-row.future-self-add-row > *,
+  .app .first-use-plan-panel .add-row.future-self-add-row > * { grid-column: auto; }
+  .app .add-row.future-self-add-row .mission-input-shell,
+  .app .first-use-plan-panel .add-row.future-self-add-row .mission-input-shell { grid-column: 1; }
+}
+
