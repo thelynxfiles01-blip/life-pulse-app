@@ -1285,6 +1285,12 @@ export default function App() {
   useEffect(() => write(KEY + '-xpLedger', xpLedger), [xpLedger]);
   useEffect(() => write(KEY + '-future-self', futureSelf), [futureSelf]);
   useEffect(() => {
+    if (futureSelf.dailyCommitment?.date !== clockSnapshot.date) {
+      setDailyCommitmentDraft('');
+      setDailyCommitmentAttribute(futureSelf.profile.activeAttributes[0] || 'discipline');
+    }
+  }, [clockSnapshot.date]);
+  useEffect(() => {
     if (futureSelf.profile.setupComplete && selectedCharacterAttribute === 'none') {
       setSelectedCharacterAttribute(futureSelf.profile.activeAttributes[0] || 'intelligence');
     }
@@ -3773,7 +3779,7 @@ export default function App() {
                 <input id="mission-intended-time" type="time" value={intendedTime} onChange={event => setIntendedTime(event.target.value)} />
               </details>
 
-              <div className="add-row">
+              <div className={`add-row ${futureSelf.profile.setupComplete ? "future-self-add-row" : ""}`}>
                 <div className="mission-input-shell">
                   <input
                     value={draft}
