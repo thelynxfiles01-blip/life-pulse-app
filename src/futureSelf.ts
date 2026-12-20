@@ -13,6 +13,7 @@ export type FutureSelfAttributeProfile = {
   idealVision: string;
   startingAssessment: number;
   currentAssessment: number;
+  assessed: boolean;
   lastAssessedAt: string | null;
 };
 
@@ -62,6 +63,7 @@ export type FutureSelfAttributeProgress = {
   mission: string;
   startingAssessment: number;
   currentAssessment: number;
+  assessed: boolean;
   idealVision: string;
   verifiedMissions: number;
   evidenceXp: number;
@@ -80,8 +82,9 @@ const clampPercent = (value: unknown, fallback = 30) =>
 
 const defaultAttribute = (): FutureSelfAttributeProfile => ({
   idealVision: '',
-  startingAssessment: 30,
-  currentAssessment: 30,
+  startingAssessment: 50,
+  currentAssessment: 50,
+  assessed: false,
   lastAssessedAt: null,
 });
 
@@ -131,8 +134,9 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
     const field = raw as Record<string, unknown>;
     attributes[item.id] = {
       idealVision: typeof field.idealVision === 'string' ? field.idealVision.slice(0, 500) : '',
-      startingAssessment: clampPercent(field.startingAssessment),
-      currentAssessment: clampPercent(field.currentAssessment, clampPercent(field.startingAssessment)),
+      startingAssessment: clampPercent(field.startingAssessment, 50),
+      currentAssessment: clampPercent(field.currentAssessment, clampPercent(field.startingAssessment, 50)),
+      assessed: field.assessed === true,
       lastAssessedAt: typeof field.lastAssessedAt === 'string' ? field.lastAssessedAt : null,
     };
   }
@@ -249,6 +253,7 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState): Fut
       ...definition,
       startingAssessment: profile.startingAssessment,
       currentAssessment: profile.currentAssessment,
+      assessed: profile.assessed,
       idealVision: profile.idealVision,
       verifiedMissions: evidence.length,
       evidenceXp,
