@@ -53,7 +53,8 @@ assert.equal(gentle.tone, 'neutral', 'roast is suppressed when the reflection si
 assert.equal(describeSelfAssessment(17).label, 'Not established yet');
 assert.equal(describeSelfAssessment(78).label, 'Taking shape');
 assert.match(explainLifeScore(55, history[0]).meaning, /moved the score down 3 points/);
-assert.match(explainLifeBalance(0, 0).meaning, /does not mean your life is empty/);
+assert.match(explainLifeBalance(0, 0).meaning, /life is not starting from zero/);
+assert.match(explainLifeBalance(0, 0).headline, /first receipt/);
 assert.match(explainLifeBalance(7, 7).meaning, /recorded breadth/);
 assert.match(explainXp(155, 2, 45).meaning, /lifetime XP/);
 assert.match(explainXp(0, 1, 100).meaning, /intention/);
