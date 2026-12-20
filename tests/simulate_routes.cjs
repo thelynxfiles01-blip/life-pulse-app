@@ -30,6 +30,14 @@ const weeklyPlanCompiled = ts.transpileModule(fs.readFileSync(weeklyPlanPath, 'u
 const weeklyPlanModule = { exports: {} };
 new Function('exports', 'module', weeklyPlanCompiled)(weeklyPlanModule.exports, weeklyPlanModule);
 
+const futureSelfPath = path.join(root, 'src', 'futureSelf.ts');
+const futureSelfCompiled = ts.transpileModule(fs.readFileSync(futureSelfPath, 'utf8'), {
+  fileName: futureSelfPath,
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const futureSelfModule = { exports: {} };
+new Function('exports', 'module', futureSelfCompiled)(futureSelfModule.exports, futureSelfModule);
+
 const coreSyncPath = path.join(root, 'src', 'coreSync.ts');
 const coreSyncCompiled = ts.transpileModule(fs.readFileSync(coreSyncPath, 'utf8'), {
   fileName: coreSyncPath,
@@ -38,6 +46,7 @@ const coreSyncCompiled = ts.transpileModule(fs.readFileSync(coreSyncPath, 'utf8'
 const coreSyncModule = { exports: {} };
 new Function('exports', 'module', 'require', coreSyncCompiled)(coreSyncModule.exports, coreSyncModule, request => {
   if (request === './weeklyPlan' || request === './weeklyPlan.js') return weeklyPlanModule.exports;
+  if (request === './futureSelf' || request === './futureSelf.js') return futureSelfModule.exports;
   throw new Error(`Unexpected core-sync import in route simulation: ${request}`);
 });
 const compiled = ts.transpileModule(source, {
