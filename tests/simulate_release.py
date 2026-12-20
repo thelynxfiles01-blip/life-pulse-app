@@ -320,8 +320,9 @@ def main():
     check("Your first move is saved." in APP and "Your recovery move is ready." in APP
           and "Save the move if it fits, then go try it." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
-    check("{isFirstUse ? 'Use this move' : 'Add Mission'}" in APP and "Move saved. Go try it; when you return" in APP,
-          "first move CTA and post-save feedback make the next behavior clear")
+    check("{isFirstUse ? 'Use this move' : 'Add Mission'}" in APP and "Move added · the flute means the intention is saved." in APP
+          and "Complete it and record" in APP,
+          "first move CTA distinguishes saved intentions from completed evidence")
     check("premium-monthly-review" in APP and "latestLifeMonth.sealedDays" in APP
           and "premium-example-report" not in APP,
           "Premium history review uses recorded account evidence instead of static sample statistics")
