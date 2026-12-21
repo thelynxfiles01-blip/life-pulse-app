@@ -387,9 +387,11 @@ def main():
           and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
           "Today uses an evidence-gated open loop, a concrete Engine next move and honest weekly Balance coverage")
     check("A second mind for the choices that matter." in APP
-          and "Deep Expert weighs your real options today. As your record grows, the guidance becomes more personal." in APP
-          and "Pattern Replay gets more specific as evidence grows." in APP,
-          "Premium has a concise current-decision message while personal patterns remain evidence-limited")
+          and "Make your next difficult decision with a second mind." in APP
+          and "<b>Deep Expert</b> · compares your choices and real workload" in APP
+          and "<b>Strategy Lab</b> · turns a recommendation into a seven-day experiment" in APP
+          and "<b>Pattern Replay</b> · recurring friction and lane comparisons" in APP,
+          "Premium plan copy clearly separates Deep Expert, Strategy Lab and Pattern Replay benefits")
     check("base: '/'" in (ROOT / "vite.config.ts").read_text(),
           "build uses root-based assets so /app/ does not resolve assets beneath /app/")
     check("DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode." in API,
