@@ -3591,13 +3591,23 @@ export default function App() {
                     {clockSnapshot.period}
                   </span>
                 </div>
-                <span className="micro daily-intelligence-kicker">DAILY INTELLIGENCE · FROM YOUR RECORD</span>
+                <div className="daily-intelligence-heading">
+                  <span className="micro daily-intelligence-kicker">DAILY INTELLIGENCE · FROM YOUR RECORD</span>
+                  <label className="daily-voice-control">
+                    <span>VOICE</span>
+                    <select aria-label="Life Pulse personality" value={roastMode} onChange={event => setRoastMode(normalizeRoastMode(event.target.value))}>
+                      <option value="off">Calm</option>
+                      <option value="playful">Playful</option>
+                      <option value="sharp">Sharp</option>
+                    </select>
+                  </label>
+                </div>
                 <h2>{dailyZinger}</h2>
                 <p>{daily.detail}</p>
-                <div className="daily-intelligence-receipt">
-                  <span className="micro">THE RECEIPT</span>
+                <details className="daily-evidence-disclosure">
+                  <summary><span>See the evidence</span><small>{lifeCoverage.count}/7 lanes · {lifeCoverage.evidenceDays} sealed days</small></summary>
                   <p>{dailyReceipt}</p>
-                </div>
+                </details>
                 <div className="hero-decision">
                   <div>
                     <span className="micro">THE MOVE</span>
@@ -3609,17 +3619,17 @@ export default function App() {
                     Do this next
                   </button>
                 </div>
-                <div className="daily-intelligence-loop">
-                  <span className="micro">THE OPEN QUESTION</span>
+                <details className="daily-question-disclosure">
+                  <summary>What is still uncertain?</summary>
                   <p>{dailyOpenLoop}</p>
                   {!premiumActive && (
                     <div className="premium-open-loop">
-                      <strong>THE DEEPER READ IS STILL HIDDEN</strong>
-                      <p>Free gives you the visible signal and one practical move. Deep Expert compares real options and opportunity costs; as your record grows, Replay tests what keeps repeating.</p>
-                      <button className="secondary" onClick={() => setTab('premium')}>See what the deeper read adds</button>
+                      <strong>PREMIUM · THE DEEPER READ</strong>
+                      <p>Deep Expert compares real options and opportunity costs. Pattern Replay tests what keeps repeating as your record grows.</p>
+                      <button className="secondary" onClick={() => setTab('premium')}>See Premium</button>
                     </div>
                   )}
-                </div>
+                </details>
                 <div className="signal-line">{feedbackText}</div>
               </div>
 
@@ -4453,9 +4463,9 @@ export default function App() {
                 <>
                   <div className="future-self-heading">
                     <div>
-                      <span className="eyebrow">CHARACTER CREATION · YOUR NEXT CHAPTER</span>
+                      <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Describe your ideal direction, take an honest starting self-assessment and choose three attributes to practise first. These ratings are yours—not a scientific measurement or a judgement of your worth.</p>
+                      <p>Your ideal direction, honest starting point and three training priorities live here. The rating is yours; verified practice is earned through real completed missions.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4465,9 +4475,17 @@ export default function App() {
                       <input value={futureSelf.profile.displayName} maxLength={60} onChange={event => updateFutureSelfProfile({ displayName: event.target.value })} placeholder="My Future Self" />
                     </label>
                     <div className="future-self-setup-note">
-                      **Choose three attributes to train first.**
-
-                      You can change your focus later. The other two remain visible in your character sheet.
+                      <strong>Choose three attributes to train first.</strong>
+                      <span>You can change your focus later. The other two stay visible on your character sheet.</span>
+                      <details className="future-self-how-it-works">
+                        <summary>How this character sheet works</summary>
+                        <ol>
+                          <li><b>Define the ideal.</b> Write what you want each attribute to look like at its best. Life Pulse saves these descriptions in your character profile.</li>
+                          <li><b>Set your starting point.</b> The slider is your honest self-assessment. It is not assigned by the app and does not rise just because you move the slider.</li>
+                          <li><b>Train three priorities.</b> Choose three active attributes. Turn their practice into real missions; completed and verified linked actions add evidence and practice XP under that attribute.</li>
+                          <li><b>Replay the difference.</b> Compare your original self-assessment with the practice you have actually recorded. The system never invents progress or assumes that a task was completed.</li>
+                        </ol>
+                      </details>
                     </div>
                   </div>
                   <div className="future-self-attribute-editor">
@@ -5197,15 +5215,7 @@ export default function App() {
                   <p>{premiumActive ? 'Deep Expert continues from the earlier conversation and can compare your current trade-off with up to 30 recent sealed days.' : 'Get a useful read from today’s workload and priorities, without inventing a personal history.'}</p>
                 </div>
               </div>
-              <div className="roast-preference">
-                <label htmlFor="life-pulse-roast-mode">Personality</label>
-                <select id="life-pulse-roast-mode" value={roastMode} onChange={event => setRoastMode(normalizeRoastMode(event.target.value))}>
-                  <option value="off">No roasting</option>
-                  <option value="playful">Playful</option>
-                  <option value="sharp">Sharp, still respectful</option>
-                </select>
-                <small>This changes Decision Room tone. Only recorded behavior can be teased; Life Pulse gets gentler when you say you are struggling. The shared feed stays nonpersonalized.</small>
-              </div>
+
               <form className="premium-decision-form" onSubmit={event => { event.preventDefault(); void askExpert(decisionRoomDraft); }}>
                 <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
                 <textarea id="life-pulse-decision-room-input" rows={3} maxLength={500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes and three important priorities. Which should move first, and what can wait?'} />
@@ -5215,7 +5225,10 @@ export default function App() {
                   {premiumActive && <span>Deep Expert · uses your recent sealed history where available</span>}
                 </div>
               </form>
-              <p className="premium-decision-disclosure">Submitting sends your question and selected task context to the configured AI provider. Avoid sensitive information; the planner remains usable if AI is unavailable.</p>
+              <details className="premium-decision-disclosure">
+                <summary>Privacy and AI use</summary>
+                <p>Submitting sends your decision and selected task context to the configured AI provider for this read. Avoid sensitive information. Life Score, Life Balance, XP, streaks and character practice are calculated locally from your recorded history; the planner remains usable when AI is unavailable.</p>
+              </details>
               {expertTurns.length > 0 && (
                 <div className="premium-chat-thread" aria-live="polite">
                   {expertTurns.slice(-2).map((turn, index) => (
