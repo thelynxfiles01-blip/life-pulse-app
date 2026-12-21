@@ -403,6 +403,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const user4Token = await makeFirebaseToken(projectId, 'sim-user-4', keyPair.signer);
   const calls = [];
   const previewCalls = [];
+  let failPreviewProduct = null;
   const providerCalls = [];
   let groqMode = 'success';
   let gonkaMode = 'success';
@@ -415,6 +416,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
       const billingCountry = previewBody.billing_address?.country;
       const productId = previewBody.product_cart?.[0]?.product_id;
       previewCalls.push({ billingCountry, productId, body: previewBody });
+      if (productId === failPreviewProduct) return Response.json({ message: 'simulated preview outage' }, { status: 503 });
       const regional = {
         NG: { currency: 'NGN', monthly: 690000, annual: 5190000 },
         IN: { currency: 'INR', monthly: 44900, annual: 339900 },
@@ -492,12 +494,22 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
       && newCalls.length === 2 && newCalls.some(call => call.productId === 'pdt_monthly_test' && call.billingCountry === country)
       && newCalls.some(call => call.productId === 'pdt_annual_test' && call.billingCountry === country));
   }
+
+  failPreviewProduct = 'pdt_annual_test';
+  r = await invoke(requestFromCountry('NG', '/api/pricing'));
+  const monthlyOnlyQuote = await r.json();
+  failPreviewProduct = null;
+  check('a working monthly Dodo quote remains available when the annual product preview fails',
+    r.status === 200 && monthlyOnlyQuote.countryCode === 'NG'
+    && monthlyOnlyQuote.monthly.localized === true && monthlyOnlyQuote.monthly.amount === 690000
+    && monthlyOnlyQuote.annual.localized === false && monthlyOnlyQuote.annual.currency === 'USD');
+
   r = await invoke(requestFromCountry('US', '/api/pricing'));
   const unsupportedPrices = await r.json();
   check('countries outside the eight screenshot markets use the USD base prices without a Dodo preview',
     r.status === 200 && unsupportedPrices.countryCode === null
     && unsupportedPrices.monthly.amount === 799 && unsupportedPrices.annual.amount === 5999
-    && previewCalls.length === 16);
+    && previewCalls.length === 18);
 
   const previewWithoutDatabase = await onRequest({
     request: request('/api/pulse/feed'),
