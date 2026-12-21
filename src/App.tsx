@@ -5207,6 +5207,40 @@ export default function App() {
               </section>
             )}
 
+            {!premiumActive && (
+              <section id="premium-plans" className="premium-plans premium-plans-modern">
+                <article className="glass plan-card featured premium-plan-card">
+                  <span className="plan-label">MONTHLY · {monthlyPrice}</span>
+                  <h3>Make your next difficult decision with a second mind.</h3>
+                  <strong>{monthlyPrice}<span>/mo</span></strong>
+                  <p className="premium-plan-intro">Compare real options, trade-offs and opportunity costs before you choose a direction.</p>
+                  <div className="plan-points">
+                    <span><b>Deep Expert</b> · compares your choices and real workload</span>
+                    <span><b>Strategy Lab</b> · turns a recommendation into a seven-day experiment</span>
+                    <span><b>Pattern Replay</b> · tests what keeps repeating as your record grows</span>
+                  </div>
+                  <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
+                  </button>
+                </article>
+
+                <article className="glass plan-card premium-plan-card">
+                  <span className="plan-label">ANNUAL</span>
+                  <h3>Keep your deeper decision layer through the year.</h3>
+                  <strong>{annualPrice}<span>/year</span></strong>
+                  <p className="premium-plan-intro">Keep the full reasoning, experiments and longer-term comparisons available as your real history grows.</p>
+                  <div className="plan-points">
+                    <span><b>Monthly Direction Review</b> · what changed and what deserves attention</span>
+                    <span><b>Pattern Replay</b> · recurring friction and lane comparisons</span>
+                    <span><b>Deep Expert</b> · decisions informed by up to 30 recent sealed days</span>
+                  </div>
+                  <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                    {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
+                  </button>
+                </article>
+              </section>
+            )}
+
             <section className="glass panel premium-decision-room" aria-label="Life Pulse Decision Room">
               <div className="section-head">
                 <div>
@@ -5241,40 +5275,6 @@ export default function App() {
                 </div>
               )}
             </section>
-
-            {!premiumActive && (
-              <section id="premium-plans" className="premium-plans premium-plans-modern">
-                <article className="glass plan-card featured premium-plan-card">
-                  <span className="plan-label">MONTHLY · {monthlyPrice}</span>
-                  <h3>Get a second mind on the decision that derailed your day.</h3>
-                  <strong>{monthlyPrice}<span>/mo</span></strong>
-                  <p className="premium-plan-intro">Deep Expert challenges what you plan to park, what you need to protect and the next move that fits your real workload. Strategy Lab turns that reasoning into a testable plan; Pattern Replay gets more specific as evidence grows.</p>
-                  <div className="plan-points">
-                    <span>Review today's actual tasks and trade-offs</span>
-                    <span>Challenge what to park vs what to protect</span>
-                    <span>Turn the answer into a testable strategy</span>
-                  </div>
-                  <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
-                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
-                  </button>
-                </article>
-
-                <article className="glass plan-card premium-plan-card">
-                  <span className="plan-label">ANNUAL</span>
-                  <h3>Keep the deeper layer available across months.</h3>
-                  <strong>{annualPrice}<span>/year</span></strong>
-                  <p className="premium-plan-intro">For people who want to keep the deeper interpretation available across months. Billed annually; cancel or manage through the linked billing portal when configured.</p>
-                  <div className="plan-points">
-                    <span>Turn scattered days into a clearer story</span>
-                    <span>See repeated friction before it repeats again</span>
-                    <span>Give tomorrow more than a blank checklist</span>
-                  </div>
-                  <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
-                    {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
-                  </button>
-                </article>
-              </section>
-            )}
 
             {premiumActive && (
               <section className="glass panel premium-unlocked">
