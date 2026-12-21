@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './lib/api';
-import { formatPremiumPrice, usePremiumPricing } from './premiumPricing';
+import { formatPremiumPrice, isPremiumPriceReady, usePremiumPricing } from './premiumPricing';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
 import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
 import { calculateContinuity } from './continuity';
@@ -1052,10 +1052,17 @@ const tomorrowPlan = (
 
 export default function App() {
   const premiumPricing = usePremiumPricing();
-  const pricingReady = premiumPricing.status === 'ready';
-  const unavailablePriceLabel = premiumPricing.status === 'error' ? 'Regional price unavailable' : 'Checking regional price…';
-  const monthlyPrice = pricingReady ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode) : unavailablePriceLabel;
-  const annualPrice = pricingReady ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode) : unavailablePriceLabel;
+  const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
+  const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
+  const unavailablePriceLabel = premiumPricing.status === 'loading'
+    ? 'Checking regional price…'
+    : 'Regional price unavailable';
+  const monthlyPrice = monthlyPricingReady
+    ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode)
+    : unavailablePriceLabel;
+  const annualPrice = annualPricingReady
+    ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode)
+    : unavailablePriceLabel;
   const initialHistory = getStoredHistory();
   const firstSealedDate = initialHistory
     .map(day => day.date)
@@ -3148,8 +3155,9 @@ export default function App() {
 
   const startCheckout = async (plan: 'monthly' | 'annual') => {
     if (checkoutPlan) return;
-    if (!pricingReady) {
-      setToast(premiumPricing.status === 'error' ? 'Regional pricing could not be verified. Refresh the page before starting checkout.' : 'Checking the price for your region first. Please try again in a moment.');
+    const planPricingReady = plan === 'monthly' ? monthlyPricingReady : annualPricingReady;
+    if (!planPricingReady) {
+      setToast(premiumPricing.status === 'error' || premiumPricing.status === 'ready' ? 'Dodo has not returned a matching local price for this plan. Checkout remains disabled to avoid showing you a different amount.' : 'Checking the price for your region first. Please try again in a moment.');
       return;
     }
     if (!authUser) {
@@ -5119,7 +5127,7 @@ export default function App() {
                 {!premiumActive && (
                   <button
                     className="primary premium-hero-cta"
-                    disabled={!pricingReady || checkoutPlan === 'monthly'}
+                    disabled={!monthlyPricingReady || checkoutPlan === 'monthly'}
                     onClick={() => void startCheckout('monthly')}
                   >
                     {checkoutPlan === 'monthly' ? 'Opening secure checkout…' : `Unlock Deep Expert · ${monthlyPrice}/month`}
@@ -5233,7 +5241,7 @@ export default function App() {
                     <span>Challenge what to park vs what to protect</span>
                     <span>Turn the answer into a testable strategy</span>
                   </div>
-                  <button className="primary" disabled={!pricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                  <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
                     {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
                   </button>
                 </article>
@@ -5248,7 +5256,7 @@ export default function App() {
                     <span>See repeated friction before it repeats again</span>
                     <span>Give tomorrow more than a blank checklist</span>
                   </div>
-                  <button className="primary" disabled={!pricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                  <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
                     {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
                   </button>
                 </article>
