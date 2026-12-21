@@ -376,19 +376,22 @@ def main():
     check("isFirstUse ? 'Start from where you are.'" in APP and "ONE REAL MOVE · NO ACCOUNT NEEDED" in APP and "{isFirstUse ? (" in APP,
           "first-use header uses clear language and hides navigation/account prompts until the first move is saved")
     check('id="today-plan"' in APP and "premium-open-loop" in APP
-          and "THE DEEPER READ IS STILL HIDDEN" in APP
-          and "See what the deeper read adds" in APP
-          and APP.index("Do this next") < APP.index("premium-open-loop"),
-          "Today puts a concrete next move before the discreet evidence-based Premium open loop")
+          and "PREMIUM · THE DEEPER READ" in APP
+          and "daily-evidence-disclosure" in APP and "daily-question-disclosure" in APP
+          and "Do this next" in APP and APP.index("Do this next") < APP.index("premium-open-loop")
+          and "daily-voice-control" in APP,
+          "Today prioritizes one next move, collapses supporting evidence and surfaces the adjustable Life Pulse voice")
     check("const dailyOpenLoop = lifeCoverage.evidenceDays < 3" in APP
           and "decision.action || 'Choose one meaningful move for today.'" in APP
           and "Nothing is inferred from days you missed." in APP
           and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
           "Today uses an evidence-gated open loop, a concrete Engine next move and honest weekly Balance coverage")
     check("A second mind for the choices that matter." in APP
-          and "Deep Expert weighs your real options today. As your record grows, the guidance becomes more personal." in APP
-          and "Pattern Replay gets more specific as evidence grows." in APP,
-          "Premium has a concise current-decision message while personal patterns remain evidence-limited")
+          and "Make your next difficult decision with a second mind." in APP
+          and "<b>Deep Expert</b> · compares your choices and real workload" in APP
+          and "<b>Strategy Lab</b> · turns a recommendation into a seven-day experiment" in APP
+          and "<b>Pattern Replay</b> · recurring friction and lane comparisons" in APP,
+          "Premium plan copy clearly separates Deep Expert, Strategy Lab and Pattern Replay benefits")
     check("base: '/'" in (ROOT / "vite.config.ts").read_text(),
           "build uses root-based assets so /app/ does not resolve assets beneath /app/")
     check("DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode." in API,
@@ -399,18 +402,22 @@ def main():
           and "typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : undefined" in API
           and "billing_address: billingAddress" in API,
           "checkout pre-fills the editable billing country from validated Cloudflare edge geolocation, never browser-supplied country")
-    check("path === '/api/pricing'" in API and "localized-prices" in API
-          and "supportedPremiumPriceCountries" in API and "Cache-Control': 'no-store'" in API,
-          "pricing endpoint reads Dodo product-specific by-country rules and prevents shared caching of geolocated quotes")
+    check("path === '/api/pricing'" in API and "/checkouts/preview" in API
+          and "supportedPremiumPriceCurrencies" in API
+          and "billing_address: { country: countryCode }" in API
+          and "billing_country" in API and "discounted_price" in API
+          and "Cache-Control': 'no-store'" in API,
+          "pricing endpoint previews both existing Dodo products using trusted edge country and never caches geolocated quotes")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
           and "countryLocales" in PRICING and "status: 'loading'" in PRICING
-          and "status: 'error'" in PRICING and "covered country must have both product-specific localized rules" in PRICING,
-          "regional pricing waits for the trusted country result and fails closed if a covered product rule is missing")
+          and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING,
+          "regional pricing formats Dodo preview amounts and independently gates monthly and annual prices")
     check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
           and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
           "public and in-app Premium prices are driven by geolocated product quotes instead of hardcoded dollars")
-    check("disabled={!pricingReady" in APP and "Checking regional price" in APP,
-          "in-app Premium checkout is disabled until the regional monthly and annual quote is ready")
+    check("disabled={!monthlyPricingReady" in APP and "disabled={!annualPricingReady" in APP
+          and "Checking regional price" in APP,
+          "in-app Premium checkout is independently disabled until its own Dodo regional preview is ready")
     check("appearance" in FUTURE_SELF and "intelligence" in FUTURE_SELF and "wealth" in FUTURE_SELF
           and "socialAbility" in FUTURE_SELF and "discipline" in FUTURE_SELF,
           "Future Self model defines the five deliberately chosen character attributes")
@@ -421,14 +428,15 @@ def main():
           "Future Self profile and evidence are included in the existing local/cloud account sync")
     check("futureSelfOpportunityCost" in FUTURE_SELF and "do not prove it was neglected" in FUTURE_SELF,
           "lane opportunity-cost interpretation preserves the distinction between missing records and neglect")
-    check("CHARACTER CREATION" in APP and "MY FUTURE SELF" in APP and "share('character')" in APP
-          and "environment-reset-panel" in APP,
-          "Journey contains character creation, a Future Self Replay dashboard, environment reset and shareable character sheet")
+    check("FUTURE SELF · CHARACTER BLUEPRINT" in APP and "<strong>Choose three attributes to train first.</strong>" in APP
+          and "How this character sheet works" in APP and "sameDayForAttribute < 2" in FUTURE_SELF
+          and "share('character')" in APP and "environment-reset-panel" in APP,
+          "Journey explains the ideal vision, self-rated baseline, three practice priorities and verified character evidence")
     check("challengeDevelopment" in APP and "challenge-development-read" in APP,
           "daily challenges explain the real practice they are intended to develop")
-    check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([18, 26, 18])" in APP
+    check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([32, 24, 32])" in APP
           and "typing-emission" in EXPERIENCE_CSS and "mission-draft-colorflow" in EXPERIENCE_CSS,
-          "mission entry has tactile Add feedback, character emission animation and reduced-motion styling")
+          "mission entry has medium tactile Add feedback, character emission animation and reduced-motion styling")
     check("calculatePulseImpact" in PULSE_ENGINE and "readMissionIntent" in PULSE_ENGINE
           and "buildPulseLearningProfile" in PULSE_ENGINE and "buildDailyPulseCoach" in PULSE_ENGINE,
           "the local Pulse Engine scores verified outcomes, reads task wording and learns recurring patterns without an AI-provider request")
@@ -452,11 +460,13 @@ def main():
           and "mission-add-button-lit" in APP and "haptic([32, 24, 32])" in APP,
           "successful mission adds trigger a soft local flute sound, tactile feedback and cumulative button glow")
     check("premium-plans-modern" in EXPERIENCE_CSS and "plan-points span::before" in EXPERIENCE_CSS
-          and ".future-self-attribute-grid" in EXPERIENCE_CSS,
-          "Premium plans use separated benefit rows and the Future Self dashboard has responsive visual styling")
+          and ".future-self-attribute-grid" in EXPERIENCE_CSS
+          and APP.index("premium-plans-modern") < APP.index("premium-decision-room")
+          and "Privacy and AI use" in APP,
+          "Premium prices and paid benefits appear before the optional free Decision Room, with privacy details collapsed")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
-          and "premium-open-loop" in APP and "THE DEEPER READ IS STILL HIDDEN" in APP,
-          "Today avoids a broad Premium invitation and preserves the unanswered teaser instead")
+          and "premium-open-loop" in APP and "PREMIUM · THE DEEPER READ" in APP,
+          "Today avoids a broad Premium invitation and keeps a compact, expandable paid-feature boundary")
     check("askExpert(expertDraft, true)" in APP and "askExpert(decisionRoomDraft)" in APP
           and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : ''" in APP,
           "Expert forms pass question text explicitly without event-shaped handler arguments")

@@ -234,124 +234,85 @@ function getDodoBase(env: Env) {
   return null;
 }
 
-type DodoLocalizedPriceRule = { countryCode: string; amount: number; currency: string };
-type DodoLocalizedPriceRules = { monthly: DodoLocalizedPriceRule[]; annual: DodoLocalizedPriceRule[] };
-type DodoLocalizedPriceCache = { key: string; expiresAt: number; rules: DodoLocalizedPriceRules };
-const supportedPremiumPriceCountries = new Set(['NG', 'IN', 'BD', 'PK', 'KE', 'GH', 'PH', 'ID', 'ZA', 'BR', 'EG']);
-let dodoLocalizedPriceCache: DodoLocalizedPriceCache | null = null;
-let dodoLocalizedPricePending: { key: string; promise: Promise<DodoLocalizedPriceRules> } | null = null;
+const supportedPremiumPriceCurrencies: Record<string, string> = {
+  NG: 'NGN',
+  IN: 'INR',
+  BD: 'BDT',
+  PH: 'PHP',
+  ID: 'IDR',
+  ZA: 'ZAR',
+  BR: 'BRL',
+  EG: 'EGP',
+};
 
-async function readDodoProductPricingMode(env: Env, productId: string, dodoBase: string): Promise<string | null> {
+type PremiumPlanQuote = { amount: number; currency: string; localized: boolean };
+
+async function previewDodoPlanPrice(
+  env: Env,
+  productId: string,
+  countryCode: string,
+  expectedCurrency: string,
+  dodoBase: string,
+): Promise<PremiumPlanQuote | null> {
   try {
-    const response = await fetch(`${dodoBase}/products/${encodeURIComponent(productId)}`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`, Accept: 'application/json' },
+    const response = await fetch(`${dodoBase}/checkouts/preview`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        product_cart: [{ product_id: productId, quantity: 1 }],
+        billing_address: { country: countryCode },
+      }),
     });
     if (!response.ok) {
-      console.warn('Dodo product pricing-mode check failed.', { productId, status: response.status });
+      console.warn('Dodo regional checkout preview failed.', {
+        productId,
+        countryCode,
+        status: response.status,
+      });
       return null;
     }
+
     const payload = await response.json() as Record<string, unknown>;
-    const product = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
-      ? payload.data as Record<string, unknown>
-      : payload;
-    return typeof product.pricing_mode === 'string' ? product.pricing_mode : null;
+    const billingCountry = typeof payload.billing_country === 'string'
+      ? payload.billing_country.toUpperCase()
+      : '';
+    const rows = Array.isArray(payload.product_cart) ? payload.product_cart : [];
+    const line = rows.find(item => item && typeof item === 'object' && !Array.isArray(item)
+      && (item as Record<string, unknown>).product_id === productId) as Record<string, unknown> | undefined;
+    const currencyCandidate = typeof line?.currency === 'string'
+      ? line.currency.toUpperCase()
+      : typeof payload.currency === 'string' ? payload.currency.toUpperCase() : '';
+    const amountCandidate = line?.discounted_price ?? line?.og_price;
+    const amount = typeof amountCandidate === 'number' ? amountCandidate : Number(amountCandidate);
+
+    if (billingCountry !== countryCode
+      || currencyCandidate !== expectedCurrency
+      || !Number.isSafeInteger(amount)
+      || amount <= 0) {
+      console.warn('Dodo regional checkout preview did not match the expected country currency.', {
+        productId,
+        countryCode,
+        returnedCountry: billingCountry || 'missing',
+        returnedCurrency: currencyCandidate || 'missing',
+      });
+      return null;
+    }
+
+    return { amount, currency: currencyCandidate, localized: true };
   } catch (error) {
-    console.warn('Dodo product pricing-mode check could not be completed.', {
+    console.warn('Dodo regional checkout preview could not be completed.', {
       productId,
+      countryCode,
       error: error instanceof Error ? error.name : 'unknown',
     });
     return null;
   }
 }
 
-async function readDodoLocalizedPriceRules(env: Env, productId: string, dodoBase: string): Promise<DodoLocalizedPriceRule[]> {
-  try {
-    const response = await fetch(`${dodoBase}/products/${encodeURIComponent(productId)}/localized-prices`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${env.DODO_PAYMENTS_API_KEY}`, Accept: 'application/json' },
-    });
-    if (!response.ok) {
-      console.warn('Dodo localized-price list failed.', { productId, status: response.status });
-      return [];
-    }
-    const payload = await response.json() as { items?: unknown; data?: unknown } | unknown[];
-    const items = Array.isArray(payload) ? payload
-      : Array.isArray((payload as { items?: unknown }).items) ? (payload as { items: unknown[] }).items
-      : Array.isArray((payload as { data?: unknown }).data) ? (payload as { data: unknown[] }).data
-      : [];
-    return items.flatMap(item => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
-      const row = item as Record<string, unknown>;
-      const countryCode = typeof row.country_code === 'string' ? row.country_code.toUpperCase() : '';
-      const currency = typeof row.currency === 'string' ? row.currency.toUpperCase() : '';
-      if (row.mode !== undefined && row.mode !== 'by_country') {
-        console.warn('Dodo localized-price rule is not by_country.', { productId, countryCode, mode: row.mode });
-        return [];
-      }
-      if (!supportedPremiumPriceCountries.has(countryCode)
-        || !/^[A-Z]{3}$/.test(currency)
-        || !Number.isSafeInteger(row.amount) || Number(row.amount) <= 0) return [];
-      return [{ countryCode, amount: Number(row.amount), currency }];
-    });
-  } catch (error) {
-    console.warn('Dodo localized-price request could not be completed.', {
-      productId,
-      error: error instanceof Error ? error.name : 'unknown',
-    });
-    return [];
-  }
-}
-
-async function getDodoLocalizedPriceRules(env: Env): Promise<DodoLocalizedPriceRules> {
-  const dodoBase = getDodoBase(env);
-  if (!dodoBase || !env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) {
-    console.warn('Dodo localized pricing is missing required configuration.', {
-      environmentConfigured: Boolean(dodoBase),
-      apiKeyConfigured: Boolean(env.DODO_PAYMENTS_API_KEY),
-      monthlyProductConfigured: Boolean(env.DODO_PREMIUM_PRODUCT_ID),
-      annualProductConfigured: Boolean(env.DODO_ANNUAL_PRODUCT_ID),
-    });
-    return { monthly: [], annual: [] };
-  }
-  const key = [dodoBase, env.DODO_PREMIUM_PRODUCT_ID, env.DODO_ANNUAL_PRODUCT_ID].join('|');
-  if (dodoLocalizedPriceCache?.key === key && dodoLocalizedPriceCache.expiresAt > Date.now()) {
-    return dodoLocalizedPriceCache.rules;
-  }
-  if (dodoLocalizedPricePending?.key === key) return dodoLocalizedPricePending.promise;
-
-  const promise = (async () => {
-    const [monthlyMode, annualMode] = await Promise.all([
-      readDodoProductPricingMode(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase),
-      readDodoProductPricingMode(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase),
-    ]);
-    const [monthly, annual] = await Promise.all([
-      monthlyMode === 'by_country'
-        ? readDodoLocalizedPriceRules(env, env.DODO_PREMIUM_PRODUCT_ID!, dodoBase)
-        : Promise.resolve([]),
-      annualMode === 'by_country'
-        ? readDodoLocalizedPriceRules(env, env.DODO_ANNUAL_PRODUCT_ID!, dodoBase)
-        : Promise.resolve([]),
-    ]);
-    const rules = { monthly, annual };
-    console.info('Dodo localized pricing configuration checked.', {
-      monthlyProductMode: monthlyMode || 'base_only_or_unavailable',
-      annualProductMode: annualMode || 'base_only_or_unavailable',
-      monthlyCountries: monthly.map(rule => rule.countryCode),
-      annualCountries: annual.map(rule => rule.countryCode),
-      nigeriaMonthlyConfigured: monthly.some(rule => rule.countryCode === 'NG'),
-      nigeriaAnnualConfigured: annual.some(rule => rule.countryCode === 'NG'),
-    });
-    dodoLocalizedPriceCache = { key, expiresAt: Date.now() + 5 * 60 * 1000, rules };
-    return rules;
-  })();
-  dodoLocalizedPricePending = { key, promise };
-  try {
-    return await promise;
-  } finally {
-    if (dodoLocalizedPricePending?.promise === promise) dodoLocalizedPricePending = null;
-  }
-}
 function getAppBase(env: Env, fallback: string) { return (env.LIFE_PULSE_APP_URL || fallback).replace(/\/+$/, ''); }
 function planForProduct(productId: string | undefined, env: Env): 'monthly' | 'annual' | null {
   if (productId && env.DODO_PREMIUM_PRODUCT_ID && productId === env.DODO_PREMIUM_PRODUCT_ID) return 'monthly';
@@ -725,18 +686,42 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const countryCandidate: unknown = request.cf?.country;
     const candidate = typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : '';
     const countryCode = /^[A-Z]{2}$/.test(candidate) && candidate !== 'XX' && candidate !== 'T1'
-      && supportedPremiumPriceCountries.has(candidate) ? candidate : null;
-    const rules = countryCode ? await getDodoLocalizedPriceRules(env) : { monthly: [], annual: [] };
-    const quoteFor = (items: DodoLocalizedPriceRule[], fallback: { amount: number; currency: string }) => {
-      const match = countryCode ? items.find(item => item.countryCode === countryCode) : undefined;
-      return match
-        ? { amount: match.amount, currency: match.currency, localized: true }
-        : { ...fallback, localized: false };
-    };
+      && Object.prototype.hasOwnProperty.call(supportedPremiumPriceCurrencies, candidate)
+      ? candidate : null;
+
+    if (!countryCode) {
+      return json({
+        countryCode: null,
+        monthly: { amount: 799, currency: 'USD', localized: false },
+        annual: { amount: 5999, currency: 'USD', localized: false },
+      }, 200, { 'Cache-Control': 'no-store' });
+    }
+
+    const dodoBase = getDodoBase(env);
+    if (!dodoBase || !env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) {
+      console.warn('Dodo regional price preview is missing required product or environment configuration.', {
+        environmentConfigured: Boolean(dodoBase),
+        apiKeyConfigured: Boolean(env.DODO_PAYMENTS_API_KEY),
+        monthlyProductConfigured: Boolean(env.DODO_PREMIUM_PRODUCT_ID),
+        annualProductConfigured: Boolean(env.DODO_ANNUAL_PRODUCT_ID),
+      });
+      return json({
+        countryCode,
+        monthly: { amount: 799, currency: 'USD', localized: false },
+        annual: { amount: 5999, currency: 'USD', localized: false },
+      }, 200, { 'Cache-Control': 'no-store' });
+    }
+
+    const expectedCurrency = supportedPremiumPriceCurrencies[countryCode];
+    const [monthly, annual] = await Promise.all([
+      previewDodoPlanPrice(env, env.DODO_PREMIUM_PRODUCT_ID, countryCode, expectedCurrency, dodoBase),
+      previewDodoPlanPrice(env, env.DODO_ANNUAL_PRODUCT_ID, countryCode, expectedCurrency, dodoBase),
+    ]);
+
     return json({
       countryCode,
-      monthly: quoteFor(rules.monthly, { amount: 799, currency: 'USD' }),
-      annual: quoteFor(rules.annual, { amount: 5999, currency: 'USD' }),
+      monthly: monthly || { amount: 799, currency: 'USD', localized: false },
+      annual: annual || { amount: 5999, currency: 'USD', localized: false },
     }, 200, { 'Cache-Control': 'no-store' });
   }
 
