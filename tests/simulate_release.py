@@ -399,18 +399,22 @@ def main():
           and "typeof countryCandidate === 'string' ? countryCandidate.toUpperCase() : undefined" in API
           and "billing_address: billingAddress" in API,
           "checkout pre-fills the editable billing country from validated Cloudflare edge geolocation, never browser-supplied country")
-    check("path === '/api/pricing'" in API and "localized-prices" in API
-          and "supportedPremiumPriceCountries" in API and "Cache-Control': 'no-store'" in API,
-          "pricing endpoint reads Dodo product-specific by-country rules and prevents shared caching of geolocated quotes")
+    check("path === '/api/pricing'" in API and "/checkouts/preview" in API
+          and "supportedPremiumPriceCurrencies" in API
+          and "billing_address: { country: countryCode }" in API
+          and "billing_country" in API and "discounted_price" in API
+          and "Cache-Control': 'no-store'" in API,
+          "pricing endpoint previews both existing Dodo products using trusted edge country and never caches geolocated quotes")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
           and "countryLocales" in PRICING and "status: 'loading'" in PRICING
-          and "status: 'error'" in PRICING and "covered country must have both product-specific localized rules" in PRICING,
-          "regional pricing waits for the trusted country result and fails closed if a covered product rule is missing")
+          and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING,
+          "regional pricing formats Dodo preview amounts and independently gates monthly and annual prices")
     check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
           and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
           "public and in-app Premium prices are driven by geolocated product quotes instead of hardcoded dollars")
-    check("disabled={!pricingReady" in APP and "Checking regional price" in APP,
-          "in-app Premium checkout is disabled until the regional monthly and annual quote is ready")
+    check("disabled={!monthlyPricingReady" in APP and "disabled={!annualPricingReady" in APP
+          and "Checking regional price" in APP,
+          "in-app Premium checkout is independently disabled until its own Dodo regional preview is ready")
     check("appearance" in FUTURE_SELF and "intelligence" in FUTURE_SELF and "wealth" in FUTURE_SELF
           and "socialAbility" in FUTURE_SELF and "discipline" in FUTURE_SELF,
           "Future Self model defines the five deliberately chosen character attributes")
