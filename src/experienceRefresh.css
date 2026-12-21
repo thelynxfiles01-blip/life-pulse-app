@@ -1291,3 +1291,126 @@ html {
   .app .mission-add-button { transition: none; }
 }
 
+/* Keep the Today intelligence legible and useful without making it a reading task. */
+.daily-intelligence-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.daily-voice-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 5px 10px;
+  border: 1px solid rgba(89,221,255,.2);
+  border-radius: 999px;
+  background: rgba(89,221,255,.055);
+}
+.daily-voice-control > span {
+  color: #8aa6b5;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .09em;
+}
+.daily-voice-control select {
+  max-width: 104px;
+  border: 0;
+  outline: 0;
+  color: #d8f6f0;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+.daily-evidence-disclosure,
+.daily-question-disclosure,
+.future-self-how-it-works,
+.premium-decision-disclosure {
+  border: 1px solid rgba(150,190,207,.14);
+  border-radius: 14px;
+  background: rgba(6,20,32,.52);
+}
+.daily-evidence-disclosure,
+.daily-question-disclosure {
+  margin-top: 11px;
+  padding: 0 13px;
+}
+.daily-evidence-disclosure > summary,
+.daily-question-disclosure > summary,
+.future-self-how-it-works > summary,
+.premium-decision-disclosure > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  color: #b7d5df;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  list-style: none;
+}
+.daily-evidence-disclosure > summary::-webkit-details-marker,
+.daily-question-disclosure > summary::-webkit-details-marker,
+.future-self-how-it-works > summary::-webkit-details-marker,
+.premium-decision-disclosure > summary::-webkit-details-marker { display: none; }
+.daily-evidence-disclosure > summary::after,
+.daily-question-disclosure > summary::after,
+.future-self-how-it-works > summary::after,
+.premium-decision-disclosure > summary::after {
+  content: '+';
+  color: #83e4cc;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1;
+}
+.daily-evidence-disclosure[open] > summary::after,
+.daily-question-disclosure[open] > summary::after,
+.future-self-how-it-works[open] > summary::after,
+.premium-decision-disclosure[open] > summary::after { content: '−'; }
+.daily-evidence-disclosure > summary small { color: #83d9c4; font-size: 10px; font-weight: 700; text-align: right; }
+.daily-evidence-disclosure > p,
+.daily-question-disclosure > p,
+.premium-decision-disclosure > p {
+  margin: 0;
+  padding: 0 0 13px;
+  color: #a6bdc8;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.daily-question-disclosure .premium-open-loop {
+  margin: 0 0 13px;
+}
+.daily-question-disclosure .premium-open-loop > strong { font-size: 10px; }
+.daily-question-disclosure .premium-open-loop > p { font-size: 12px; line-height: 1.5; }
+.future-self-setup-note {
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.future-self-setup-note > span { color: #9eb6c2; font-size: 12px; }
+.future-self-how-it-works {
+  margin-top: 4px;
+  padding: 0 11px;
+  background: rgba(4,17,28,.48);
+}
+.future-self-how-it-works > summary { min-height: 38px; font-size: 11px; }
+.future-self-how-it-works ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 12px 17px;
+  color: #9eb6c2;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.future-self-how-it-works li b { color: #d6f5ee; }
+.premium-decision-disclosure {
+  margin: 11px 0 0;
+  padding: 0 13px;
+}
+.premium-decision-disclosure > summary { min-height: 38px; font-size: 11px; }
+.premium-decision-disclosure > p { font-size: 11px; }
+
