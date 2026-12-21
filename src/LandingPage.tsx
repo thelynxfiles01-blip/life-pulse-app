@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
-import { formatPremiumPrice, usePremiumPricing } from './premiumPricing';
+import { formatPremiumPrice, isPremiumPriceReady, usePremiumPricing } from './premiumPricing';
 import { ANALYTICS_CONSENT_EVENT, trackMetric } from './analytics';
 import {
   Activity,
@@ -108,9 +108,14 @@ const faqs = [
 
 export default function LandingPage() {
   const premiumPricing = usePremiumPricing();
-  const pricingReady = premiumPricing.status === 'ready';
-  const monthlyPrice = pricingReady ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode) : premiumPricing.status === 'error' ? 'Regional price unavailable' : 'Checking regional price…';
-  const annualPrice = pricingReady ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode) : premiumPricing.status === 'error' ? 'Regional price unavailable' : 'Checking regional price…';
+  const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
+  const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
+  const monthlyPrice = monthlyPricingReady
+    ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode)
+    : premiumPricing.status === 'loading' ? 'Checking regional price…' : 'Regional price unavailable';
+  const annualPrice = annualPricingReady
+    ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode)
+    : premiumPricing.status === 'loading' ? 'Checking regional price…' : 'Regional price unavailable';
   const [initialLandingProgress] = useState<SavedLandingProgress>(readLandingProgress);
   const [resetIntent, setResetIntent] = useState<ResetIntent | null>(initialLandingProgress.intent);
   const [nextMove, setNextMove] = useState('');
