@@ -41,9 +41,8 @@ function parsePricing(value: unknown): PremiumPricing | null {
   const countryCode = typeof result.countryCode === 'string' && supportedCountries.has(result.countryCode)
     ? result.countryCode : null;
   if (!isPriceQuote(result.monthly) || !isPriceQuote(result.annual)) return null;
-  // A covered country must have both product-specific localized rules. Never
-  // silently show the USD fallback to a visitor inside the supported region.
-  if (countryCode && (!result.monthly.localized || !result.annual.localized)) return null;
+  // Monthly and annual products are previewed independently. A product without
+  // a local Dodo quote remains unavailable; never disguise USD as a regional price.
   return { countryCode, monthly: result.monthly, annual: result.annual, status: 'ready' };
 }
 
@@ -79,18 +78,21 @@ export function usePremiumPricing(): PremiumPricing {
   return pricing;
 }
 
-/** Dodo returns localized amounts in the currency's smallest unit. */
+export function isPremiumPriceReady(pricing: PremiumPricing, plan: 'monthly' | 'annual'): boolean {
+  if (pricing.status !== 'ready') return false;
+  return !pricing.countryCode || pricing[plan].localized;
+}
+
+/** Dodo checkout preview amounts use hundredths, matching the Localized Pricing editor. */
 export function formatPremiumPrice(quote: PremiumPriceQuote, countryCode: string | null): string {
   const locale = countryCode ? countryLocales[countryCode] || 'en-US' : 'en-US';
   try {
-    const currencyFormat = new Intl.NumberFormat(locale, { style: 'currency', currency: quote.currency });
-    const digits = currencyFormat.resolvedOptions().maximumFractionDigits ?? 2;
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: quote.currency,
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    }).format(quote.amount / (10 ** digits));
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(quote.amount / 100);
   } catch {
     return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       .format(quote.amount / 100) + ' ' + quote.currency;
