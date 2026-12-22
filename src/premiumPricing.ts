@@ -13,7 +13,7 @@ export type PremiumPricing = {
   status: 'loading' | 'ready' | 'error';
 };
 
-const supportedCountries = new Set(['NG', 'IN', 'BD', 'PH', 'ID', 'ZA', 'BR', 'EG']);
+const supportedCountries = new Set(['NG', 'IN', 'BD', 'PK', 'KE', 'GH', 'PH', 'ID', 'ZA', 'BR', 'EG']);
 
 const defaultPricing: PremiumPricing = {
   countryCode: null,
@@ -23,8 +23,8 @@ const defaultPricing: PremiumPricing = {
 };
 
 const countryLocales: Record<string, string> = {
-  NG: 'en-NG', IN: 'en-IN', BD: 'en-BD', PH: 'en-PH',
-  ID: 'en-ID', ZA: 'en-ZA', BR: 'pt-BR', EG: 'en-EG',
+  NG: 'en-NG', IN: 'en-IN', BD: 'en-BD', PK: 'en-PK', KE: 'en-KE', GH: 'en-GH',
+  PH: 'en-PH', ID: 'en-ID', ZA: 'en-ZA', BR: 'pt-BR', EG: 'en-EG',
 };
 
 function isPriceQuote(value: unknown): value is PremiumPriceQuote {
