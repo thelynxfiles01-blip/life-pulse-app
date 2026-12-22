@@ -307,12 +307,18 @@ def main():
           "Life Score is explicitly not framed as a whole-person worth score")
     check("You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP and "You do <b>not</b> need all seven every day." in APP,
           "Balance is described as weekly coverage rather than a seven-task daily quota")
-    check("daily-hub-pulse" in DAILY_HUB and "id=\"today-plan\"" in APP and "const isFirstUse = tab === 'today' && !sealedToday" in APP,
-          "fresh app sessions see an optional Pulse Moment and an immediately available first-move planner")
+    check("daily-hub-pulse" in DAILY_HUB and "id=\"today-plan\"" in APP
+          and "const isFirstUse = tab === 'today' && !sealedToday" in APP
+          and "ONE REAL MOVE IS ENOUGH" in DAILY_HUB
+          and "Work and responsibilities can crowd" not in DAILY_HUB
+          and "daily-hub-lanes" not in DAILY_HUB,
+          "fresh app sessions see a compact optional Pulse Moment and an immediately available planner without a long onboarding wall")
     check("!isFirstUse && (" in APP and "first-use-plan-panel .add-row" in (ROOT / "src/styles.css").read_text(),
           "first move hides priority configuration and keeps a compact responsive input row")
-    check("saveDailyCheckIn('plan', 'Saved a move today')" in APP and "setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP,
-          "saving a first real move ends the first-use state and persists that state on the device")
+    check("saveDailyCheckIn('plan', 'Saved a move today')" in APP
+          and "markTaskOutcome" in APP and "if (!firstUseDismissed)" in APP
+          and "setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP,
+          "recording the first honest outcome ends the first-use state; merely saving an intention does not")
     check("!isFirstUse && (" in APP and "((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)" in APP,
           "first-use seal action appears only after there is a real move/challenge and no pending outcomes")
     check("isFirstUse && !(resetRequested && resetIntent)" not in APP and "first-reset-options" not in APP,
@@ -388,10 +394,10 @@ def main():
           "Today uses an evidence-gated open loop, a concrete Engine next move and honest weekly Balance coverage")
     check("A second mind for the choices that matter." in APP
           and "Make your next difficult decision with a second mind." in APP
-          and "<b>Deep Expert</b> · compares your choices and real workload" in APP
-          and "<b>Strategy Lab</b> · turns a recommendation into a seven-day experiment" in APP
-          and "<b>Pattern Replay</b> · recurring friction and lane comparisons" in APP,
-          "Premium plan copy clearly separates Deep Expert, Strategy Lab and Pattern Replay benefits")
+          and "<span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span>" in APP
+          and "<span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span>" in APP
+          and "<span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span>" in APP,
+          "Premium plan copy clearly separates benefits while nesting text safely inside each mobile grid row")
     check("base: '/'" in (ROOT / "vite.config.ts").read_text(),
           "build uses root-based assets so /app/ does not resolve assets beneath /app/")
     check("DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode." in API,
@@ -404,10 +410,11 @@ def main():
           "checkout pre-fills the editable billing country from validated Cloudflare edge geolocation, never browser-supplied country")
     check("path === '/api/pricing'" in API and "/checkouts/preview" in API
           and "supportedPremiumPriceCurrencies" in API
+          and "PK: 'PKR'" in API and "KE: 'KES'" in API and "GH: 'GHS'" in API
           and "billing_address: { country: countryCode }" in API
           and "billing_country" in API and "discounted_price" in API
           and "Cache-Control': 'no-store'" in API,
-          "pricing endpoint previews both existing Dodo products using trusted edge country and never caches geolocated quotes")
+          "pricing endpoint previews existing Dodo products across all eleven localized countries using trusted edge country")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
           and "countryLocales" in PRICING and "status: 'loading'" in PRICING
           and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING,
@@ -428,10 +435,19 @@ def main():
           "Future Self profile and evidence are included in the existing local/cloud account sync")
     check("futureSelfOpportunityCost" in FUTURE_SELF and "do not prove it was neglected" in FUTURE_SELF,
           "lane opportunity-cost interpretation preserves the distinction between missing records and neglect")
-    check("FUTURE SELF · CHARACTER BLUEPRINT" in APP and "<strong>Choose three attributes to train first.</strong>" in APP
-          and "How this character sheet works" in APP and "sameDayForAttribute < 2" in FUTURE_SELF
+    character_save_start = APP.find("const saveFutureSelfCharacter")
+    character_save_end = APP.find("const updateEnvironmentAction", character_save_start)
+    character_save = APP[character_save_start:character_save_end]
+    check("FUTURE SELF · CHARACTER BLUEPRINT" in APP
+          and "Pick your first three training priorities." in APP
+          and "How this character sheet works" in APP
+          and "future-self-personalize" in APP
+          and "future-self-optional-settings" in APP
+          and "Create my character" in APP
+          and "missingAssessment" not in character_save and "missingVision" not in character_save
+          and "sameDayForAttribute < 2" in FUTURE_SELF
           and "share('character')" in APP and "environment-reset-panel" in APP,
-          "Journey explains the ideal vision, self-rated baseline, three practice priorities and verified character evidence")
+          "Future Self creates from three priorities immediately; descriptions and baselines are optional refinements with verified evidence")
     check("challengeDevelopment" in APP and "challenge-development-read" in APP,
           "daily challenges explain the real practice they are intended to develop")
     check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([32, 24, 32])" in APP
@@ -453,20 +469,30 @@ def main():
           and "donut-fluid-orbit" in EXPERIENCE_CSS and "metric-rings-visible" in EXPERIENCE_CSS
           and "setCoverageDonutVisible(Boolean(entries[0]?.isIntersecting))" in APP,
           "donut endpoints are small and smooth, with fluid glow animated only while the measurement rings are in view")
-    check("setFutureSelfStartingAssessment" in APP and "future-self-assessment-cue" in APP
+    check("setFutureSelfStartingAssessment" in APP
+          and "describeSelfAssessment(row.startingAssessment)" in APP
+          and "future-self-assessment-cue" in APP
+          and "animation: none" in EXPERIENCE_CSS
           and "radial-gradient(circle" in EXPERIENCE_CSS and "describeSelfAssessment" in PULSE_ENGINE,
-          "Future Self baseline sliders use dotted stages and transient honest self-assessment labels")
+          "Future Self self-assessment descriptions remain visible at the selected slider point")
     check("playMissionFlute" in APP and "AudioContext" in APP and "setMissionAddGlowLevel" in APP
           and "mission-add-button-lit" in APP and "haptic([32, 24, 32])" in APP,
           "successful mission adds trigger a soft local flute sound, tactile feedback and cumulative button glow")
-    check("premium-plans-modern" in EXPERIENCE_CSS and "plan-points span::before" in EXPERIENCE_CSS
+    check("premium-plans-modern" in EXPERIENCE_CSS
+          and ".plan-points > span::before" in EXPERIENCE_CSS
+          and ".plan-points > span > span" in EXPERIENCE_CSS
+          and "grid-column: 2" in EXPERIENCE_CSS
           and ".future-self-attribute-grid" in EXPERIENCE_CSS
           and APP.index("premium-plans-modern") < APP.index("premium-decision-room")
           and "Privacy and AI use" in APP,
-          "Premium prices and paid benefits appear before the optional free Decision Room, with privacy details collapsed")
+          "Premium benefit text stays in the main mobile column and paid benefits precede the optional free Decision Room")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
           and "premium-open-loop" in APP and "PREMIUM · THE DEEPER READ" in APP,
           "Today avoids a broad Premium invitation and keeps a compact, expandable paid-feature boundary")
+    check("history.length > 0 && (" in APP and "(history.length > 0 || todayCompleted > 0) && (" in APP
+          and "xp > 0 && (" in APP and "earnedBadges.length > 0 && (" in APP
+          and "xp-onramp" in APP and "How XP grows" in APP,
+          "empty evidence-heavy panels stay hidden until activity exists while a one-line XP onramp teaches how to level up")
     check("askExpert(expertDraft, true)" in APP and "askExpert(decisionRoomDraft)" in APP
           and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : ''" in APP,
           "Expert forms pass question text explicitly without event-shaped handler arguments")
@@ -515,11 +541,12 @@ def main():
     check("outcome: task.outcome" in APP and "conversationSummary" in API and "slice(0, 30)" in API,
           "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
     check("daily-hub-pulse" in DAILY_HUB
-          and "Tap once for a small moment of calm before you plan." in DAILY_HUB
-          and "Reveal your recorded Pulse insight" in DAILY_HUB
+          and "Tap for a quick reset, or scroll straight to your first move." in DAILY_HUB
+          and "Reveal an optional Pulse moment" in DAILY_HUB
+          and "daily-hub-lanes" not in DAILY_HUB
           and 'id="today-plan"' in APP and "premium-open-loop" in APP
           and "Do this next" in APP and "!isFirstUse && (" in APP,
-          "the accessible first-use Pulse Moment stays focused on the real planner; the evidence-based teaser belongs to the regular Today view")
+          "the compact first-use Pulse Moment keeps the first move immediately reachable; the evidence-based teaser stays on the regular Today view")
     check(all(label not in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"])
           and "recordPastWin" not in APP and "expert-questions" not in APP and "tune-panel" not in APP,
           "retired check-in paths, self-reported wins and automatic Expert quick questions are absent")

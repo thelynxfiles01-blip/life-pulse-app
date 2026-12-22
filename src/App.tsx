@@ -1139,8 +1139,6 @@ export default function App() {
   const [lastAddedTaskId, setLastAddedTaskId] = useState<string | null>(null);
   const [addAnimationKey, setAddAnimationKey] = useState(0);
   const [missionAddGlowLevel, setMissionAddGlowLevel] = useState(0);
-  const [assessmentCue, setAssessmentCue] = useState<{ id: FutureSelfAttributeId; value: number; label: string; description: string } | null>(null);
-  const assessmentCueTimerRef = useRef<number | null>(null);
   const [rewardFlash, setRewardFlash] = useState<{ amount: number; label: string } | null>(null);
   const [badgeCelebration, setBadgeCelebration] = useState<BadgeDefinition[]>([]);
   const [earnedBadgeIds, setEarnedBadgeIds] = useState<string[]>(() => {
@@ -1748,9 +1746,10 @@ export default function App() {
   const timezoneSealBlocked = Boolean(
     authUser && serverSealStatus?.date === today() && serverSealStatus.timezoneChangeBlocked
   );
-  const isFirstUse = tab === 'today' && !sealedToday && (
-    resetRequested || (!firstUseDismissed && history.length === 0)
-  );
+  // Keep the first-use shell until a real outcome is recorded, not merely until
+  // an intention is typed or saved. This prevents the full dashboard appearing
+  // before the new user has received the first useful reward.
+  const isFirstUse = tab === 'today' && !sealedToday && (resetRequested || (!firstUseDismissed && history.length === 0));
   useEffect(() => {
     if (tab !== 'today' || isFirstUse) {
       setCoverageDonutVisible(false);
@@ -2026,8 +2025,6 @@ export default function App() {
       { date, mode, label: label.slice(0, 160) },
       ...current.filter(entry => !(entry.date === date && entry.mode === mode)),
     ].slice(0, 360));
-    setFirstUseDismissed(true);
-    write(KEY + '-firstUseDismissed', true);
     clearResetRoute();
     haptic(10);
   };
@@ -2037,6 +2034,10 @@ export default function App() {
     if (!task || !isPendingTask(task)) return;
 
     haptic(outcome === 'did' ? [16, 25, 12] : [9]);
+    if (!firstUseDismissed) {
+      setFirstUseDismissed(true);
+      write(KEY + '-firstUseDismissed', true);
+    }
     void trackMetric(outcome === 'did' ? 'move_completed' : 'move_missed');
     const outcomeAt = new Date();
     const outcomeClock = getLocalClockSnapshot(outcomeAt, localTimezone);
@@ -3259,14 +3260,7 @@ export default function App() {
 
   const setFutureSelfStartingAssessment = (id: FutureSelfAttributeId, value: number) => {
     const score = Math.max(0, Math.min(100, Math.round(value)));
-    const stage = describeSelfAssessment(score);
-    updateFutureSelfAttribute(id, { startingAssessment: score, assessed: true });
-    setAssessmentCue({ id, value: score, ...stage });
-    if (assessmentCueTimerRef.current !== null) window.clearTimeout(assessmentCueTimerRef.current);
-    assessmentCueTimerRef.current = window.setTimeout(() => {
-      setAssessmentCue(current => current?.id === id ? null : current);
-      assessmentCueTimerRef.current = null;
-    }, 1150);
+    updateFutureSelfAttribute(id, { startingAssessment: score, assessed: true, lastAssessedAt: new Date().toISOString() });
   };
 
   const toggleFutureSelfAttribute = (id: FutureSelfAttributeId) => {
@@ -3291,17 +3285,7 @@ export default function App() {
   const saveFutureSelfCharacter = () => {
     const active = futureSelf.profile.activeAttributes;
     if (active.length !== 3) {
-      setToast('Choose exactly three attributes to train first. You can change them later.');
-      return;
-    }
-    const missingAssessment = active.find(id => !futureSelf.profile.attributes[id].assessed);
-    if (missingAssessment) {
-      setToast(`Set your own starting self-assessment for ${CHARACTER_ATTRIBUTES.find(item => item.id === missingAssessment)?.label} before saving.`);
-      return;
-    }
-    const missingVision = active.find(id => !futureSelf.profile.attributes[id].idealVision.trim());
-    if (missingVision) {
-      setToast(`Describe what your ideal ${CHARACTER_ATTRIBUTES.find(item => item.id === missingVision)?.label} looks like before saving your character.`);
+      setToast('Choose three training priorities. Your optional descriptions and self-ratings can be added later.');
       return;
     }
     const now = new Date().toISOString();
@@ -3311,10 +3295,8 @@ export default function App() {
         const row = attributes[id];
         attributes[id] = {
           ...row,
-          startingAssessment: row.startingAssessment,
           currentAssessment: current.profile.createdAt ? row.currentAssessment : row.startingAssessment,
-          assessed: row.assessed,
-          lastAssessedAt: now,
+          lastAssessedAt: row.assessed ? row.lastAssessedAt || now : null,
         };
       }
       return {
@@ -3330,7 +3312,7 @@ export default function App() {
     });
     setSelectedCharacterAttribute(active[0]);
     setDailyCommitmentAttribute(active[0]);
-    setToast('Your character direction is saved. Choose one small practice mission for today.');
+    setToast('Character created. Complete linked missions to build verified practice XP. Your descriptions and self-ratings can be added or changed anytime.');
     haptic([18, 26, 18]);
   };
 
@@ -3556,7 +3538,7 @@ export default function App() {
               dayNumber={lifePulseDayNumber}
               onLift={revealDailyMoment}
             />
-            {sharedPulseFeed && (
+            {!isFirstUse && sharedPulseFeed && (
               <section className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
                 <div className="section-head compact">
                   <div>
@@ -3818,6 +3800,21 @@ export default function App() {
                               : ' Keep that timezone until its next local day or wait for the server cooldown.'}
                   </p>
                 )}
+              </div>
+
+              <div className="xp-onramp" aria-label="Your XP and level progress">
+                <div className="xp-onramp-top">
+                  <span>LEVEL {level}</span>
+                  <strong>{xp.toLocaleString()} / {XP_PER_LEVEL} XP</strong>
+                </div>
+                <div className="xp-onramp-track"><i style={{ width: `${levelProgress}%` }} /></div>
+                <div className="xp-onramp-bottom">
+                  <span>{xp === 0 ? 'Your first completed mission earns +15 XP.' : 'Every completed mission adds +15 XP.'}</span>
+                  <details>
+                    <summary>How XP grows</summary>
+                    <p>Completed mission: +{XP_PER_COMPLETED_MOVE} XP. Verified challenge: +{XP_PER_CHALLENGE_COMPLETION} XP. Sealing a real day: +{XP_PER_SEALED_DAY} XP. Every {XP_PER_LEVEL} XP unlocks another level. Honest misses never remove XP.</p>
+                  </details>
+                </div>
               </div>
 
               {pendingOutcomes > 0 && !sealedToday && (
@@ -4090,7 +4087,7 @@ export default function App() {
 
             {!isFirstUse && (
             <>
-            <section className="grid2">
+            <section className={history.length ? "grid2" : "grid2 grid2-single"}>
               <div className="glass panel challenge-panel">
                 <div className="eyebrow">GLOBAL DAILY CHALLENGE</div>
                 <div className="challenge-title-row">
@@ -4200,6 +4197,7 @@ export default function App() {
                 </div>
               </div>
 
+              {history.length > 0 && (
               <div id="daily-handoff" className="glass panel handoff-panel">
                 <div className="eyebrow">THE DAILY HANDOFF</div>
                 {history.length ? (
@@ -4248,6 +4246,7 @@ export default function App() {
                   </>
                 )}
               </div>
+              )}
             </section>
 
             <details className="expert-disclosure">
@@ -4325,6 +4324,7 @@ export default function App() {
               </div>
             </details>
 
+            {(history.length > 0 || todayCompleted > 0) && (
             <section className="glass panel lane-panel">
               <div className="section-head compact">
                 <div>
@@ -4380,7 +4380,9 @@ export default function App() {
               })()}
               <p className="coverage-note">The previous Balance values remain in old seals and are not rewritten. This ring is the separate, transparent seven-day coverage measure.</p>
             </section>
+            )}
 
+            {xp > 0 && (
             <section className="glass progress-strip">
               <div className="progress-main">
                 <div className="progress-icon">
@@ -4418,7 +4420,9 @@ export default function App() {
               </div>
               <p className="progress-meaning">XP is recorded proof of follow-through, not a measure of human worth. A completed move earns +{XP_PER_COMPLETED_MOVE} XP; a verified challenge earns +{XP_PER_CHALLENGE_COMPLETION}; sealing a real day adds +{XP_PER_SEALED_DAY}. Honest misses never subtract progress.</p>
             </section>
+            )}
 
+            {earnedBadges.length > 0 && (
             <div className="share-strip glass">
               <div>
                 <span className="micro">SOCIAL PULSE</span>
@@ -4435,6 +4439,7 @@ export default function App() {
               </div>
               {pulseShareState && <span className="share-status">{pulseShareState}</span>}
             </div>
+            )}
             </>
             )}
           </main>
@@ -4465,7 +4470,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Your ideal direction, honest starting point and three training priorities live here. The rating is yours; verified practice is earned through real completed missions.</p>
+                      <p>Choose three areas to develop. Save your character now; the personal ratings and descriptions are optional. Your practice level grows automatically from completed, linked missions.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4475,15 +4480,15 @@ export default function App() {
                       <input value={futureSelf.profile.displayName} maxLength={60} onChange={event => updateFutureSelfProfile({ displayName: event.target.value })} placeholder="My Future Self" />
                     </label>
                     <div className="future-self-setup-note">
-                      <strong>Choose three attributes to train first.</strong>
-                      <span>You can change your focus later. The other two stay visible on your character sheet.</span>
+                      <strong>Pick your first three training priorities.</strong>
+                      <span>Three are preselected. You can create your character immediately and personalize it later.</span>
                       <details className="future-self-how-it-works">
                         <summary>How this character sheet works</summary>
                         <ol>
-                          <li><b>Define the ideal.</b> Write what you want each attribute to look like at its best. Life Pulse saves these descriptions in your character profile.</li>
-                          <li><b>Set your starting point.</b> The slider is your honest self-assessment. It is not assigned by the app and does not rise just because you move the slider.</li>
-                          <li><b>Train three priorities.</b> Choose three active attributes. Turn their practice into real missions; completed and verified linked actions add evidence and practice XP under that attribute.</li>
-                          <li><b>Replay the difference.</b> Compare your original self-assessment with the practice you have actually recorded. The system never invents progress or assumes that a task was completed.</li>
+                          <li><b>Choose three.</b> These are the attributes your missions can train first. You can change them later.</li>
+                          <li><b>Create your character.</b> The name and three priorities are enough to start. Ideal descriptions and self-ratings are optional.</li>
+                          <li><b>Practise in Today.</b> Link a real mission to one attribute. When you mark it complete, Life Pulse records verified practice evidence and attribute XP.</li>
+                          <li><b>Watch the record grow.</b> Your character sheet shows completed reps, practice XP and levels. Only verified actions count; moving a slider does not create progress.</li>
                         </ol>
                       </details>
                     </div>
@@ -4501,47 +4506,55 @@ export default function App() {
                               {active ? 'Selected' : 'Choose'}
                             </button>
                           </div>
-                          <label>
-                            <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
-                            <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
-                          </label>
-                          <label className="future-self-range">
-                            <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
-                            <input type="range" min="0" max="100" step="5" value={row.startingAssessment} style={{ '--range-progress': `${row.startingAssessment}%` } as CSSProperties} onChange={event => setFutureSelfStartingAssessment(attribute.id, Number(event.target.value))} />
-                            {assessmentCue?.id === attribute.id && (
-                              <div className="future-self-assessment-cue" role="status" aria-live="polite">
-                                <strong>{assessmentCue.value}% · {assessmentCue.label}</strong>
-                                <span>{assessmentCue.description}</span>
-                              </div>
-                            )}
-                            <label className="future-self-assessed-toggle"><input type="checkbox" checked={row.assessed} onChange={event => updateFutureSelfAttribute(attribute.id, { assessed: event.target.checked })}/> <span>I have assessed this attribute honestly.</span></label>
-                            <small>This is your own starting reflection. Life Pulse will not claim to objectively measure this attribute.</small>
-                          </label>
+                          <details className="future-self-personalize">
+                            <summary>{row.assessed || row.idealVision ? 'Edit your personal baseline · optional' : 'Personalize this attribute · optional'}</summary>
+                            <label>
+                              <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
+                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Optional: describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
+                            </label>
+                            <label className="future-self-range">
+                              <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
+                              <input type="range" min="0" max="100" step="5" value={row.startingAssessment} style={{ '--range-progress': `${row.startingAssessment}%` } as CSSProperties} onChange={event => setFutureSelfStartingAssessment(attribute.id, Number(event.target.value))} />
+                              {row.assessed && (() => {
+                                const stage = describeSelfAssessment(row.startingAssessment);
+                                return (
+                                  <div className="future-self-assessment-cue" role="status" aria-live="polite">
+                                    <strong>{row.startingAssessment}% · {stage.label}</strong>
+                                    <span>{stage.description}</span>
+                                  </div>
+                                );
+                              })()}
+                              <small>This is your own reflection, not an objective app score. The description stays visible at the selected slider point.</small>
+                            </label>
+                          </details>
                         </article>
                       );
                     })}
                   </div>
-                  <div className="future-self-personality-settings">
-                    <div><span className="eyebrow">CHARACTER SETTINGS</span><p>These sliders describe how you currently see yourself. They are not tests or scores assigned by Life Pulse.</p></div>
-                    {([
-                      ['personality', 'Personality'],
-                      ['confidence', 'Confidence'],
-                      ['selfBelief', 'Belief in yourself'],
-                    ] as const).map(([key, label]) => (
-                      <label className="future-self-range" key={key}>
-                        <span><b>{label}</b><strong>{futureSelf.profile[key]}%</strong></span>
-                        <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
-                      </label>
-                    ))}
-                    <label className="future-self-random-toggle">
-                      <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
-                      <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
-                    </label>
-                  </div>
                   <div className="future-self-setup-footer">
-                    <span>{futureSelf.profile.activeAttributes.length}/3 active attributes selected</span>
-                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Save my character <Sparkles size={17}/></button>
+                    <span>{futureSelf.profile.activeAttributes.length}/3 priorities · create now, refine later</span>
+                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Create my character <Sparkles size={17}/></button>
                   </div>
+                  <details className="future-self-optional-settings">
+                    <summary>Optional character settings</summary>
+                    <div className="future-self-personality-settings">
+                      <div><span className="eyebrow">SELF-VIEW SETTINGS</span><p>These describe how you currently see yourself. They are personal reflections, not app scores, and do not generate XP.</p></div>
+                      {([
+                        ['personality', 'Personality'],
+                        ['confidence', 'Confidence'],
+                        ['selfBelief', 'Belief in yourself'],
+                      ] as const).map(([key, label]) => (
+                        <label className="future-self-range" key={key}>
+                          <span><b>{label}</b><strong>{futureSelf.profile[key]}%</strong></span>
+                          <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
+                        </label>
+                      ))}
+                      <label className="future-self-random-toggle">
+                        <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
+                        <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
+                      </label>
+                    </div>
+                  </details>
                 </>
               ) : (
                 <>
@@ -5215,9 +5228,9 @@ export default function App() {
                   <strong>{monthlyPrice}<span>/mo</span></strong>
                   <p className="premium-plan-intro">Compare real options, trade-offs and opportunity costs before you choose a direction.</p>
                   <div className="plan-points">
-                    <span><b>Deep Expert</b> · compares your choices and real workload</span>
-                    <span><b>Strategy Lab</b> · turns a recommendation into a seven-day experiment</span>
-                    <span><b>Pattern Replay</b> · tests what keeps repeating as your record grows</span>
+                    <span><span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span></span>
+                    <span><span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span></span>
+                    <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
                   </div>
                   <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
                     {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
@@ -5230,9 +5243,9 @@ export default function App() {
                   <strong>{annualPrice}<span>/year</span></strong>
                   <p className="premium-plan-intro">Keep the full reasoning, experiments and longer-term comparisons available as your real history grows.</p>
                   <div className="plan-points">
-                    <span><b>Monthly Direction Review</b> · what changed and what deserves attention</span>
-                    <span><b>Pattern Replay</b> · recurring friction and lane comparisons</span>
-                    <span><b>Deep Expert</b> · decisions informed by up to 30 recent sealed days</span>
+                    <span><span><b>Monthly Direction Review</b> shows what changed and what deserves attention.</span></span>
+                    <span><span><b>Pattern Replay</b> compares recurring friction and life lanes.</span></span>
+                    <span><span><b>Deep Expert</b> uses up to 30 recent sealed days when available.</span></span>
                   </div>
                   <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
                     {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
