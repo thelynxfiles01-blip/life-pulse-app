@@ -1139,8 +1139,6 @@ export default function App() {
   const [lastAddedTaskId, setLastAddedTaskId] = useState<string | null>(null);
   const [addAnimationKey, setAddAnimationKey] = useState(0);
   const [missionAddGlowLevel, setMissionAddGlowLevel] = useState(0);
-  const [assessmentCue, setAssessmentCue] = useState<{ id: FutureSelfAttributeId; value: number; label: string; description: string } | null>(null);
-  const assessmentCueTimerRef = useRef<number | null>(null);
   const [rewardFlash, setRewardFlash] = useState<{ amount: number; label: string } | null>(null);
   const [badgeCelebration, setBadgeCelebration] = useState<BadgeDefinition[]>([]);
   const [earnedBadgeIds, setEarnedBadgeIds] = useState<string[]>(() => {
@@ -1748,9 +1746,10 @@ export default function App() {
   const timezoneSealBlocked = Boolean(
     authUser && serverSealStatus?.date === today() && serverSealStatus.timezoneChangeBlocked
   );
-  const isFirstUse = tab === 'today' && !sealedToday && (
-    resetRequested || (!firstUseDismissed && history.length === 0)
-  );
+  // Keep the first-use shell until a real outcome is recorded, not merely until
+  // an intention is typed or saved. This prevents the full dashboard appearing
+  // before the new user has received the first useful reward.
+  const isFirstUse = tab === 'today' && !sealedToday && !firstUseDismissed && history.length === 0;
   useEffect(() => {
     if (tab !== 'today' || isFirstUse) {
       setCoverageDonutVisible(false);
@@ -2026,8 +2025,6 @@ export default function App() {
       { date, mode, label: label.slice(0, 160) },
       ...current.filter(entry => !(entry.date === date && entry.mode === mode)),
     ].slice(0, 360));
-    setFirstUseDismissed(true);
-    write(KEY + '-firstUseDismissed', true);
     clearResetRoute();
     haptic(10);
   };
@@ -2037,6 +2034,10 @@ export default function App() {
     if (!task || !isPendingTask(task)) return;
 
     haptic(outcome === 'did' ? [16, 25, 12] : [9]);
+    if (!firstUseDismissed) {
+      setFirstUseDismissed(true);
+      write(KEY + '-firstUseDismissed', true);
+    }
     void trackMetric(outcome === 'did' ? 'move_completed' : 'move_missed');
     const outcomeAt = new Date();
     const outcomeClock = getLocalClockSnapshot(outcomeAt, localTimezone);
@@ -3259,14 +3260,7 @@ export default function App() {
 
   const setFutureSelfStartingAssessment = (id: FutureSelfAttributeId, value: number) => {
     const score = Math.max(0, Math.min(100, Math.round(value)));
-    const stage = describeSelfAssessment(score);
-    updateFutureSelfAttribute(id, { startingAssessment: score, assessed: true });
-    setAssessmentCue({ id, value: score, ...stage });
-    if (assessmentCueTimerRef.current !== null) window.clearTimeout(assessmentCueTimerRef.current);
-    assessmentCueTimerRef.current = window.setTimeout(() => {
-      setAssessmentCue(current => current?.id === id ? null : current);
-      assessmentCueTimerRef.current = null;
-    }, 1150);
+    updateFutureSelfAttribute(id, { startingAssessment: score, assessed: true, lastAssessedAt: new Date().toISOString() });
   };
 
   const toggleFutureSelfAttribute = (id: FutureSelfAttributeId) => {
@@ -3291,17 +3285,7 @@ export default function App() {
   const saveFutureSelfCharacter = () => {
     const active = futureSelf.profile.activeAttributes;
     if (active.length !== 3) {
-      setToast('Choose exactly three attributes to train first. You can change them later.');
-      return;
-    }
-    const missingAssessment = active.find(id => !futureSelf.profile.attributes[id].assessed);
-    if (missingAssessment) {
-      setToast(`Set your own starting self-assessment for ${CHARACTER_ATTRIBUTES.find(item => item.id === missingAssessment)?.label} before saving.`);
-      return;
-    }
-    const missingVision = active.find(id => !futureSelf.profile.attributes[id].idealVision.trim());
-    if (missingVision) {
-      setToast(`Describe what your ideal ${CHARACTER_ATTRIBUTES.find(item => item.id === missingVision)?.label} looks like before saving your character.`);
+      setToast('Choose three training priorities. Your optional descriptions and self-ratings can be added later.');
       return;
     }
     const now = new Date().toISOString();
@@ -3311,10 +3295,8 @@ export default function App() {
         const row = attributes[id];
         attributes[id] = {
           ...row,
-          startingAssessment: row.startingAssessment,
           currentAssessment: current.profile.createdAt ? row.currentAssessment : row.startingAssessment,
-          assessed: row.assessed,
-          lastAssessedAt: now,
+          lastAssessedAt: row.assessed ? row.lastAssessedAt || now : null,
         };
       }
       return {
@@ -3330,7 +3312,7 @@ export default function App() {
     });
     setSelectedCharacterAttribute(active[0]);
     setDailyCommitmentAttribute(active[0]);
-    setToast('Your character direction is saved. Choose one small practice mission for today.');
+    setToast('Character created. Complete linked missions to build verified practice XP. Your descriptions and self-ratings can be added or changed anytime.');
     haptic([18, 26, 18]);
   };
 
