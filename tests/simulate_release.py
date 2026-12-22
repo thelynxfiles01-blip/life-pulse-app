@@ -414,7 +414,7 @@ def main():
           and "billing_address: { country: countryCode }" in API
           and "billing_country" in API and "discounted_price" in API
           and "Cache-Control': 'no-store'" in API,
-          "pricing endpoint previews existing Dodo products across all eleven localized countries using trusted edge country")
+          "pricing endpoint previews both existing Dodo products across all eleven supported markets using trusted edge country")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
           and "countryLocales" in PRICING and "status: 'loading'" in PRICING
           and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING
