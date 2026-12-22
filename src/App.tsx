@@ -1749,7 +1749,7 @@ export default function App() {
   // Keep the first-use shell until a real outcome is recorded, not merely until
   // an intention is typed or saved. This prevents the full dashboard appearing
   // before the new user has received the first useful reward.
-  const isFirstUse = tab === 'today' && !sealedToday && !firstUseDismissed && history.length === 0;
+  const isFirstUse = tab === 'today' && !sealedToday && (resetRequested || (!firstUseDismissed && history.length === 0));
   useEffect(() => {
     if (tab !== 'today' || isFirstUse) {
       setCoverageDonutVisible(false);
