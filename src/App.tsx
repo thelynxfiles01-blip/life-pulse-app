@@ -4447,7 +4447,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Your ideal direction, honest starting point and three training priorities live here. The rating is yours; verified practice is earned through real completed missions.</p>
+                      <p>Choose three areas to develop. Save your character now; the personal ratings and descriptions are optional. Your practice level grows automatically from completed, linked missions.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4457,15 +4457,15 @@ export default function App() {
                       <input value={futureSelf.profile.displayName} maxLength={60} onChange={event => updateFutureSelfProfile({ displayName: event.target.value })} placeholder="My Future Self" />
                     </label>
                     <div className="future-self-setup-note">
-                      <strong>Choose three attributes to train first.</strong>
-                      <span>You can change your focus later. The other two stay visible on your character sheet.</span>
+                      <strong>Pick your first three training priorities.</strong>
+                      <span>Three are preselected. You can create your character immediately and personalize it later.</span>
                       <details className="future-self-how-it-works">
                         <summary>How this character sheet works</summary>
                         <ol>
-                          <li><b>Define the ideal.</b> Write what you want each attribute to look like at its best. Life Pulse saves these descriptions in your character profile.</li>
-                          <li><b>Set your starting point.</b> The slider is your honest self-assessment. It is not assigned by the app and does not rise just because you move the slider.</li>
-                          <li><b>Train three priorities.</b> Choose three active attributes. Turn their practice into real missions; completed and verified linked actions add evidence and practice XP under that attribute.</li>
-                          <li><b>Replay the difference.</b> Compare your original self-assessment with the practice you have actually recorded. The system never invents progress or assumes that a task was completed.</li>
+                          <li><b>Choose three.</b> These are the attributes your missions can train first. You can change them later.</li>
+                          <li><b>Create your character.</b> The name and three priorities are enough to start. Ideal descriptions and self-ratings are optional.</li>
+                          <li><b>Practise in Today.</b> Link a real mission to one attribute. When you mark it complete, Life Pulse records verified practice evidence and attribute XP.</li>
+                          <li><b>Watch the record grow.</b> Your character sheet shows completed reps, practice XP and levels. Only verified actions count; moving a slider does not create progress.</li>
                         </ol>
                       </details>
                     </div>
@@ -4483,47 +4483,55 @@ export default function App() {
                               {active ? 'Selected' : 'Choose'}
                             </button>
                           </div>
-                          <label>
-                            <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
-                            <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
-                          </label>
-                          <label className="future-self-range">
-                            <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
-                            <input type="range" min="0" max="100" step="5" value={row.startingAssessment} style={{ '--range-progress': `${row.startingAssessment}%` } as CSSProperties} onChange={event => setFutureSelfStartingAssessment(attribute.id, Number(event.target.value))} />
-                            {assessmentCue?.id === attribute.id && (
-                              <div className="future-self-assessment-cue" role="status" aria-live="polite">
-                                <strong>{assessmentCue.value}% · {assessmentCue.label}</strong>
-                                <span>{assessmentCue.description}</span>
-                              </div>
-                            )}
-                            <label className="future-self-assessed-toggle"><input type="checkbox" checked={row.assessed} onChange={event => updateFutureSelfAttribute(attribute.id, { assessed: event.target.checked })}/> <span>I have assessed this attribute honestly.</span></label>
-                            <small>This is your own starting reflection. Life Pulse will not claim to objectively measure this attribute.</small>
-                          </label>
+                          <details className="future-self-personalize">
+                            <summary>{row.assessed || row.idealVision ? 'Edit your personal baseline · optional' : 'Personalize this attribute · optional'}</summary>
+                            <label>
+                              <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
+                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Optional: describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
+                            </label>
+                            <label className="future-self-range">
+                              <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
+                              <input type="range" min="0" max="100" step="5" value={row.startingAssessment} style={{ '--range-progress': `${row.startingAssessment}%` } as CSSProperties} onChange={event => setFutureSelfStartingAssessment(attribute.id, Number(event.target.value))} />
+                              {row.assessed && (() => {
+                                const stage = describeSelfAssessment(row.startingAssessment);
+                                return (
+                                  <div className="future-self-assessment-cue" role="status" aria-live="polite">
+                                    <strong>{row.startingAssessment}% · {stage.label}</strong>
+                                    <span>{stage.description}</span>
+                                  </div>
+                                );
+                              })()}
+                              <small>This is your own reflection, not an objective app score. The description stays visible at the selected slider point.</small>
+                            </label>
+                          </details>
                         </article>
                       );
                     })}
                   </div>
-                  <div className="future-self-personality-settings">
-                    <div><span className="eyebrow">CHARACTER SETTINGS</span><p>These sliders describe how you currently see yourself. They are not tests or scores assigned by Life Pulse.</p></div>
-                    {([
-                      ['personality', 'Personality'],
-                      ['confidence', 'Confidence'],
-                      ['selfBelief', 'Belief in yourself'],
-                    ] as const).map(([key, label]) => (
-                      <label className="future-self-range" key={key}>
-                        <span><b>{label}</b><strong>{futureSelf.profile[key]}%</strong></span>
-                        <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
-                      </label>
-                    ))}
-                    <label className="future-self-random-toggle">
-                      <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
-                      <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
-                    </label>
-                  </div>
                   <div className="future-self-setup-footer">
-                    <span>{futureSelf.profile.activeAttributes.length}/3 active attributes selected</span>
-                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Save my character <Sparkles size={17}/></button>
+                    <span>{futureSelf.profile.activeAttributes.length}/3 priorities · create now, refine later</span>
+                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Create my character <Sparkles size={17}/></button>
                   </div>
+                  <details className="future-self-optional-settings">
+                    <summary>Optional character settings</summary>
+                    <div className="future-self-personality-settings">
+                      <div><span className="eyebrow">SELF-VIEW SETTINGS</span><p>These describe how you currently see yourself. They are personal reflections, not app scores, and do not generate XP.</p></div>
+                      {([
+                        ['personality', 'Personality'],
+                        ['confidence', 'Confidence'],
+                        ['selfBelief', 'Belief in yourself'],
+                      ] as const).map(([key, label]) => (
+                        <label className="future-self-range" key={key}>
+                          <span><b>{label}</b><strong>{futureSelf.profile[key]}%</strong></span>
+                          <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
+                        </label>
+                      ))}
+                      <label className="future-self-random-toggle">
+                        <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
+                        <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
+                      </label>
+                    </div>
+                  </details>
                 </>
               ) : (
                 <>
