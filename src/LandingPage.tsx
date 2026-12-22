@@ -466,6 +466,9 @@ export default function LandingPage() {
               <p>For a fuller review now, followed by learning from what actually happens.</p>
               <div className="lp-price-amount">{monthlyPrice} <small>/ month</small></div>
               <div className="lp-annual-note">Or {annualPrice}/year · billed annually</div>
+              {premiumPricing.countryCode && (!premiumPricing.monthly.localized || !premiumPricing.annual.localized) && (
+                <p className="lp-regional-fallback-note">Dodo has no local-currency rule for every plan in this country; any plan shown in USD is billed in USD.</p>
+              )}
               <ul>
                 <li><CheckCircle2 size={16} /> Deep Expert compares options and costs today</li>
                 <li><CheckCircle2 size={16} /> Clear recommendation: protect, park and first move</li>
