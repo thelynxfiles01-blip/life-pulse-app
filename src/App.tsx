@@ -3538,7 +3538,7 @@ export default function App() {
               dayNumber={lifePulseDayNumber}
               onLift={revealDailyMoment}
             />
-            {sharedPulseFeed && (
+            {!isFirstUse && sharedPulseFeed && (
               <section className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
                 <div className="section-head compact">
                   <div>
@@ -3800,6 +3800,21 @@ export default function App() {
                               : ' Keep that timezone until its next local day or wait for the server cooldown.'}
                   </p>
                 )}
+              </div>
+
+              <div className="xp-onramp" aria-label="Your XP and level progress">
+                <div className="xp-onramp-top">
+                  <span>LEVEL {level}</span>
+                  <strong>{xp.toLocaleString()} / {XP_PER_LEVEL} XP</strong>
+                </div>
+                <div className="xp-onramp-track"><i style={{ width: `${levelProgress}%` }} /></div>
+                <div className="xp-onramp-bottom">
+                  <span>{xp === 0 ? 'Your first completed mission earns +15 XP.' : 'Every completed mission adds +15 XP.'}</span>
+                  <details>
+                    <summary>How XP grows</summary>
+                    <p>Completed mission: +{XP_PER_COMPLETED_MOVE} XP. Verified challenge: +{XP_PER_CHALLENGE_COMPLETION} XP. Sealing a real day: +{XP_PER_SEALED_DAY} XP. Every {XP_PER_LEVEL} XP unlocks another level. Honest misses never remove XP.</p>
+                  </details>
+                </div>
               </div>
 
               {pendingOutcomes > 0 && !sealedToday && (
@@ -5205,9 +5220,9 @@ export default function App() {
                   <strong>{monthlyPrice}<span>/mo</span></strong>
                   <p className="premium-plan-intro">Compare real options, trade-offs and opportunity costs before you choose a direction.</p>
                   <div className="plan-points">
-                    <span><b>Deep Expert</b> · compares your choices and real workload</span>
-                    <span><b>Strategy Lab</b> · turns a recommendation into a seven-day experiment</span>
-                    <span><b>Pattern Replay</b> · tests what keeps repeating as your record grows</span>
+                    <span><span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span></span>
+                    <span><span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span></span>
+                    <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
                   </div>
                   <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
                     {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
@@ -5220,9 +5235,9 @@ export default function App() {
                   <strong>{annualPrice}<span>/year</span></strong>
                   <p className="premium-plan-intro">Keep the full reasoning, experiments and longer-term comparisons available as your real history grows.</p>
                   <div className="plan-points">
-                    <span><b>Monthly Direction Review</b> · what changed and what deserves attention</span>
-                    <span><b>Pattern Replay</b> · recurring friction and lane comparisons</span>
-                    <span><b>Deep Expert</b> · decisions informed by up to 30 recent sealed days</span>
+                    <span><span><b>Monthly Direction Review</b> shows what changed and what deserves attention.</span></span>
+                    <span><span><b>Pattern Replay</b> compares recurring friction and life lanes.</span></span>
+                    <span><span><b>Deep Expert</b> uses up to 30 recent sealed days when available.</span></span>
                   </div>
                   <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
                     {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
