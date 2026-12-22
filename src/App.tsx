@@ -4087,7 +4087,7 @@ export default function App() {
 
             {!isFirstUse && (
             <>
-            <section className="grid2">
+            <section className={history.length ? "grid2" : "grid2 grid2-single"}>
               <div className="glass panel challenge-panel">
                 <div className="eyebrow">GLOBAL DAILY CHALLENGE</div>
                 <div className="challenge-title-row">
@@ -4197,6 +4197,7 @@ export default function App() {
                 </div>
               </div>
 
+              {history.length > 0 && (
               <div id="daily-handoff" className="glass panel handoff-panel">
                 <div className="eyebrow">THE DAILY HANDOFF</div>
                 {history.length ? (
@@ -4245,6 +4246,7 @@ export default function App() {
                   </>
                 )}
               </div>
+              )}
             </section>
 
             <details className="expert-disclosure">
@@ -4322,6 +4324,7 @@ export default function App() {
               </div>
             </details>
 
+            {(history.length > 0 || todayCompleted > 0) && (
             <section className="glass panel lane-panel">
               <div className="section-head compact">
                 <div>
@@ -4377,7 +4380,9 @@ export default function App() {
               })()}
               <p className="coverage-note">The previous Balance values remain in old seals and are not rewritten. This ring is the separate, transparent seven-day coverage measure.</p>
             </section>
+            )}
 
+            {xp > 0 && (
             <section className="glass progress-strip">
               <div className="progress-main">
                 <div className="progress-icon">
@@ -4415,7 +4420,9 @@ export default function App() {
               </div>
               <p className="progress-meaning">XP is recorded proof of follow-through, not a measure of human worth. A completed move earns +{XP_PER_COMPLETED_MOVE} XP; a verified challenge earns +{XP_PER_CHALLENGE_COMPLETION}; sealing a real day adds +{XP_PER_SEALED_DAY}. Honest misses never subtract progress.</p>
             </section>
+            )}
 
+            {earnedBadges.length > 0 && (
             <div className="share-strip glass">
               <div>
                 <span className="micro">SOCIAL PULSE</span>
@@ -4432,6 +4439,7 @@ export default function App() {
               </div>
               {pulseShareState && <span className="share-status">{pulseShareState}</span>}
             </div>
+            )}
             </>
             )}
           </main>
