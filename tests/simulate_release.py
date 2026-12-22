@@ -404,10 +404,11 @@ def main():
           "checkout pre-fills the editable billing country from validated Cloudflare edge geolocation, never browser-supplied country")
     check("path === '/api/pricing'" in API and "/checkouts/preview" in API
           and "supportedPremiumPriceCurrencies" in API
+          and "PK: 'PKR'" in API and "KE: 'KES'" in API and "GH: 'GHS'" in API
           and "billing_address: { country: countryCode }" in API
           and "billing_country" in API and "discounted_price" in API
           and "Cache-Control': 'no-store'" in API,
-          "pricing endpoint previews both existing Dodo products using trusted edge country and never caches geolocated quotes")
+          "pricing endpoint previews existing Dodo products across all eleven localized countries using trusted edge country")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
           and "countryLocales" in PRICING and "status: 'loading'" in PRICING
           and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING,
@@ -455,7 +456,7 @@ def main():
           "donut endpoints are small and smooth, with fluid glow animated only while the measurement rings are in view")
     check("setFutureSelfStartingAssessment" in APP and "future-self-assessment-cue" in APP
           and "radial-gradient(circle" in EXPERIENCE_CSS and "describeSelfAssessment" in PULSE_ENGINE,
-          "Future Self baseline sliders use dotted stages and transient honest self-assessment labels")
+          "Future Self baseline sliders use dotted stages and persistent honest self-assessment labels")
     check("playMissionFlute" in APP and "AudioContext" in APP and "setMissionAddGlowLevel" in APP
           and "mission-add-button-lit" in APP and "haptic([32, 24, 32])" in APP,
           "successful mission adds trigger a soft local flute sound, tactile feedback and cumulative button glow")
