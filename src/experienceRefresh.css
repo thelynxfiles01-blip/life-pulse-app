@@ -452,15 +452,23 @@ html {
   font-size: 15px;
   line-height: 1.6;
 }
-.app .premium-plan-card .plan-points span {
+.app .premium-plan-card .plan-points > span {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
   align-items: start;
   gap: 10px;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
-.app .premium-plan-card .plan-points span::before {
+.app .premium-plan-card .plan-points > span > span {
+  display: block;
+  grid-column: 2;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.app .premium-plan-card .plan-points > span > span b { display: inline; }
+.app .premium-plan-card .plan-points > span::before {
   content: "✓";
   display: grid;
   place-items: center;
@@ -1261,7 +1269,9 @@ html {
   border: 1px solid rgba(89,221,255,.25);
   border-radius: 11px;
   background: linear-gradient(110deg, rgba(89,221,255,.105), rgba(92,230,178,.08));
-  animation: assessment-stage-pop 1.15s ease-out both;
+  opacity: 1;
+  transform: none;
+  animation: none;
 }
 .future-self-assessment-cue strong { color: #d7fbf4; font-size: 12px; }
 .future-self-assessment-cue span { color: #9ebfc7; font-size: 11px; line-height: 1.45; }
@@ -1414,3 +1424,144 @@ html {
 .premium-decision-disclosure > summary { min-height: 38px; font-size: 11px; }
 .premium-decision-disclosure > p { font-size: 11px; }
 
+
+
+/* Mobile Premium benefits: each check and its text occupy their own stable columns. */
+.app .premium-plan-card .plan-points > span {
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  overflow-wrap: normal;
+}
+.app .premium-plan-card .plan-points > span > span {
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Future Self should be creatable immediately; personalization is progressive. */
+.future-self-setup-note { gap: 7px; }
+.future-self-setup-note > span { color: #a9c2cf; font-size: 12px; }
+.future-self-personalize,
+.future-self-optional-settings {
+  min-width: 0;
+  border: 1px solid rgba(150,190,207,.14);
+  border-radius: 13px;
+  background: rgba(3,15,25,.42);
+}
+.future-self-personalize { padding: 0 11px; }
+.future-self-personalize > summary,
+.future-self-optional-settings > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+  color: #a9d9d8;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  list-style: none;
+}
+.future-self-personalize > summary::-webkit-details-marker,
+.future-self-optional-settings > summary::-webkit-details-marker { display: none; }
+.future-self-personalize > summary::after,
+.future-self-optional-settings > summary::after {
+  content: '+';
+  color: #81e5ca;
+  font-size: 18px;
+  font-weight: 500;
+}
+.future-self-personalize[open] > summary::after,
+.future-self-optional-settings[open] > summary::after { content: '−'; }
+.future-self-personalize > label { margin: 0 0 12px; }
+.future-self-personalize > label:first-of-type { margin-top: 5px; }
+.future-self-optional-settings { padding: 0 13px; }
+.future-self-optional-settings > summary { min-height: 48px; }
+.future-self-optional-settings[open] .future-self-personality-settings {
+  margin-bottom: 13px;
+  padding: 13px;
+}
+.future-self-setup-footer {
+  padding: 12px;
+  border: 1px solid rgba(89,221,255,.18);
+  border-radius: 15px;
+  background: rgba(89,221,255,.045);
+}
+.future-self-assessment-cue {
+  opacity: 1;
+  transform: none;
+  animation: none !important;
+}
+
+/* A small level meter teaches XP without turning the first screen into another panel. */
+.xp-onramp {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 13px;
+  padding: 9px 11px;
+  border: 1px solid rgba(89,221,255,.14);
+  border-radius: 13px;
+  background: rgba(89,221,255,.035);
+}
+.xp-onramp-top,
+.xp-onramp-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.xp-onramp-top > span {
+  color: #8fe3d1;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .1em;
+}
+.xp-onramp-top > strong {
+  color: #d5f7f1;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.xp-onramp-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(150,190,207,.13);
+}
+.xp-onramp-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg,#59ddff,#5ce6b2);
+  transition: width .28s ease;
+}
+.xp-onramp-bottom {
+  color: #91aab7;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.xp-onramp-bottom > span { min-width: 0; }
+.xp-onramp-bottom details { flex: 0 0 auto; }
+.xp-onramp-bottom summary {
+  color: #9debd7;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.xp-onramp-bottom details p {
+  max-width: 290px;
+  margin: 5px 0 0;
+  color: #a9c0ca;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* Progressive disclosure: empty handoff/progress cards wait until evidence exists. */
+.app .grid2.grid2-single { grid-template-columns: minmax(0,1fr); }
+
+@media (max-width: 560px) {
+  .future-self-setup-footer { gap: 8px; }
+  .xp-onramp-bottom { align-items: flex-start; }
+  .xp-onramp-bottom > span { max-width: 63%; }
+}
