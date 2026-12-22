@@ -446,11 +446,12 @@ def main():
           and "How this character sheet works" in APP
           and "future-self-personalize" in APP
           and "future-self-optional-settings" in APP
-          and "Create my character" in APP
+          and "future-self-quick-create" in APP
+          and APP.index("Create my character") < APP.index("future-self-attribute-editor")
           and "missingAssessment" not in character_save and "missingVision" not in character_save
           and "sameDayForAttribute < 2" in FUTURE_SELF
           and "share('character')" in APP and "environment-reset-panel" in APP,
-          "Future Self creates from three priorities immediately; descriptions and baselines are optional refinements with verified evidence")
+          "Future Self creation is immediately reachable above the optional attribute refinements; descriptions and baselines are optional")
     check("challengeDevelopment" in APP and "challenge-development-read" in APP,
           "daily challenges explain the real practice they are intended to develop")
     check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([32, 24, 32])" in APP
