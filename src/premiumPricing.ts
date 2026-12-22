@@ -80,7 +80,10 @@ export function usePremiumPricing(): PremiumPricing {
 
 export function isPremiumPriceReady(pricing: PremiumPricing, plan: 'monthly' | 'annual'): boolean {
   if (pricing.status !== 'ready') return false;
-  return !pricing.countryCode || pricing[plan].localized;
+  const quote = pricing[plan];
+  // A supported country with no Dodo by-country override falls back to the real
+  // product base price in USD. That is still a valid, purchasable quote.
+  return !pricing.countryCode || quote.localized || quote.currency === 'USD';
 }
 
 /** Dodo checkout preview amounts use hundredths, matching the Localized Pricing editor. */

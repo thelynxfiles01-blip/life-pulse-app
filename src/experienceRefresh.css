@@ -1565,3 +1565,18 @@ html {
   .xp-onramp-bottom { align-items: flex-start; }
   .xp-onramp-bottom > span { max-width: 63%; }
 }
+
+
+/* Be explicit when a detected country has no Dodo local-currency override. */
+.premium-region-price-note {
+  display: block;
+  color: #91aab7;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.lp-regional-fallback-note {
+  margin: 6px 0 0;
+  color: #91aab7;
+  font-size: 11px;
+  line-height: 1.45;
+}

@@ -414,11 +414,14 @@ def main():
           and "billing_address: { country: countryCode }" in API
           and "billing_country" in API and "discounted_price" in API
           and "Cache-Control': 'no-store'" in API,
-          "pricing endpoint previews existing Dodo products across all eleven localized countries using trusted edge country")
+          "pricing endpoint previews both existing Dodo products across all eleven supported markets using trusted edge country")
     check("usePremiumPricing" in PRICING and "formatPremiumPrice" in PRICING
           and "countryLocales" in PRICING and "status: 'loading'" in PRICING
-          and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING,
-          "regional pricing formats Dodo preview amounts and independently gates monthly and annual prices")
+          and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING
+          and "quote.currency === 'USD'" in PRICING
+          and "Dodo currently quotes this monthly plan in USD" in APP
+          and "any plan shown in USD is billed in USD" in LANDING,
+          "regional pricing uses Dodo previews, keeps legitimate USD fallback purchasable and identifies its currency")
     check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
           and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
           "public and in-app Premium prices are driven by geolocated product quotes instead of hardcoded dollars")

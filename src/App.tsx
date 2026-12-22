@@ -5227,6 +5227,9 @@ export default function App() {
                   <h3>Make your next difficult decision with a second mind.</h3>
                   <strong>{monthlyPrice}<span>/mo</span></strong>
                   <p className="premium-plan-intro">Compare real options, trade-offs and opportunity costs before you choose a direction.</p>
+                  {premiumPricing.countryCode && !premiumPricing.monthly.localized && (
+                    <small className="premium-region-price-note">Dodo currently quotes this monthly plan in USD for your country.</small>
+                  )}
                   <div className="plan-points">
                     <span><span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span></span>
                     <span><span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span></span>
@@ -5242,6 +5245,9 @@ export default function App() {
                   <h3>Keep your deeper decision layer through the year.</h3>
                   <strong>{annualPrice}<span>/year</span></strong>
                   <p className="premium-plan-intro">Keep the full reasoning, experiments and longer-term comparisons available as your real history grows.</p>
+                  {premiumPricing.countryCode && !premiumPricing.annual.localized && (
+                    <small className="premium-region-price-note">Dodo currently quotes this annual plan in USD for your country.</small>
+                  )}
                   <div className="plan-points">
                     <span><span><b>Monthly Direction Review</b> shows what changed and what deserves attention.</span></span>
                     <span><span><b>Pattern Replay</b> compares recurring friction and life lanes.</span></span>
