@@ -4493,6 +4493,14 @@ export default function App() {
                       </details>
                     </div>
                   </div>
+                  <div className="future-self-quick-create">
+                    <div>
+                      <span className="eyebrow">YOUR FIRST THREE PRIORITIES</span>
+                      <strong>{futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(attribute => attribute.id === id)?.label).filter(Boolean).join(' · ') || 'Choose three below'}</strong>
+                      <small>Create now. You can refine your character later.</small>
+                    </div>
+                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Create my character <Sparkles size={17}/></button>
+                  </div>
                   <div className="future-self-attribute-editor">
                     {CHARACTER_ATTRIBUTES.map(attribute => {
                       const row = futureSelf.profile.attributes[attribute.id];
@@ -4530,10 +4538,6 @@ export default function App() {
                         </article>
                       );
                     })}
-                  </div>
-                  <div className="future-self-setup-footer">
-                    <span>{futureSelf.profile.activeAttributes.length}/3 priorities · create now, refine later</span>
-                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Create my character <Sparkles size={17}/></button>
                   </div>
                   <details className="future-self-optional-settings">
                     <summary>Optional character settings</summary>
