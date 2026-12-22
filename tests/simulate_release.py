@@ -394,10 +394,10 @@ def main():
           "Today uses an evidence-gated open loop, a concrete Engine next move and honest weekly Balance coverage")
     check("A second mind for the choices that matter." in APP
           and "Make your next difficult decision with a second mind." in APP
-          and "<b>Deep Expert</b> · compares your choices and real workload" in APP
-          and "<b>Strategy Lab</b> · turns a recommendation into a seven-day experiment" in APP
-          and "<b>Pattern Replay</b> · recurring friction and lane comparisons" in APP,
-          "Premium plan copy clearly separates Deep Expert, Strategy Lab and Pattern Replay benefits")
+          and "<span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span>" in APP
+          and "<span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span>" in APP
+          and "<span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span>" in APP,
+          "Premium plan copy clearly separates benefits while nesting text safely inside each mobile grid row")
     check("base: '/'" in (ROOT / "vite.config.ts").read_text(),
           "build uses root-based assets so /app/ does not resolve assets beneath /app/")
     check("DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode." in API,
