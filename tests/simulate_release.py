@@ -541,11 +541,12 @@ def main():
     check("outcome: task.outcome" in APP and "conversationSummary" in API and "slice(0, 30)" in API,
           "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
     check("daily-hub-pulse" in DAILY_HUB
-          and "Tap once for a small moment of calm before you plan." in DAILY_HUB
-          and "Reveal your recorded Pulse insight" in DAILY_HUB
+          and "Tap for a quick reset, or scroll straight to your first move." in DAILY_HUB
+          and "Reveal an optional Pulse moment" in DAILY_HUB
+          and "daily-hub-lanes" not in DAILY_HUB
           and 'id="today-plan"' in APP and "premium-open-loop" in APP
           and "Do this next" in APP and "!isFirstUse && (" in APP,
-          "the accessible first-use Pulse Moment stays focused on the real planner; the evidence-based teaser belongs to the regular Today view")
+          "the compact first-use Pulse Moment keeps the first move immediately reachable; the evidence-based teaser stays on the regular Today view")
     check(all(label not in DAILY_HUB for label in ["Take stock", "Reset direction", "Plan a move", "Celebrate a win"])
           and "recordPastWin" not in APP and "expert-questions" not in APP and "tune-panel" not in APP,
           "retired check-in paths, self-reported wins and automatic Expert quick questions are absent")
