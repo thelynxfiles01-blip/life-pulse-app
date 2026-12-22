@@ -421,6 +421,9 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
         NG: { currency: 'NGN', monthly: 690000, annual: 5190000 },
         IN: { currency: 'INR', monthly: 44900, annual: 339900 },
         BD: { currency: 'BDT', monthly: 59900, annual: 449900 },
+        PK: { currency: 'PKR', monthly: 139900, annual: 1049900 },
+        KE: { currency: 'KES', monthly: 64900, annual: 489900 },
+        GH: { currency: 'GHS', monthly: 5900, annual: 44900 },
         PH: { currency: 'PHP', monthly: 32900, annual: 249900 },
         ID: { currency: 'IDR', monthly: 8900000, annual: 66900000 },
         ZA: { currency: 'ZAR', monthly: 8900, annual: 66900 },
@@ -479,6 +482,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   let r;
   const expectedLocalizedPrices = [
     ['NG', 690000, 'NGN', 5190000], ['IN', 44900, 'INR', 339900], ['BD', 59900, 'BDT', 449900],
+    ['PK', 139900, 'PKR', 1049900], ['KE', 64900, 'KES', 489900], ['GH', 5900, 'GHS', 44900],
     ['PH', 32900, 'PHP', 249900], ['ID', 8900000, 'IDR', 66900000], ['ZA', 8900, 'ZAR', 66900],
     ['BR', 2790, 'BRL', 20900], ['EG', 24900, 'EGP', 189900],
   ];
@@ -506,10 +510,10 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
 
   r = await invoke(requestFromCountry('US', '/api/pricing'));
   const unsupportedPrices = await r.json();
-  check('countries outside the eight screenshot markets use the USD base prices without a Dodo preview',
+  check('countries outside the eleven localized markets use the USD base prices without a Dodo preview',
     r.status === 200 && unsupportedPrices.countryCode === null
     && unsupportedPrices.monthly.amount === 799 && unsupportedPrices.annual.amount === 5999
-    && previewCalls.length === 18);
+    && previewCalls.length === 24);
 
   const previewWithoutDatabase = await onRequest({
     request: request('/api/pulse/feed'),
