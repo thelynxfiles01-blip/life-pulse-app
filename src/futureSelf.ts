@@ -348,7 +348,7 @@ const stageLabels = [
   'Advanced practice','High consistency','Sustained capability','Near your chosen standard','Strong evidence toward your ideal',
 ];
 
-export function recordFutureSelfOutcomeexport function recordFutureSelfOutcome(
+export function recordFutureSelfOutcome(
   currentValue: FutureSelfState,
   entry: Omit<FutureSelfOutcomeRecord, 'source'> & { source?: FutureSelfOutcomeRecord['source'] },
 ): FutureSelfState {
