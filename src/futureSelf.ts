@@ -343,7 +343,8 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[]) {
   const misses = records.length - wins;
   const activeDays = new Set(records.map(item => item.date)).size;
   const laneCount = new Set(records.map(item => item.area)).size;
-  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, confidence: records.length ? 'early' as const : 'none' as const, stageIndex: 0 };
+  const confidence = records.length === 0 ? 'none' as const : records.length < 3 ? 'early' as const : records.length < 8 || activeDays < 4 ? 'forming' as const : records.length >= 15 && activeDays >= 8 ? 'strong' as const : 'forming' as const;
+  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, confidence, stageIndex: 0 };
   const dates = [...new Set(records.map(item => item.date))].sort();
   const recentDates = new Set(dates.slice(-14));
   const recent = records.filter(item => recentDates.has(item.date));
@@ -352,8 +353,9 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[]) {
   const blendedReliability = longRate * 0.45 + recentRate * 0.55;
   const practiceDepth = 100 * (1 - Math.exp(-wins / 24));
   const cadenceFactor = 0.86 + 0.14 * Math.min(1, activeDays / 16);
-  const score = Math.max(0, Math.min(100, Math.round(practiceDepth * (0.55 + 0.45 * blendedReliability) * cadenceFactor)));
-  const confidence = records.length < 3 ? 'early' as const : records.length < 8 || activeDays < 4 ? 'forming' as const : records.length >= 15 && activeDays >= 8 ? 'strong' as const : 'forming' as const;
+  // Lane breadth is a small corroborating signal, never a requirement to cover all seven lanes.
+  const laneFactor = 0.92 + 0.08 * Math.min(1, laneCount / 4);
+  const score = Math.max(0, Math.min(100, Math.round(practiceDepth * (0.55 + 0.45 * blendedReliability) * cadenceFactor * laneFactor)));
   return { score, wins, misses, activeDays, laneCount, confidence, stageIndex: Math.min(19, Math.floor(score / 5)) };
 }
 
