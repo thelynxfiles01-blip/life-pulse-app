@@ -451,10 +451,14 @@ def main():
           and "missingAssessment" not in character_save and "missingVision" not in character_save
           and "sameDayForAttribute < 2" in FUTURE_SELF
           and "share('character')" in APP and "environment-reset-panel" in APP,
-          "Future Self creation is immediately reachable above the optional attribute refinements; descriptions and baselines are optional")
+          "Future Self creation requires all five ideal descriptions and three training priorities; current ratings remain algorithmic")
     check("missingIdeals" in APP and "futureSelfBlueprintComplete" in APP and "disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}" in APP
           and "DEFINE YOUR IDEAL " in APP and "YOUR IDEAL TARGET" in APP,
           "new Future Self creation requires a written ideal for all five attributes and keeps the target slider visible with its persistent dot explanation")
+    check("const developmentAttribute = task.developmentAttribute || classifyFutureSelfTask(task.text, task.area).attribute" in APP
+          and "attribute: developmentAttribute" in APP and "if (outcome === 'did')" in APP
+          and "recordFutureSelfEvidence(current" in APP,
+          "all completed missions, including legacy tasks without a stored attribute, receive practice evidence through automatic classification")
     check("UPDATE YOUR SELF-ASSESSMENT" not in APP and "setFutureSelfStartingAssessment" not in APP
           and "repeatedMissPattern" in APP and "multi-lane days" in APP and "missedPatterns" in FUTURE_SELF,
           "current character ratings are read-only, identify recurring friction and use daily lane breadth")
