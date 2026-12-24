@@ -297,7 +297,7 @@ def main():
           "saving a first move or sealing a Quick Reset clears its URL state to prevent re-opening on refresh")
     check("if (resetRequested && sealedToday) clearResetRoute()" in APP,
           "sealed-day reset links clear immediately and cannot unexpectedly reopen the next day")
-    check("No catch-up list" in LANDING and "Missed days do not create a backlog" in LANDING,
+    check("No catch-up list" in LANDING and "No shame. No backlog." in LANDING,
           "landing copy makes daily attendance optional")
     check("Notes may be enough" in LANDING and "real outcomes" in LANDING,
           "product copy honestly acknowledges when a simpler alternative is enough")
