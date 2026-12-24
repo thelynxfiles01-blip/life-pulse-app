@@ -42,7 +42,7 @@ export type FutureSelfEnvironmentItem = {
 export type FutureSelfEvidence = {
   id: string;
   attribute: FutureSelfAttributeId;
-  source: 'mission' | 'challenge';
+  source: 'mission' | 'challenge' | 'environment';
   description: string;
   area: string;
   date: string;
@@ -198,7 +198,7 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
       if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
       const item = candidate as Record<string, unknown>;
       if (typeof item.id !== 'string' || !isAttributeId(item.attribute)
-        || (item.source !== 'mission' && item.source !== 'challenge')
+        || (item.source !== 'mission' && item.source !== 'challenge' && item.source !== 'environment')
         || typeof item.description !== 'string' || typeof item.area !== 'string'
         || !validDate(item.date) || typeof item.recordedAt !== 'string'
         || item.verified !== true) return [];
@@ -426,9 +426,11 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
 export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, observationValues: FutureSelfObservationInput[] = []): FutureSelfAttributeProgress[] {
   const state = normalizeFutureSelfState(stateValue);
   const outcomeMap = new Map<string, FutureSelfOutcomeRecord>();
-  state.outcomes.forEach(item => outcomeMap.set(item.id, item));
+  state.outcomes.forEach(item => outcomeMap.set(item.id, item.source === 'mission'
+    ? { ...item, attribute: classifyFutureSelfTask(item.text, item.area).attribute }
+    : item));
   observationValues.filter(item => item.outcome !== 'pending').forEach(item => outcomeMap.set(item.id, {
-    id: item.id, text: item.text, attribute: item.developmentAttribute || classifyFutureSelfTask(item.text, item.area).attribute,
+    id: item.id, text: item.text, attribute: classifyFutureSelfTask(item.text, item.area).attribute,
     area: item.area, priority: item.priority || 'medium', outcome: item.outcome as 'did' | 'missed',
     date: item.date, recordedAt: item.recordedAt || (item.date + 'T12:00:00.000Z'), source: 'mission',
   }));
