@@ -503,13 +503,30 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
   const breadthDays = [...lanesByDay.values()].filter(lanes => lanes.size >= 2).length;
   const confidence = records.length === 0 ? 'none' as const : records.length < 3 ? 'early' as const : records.length < 8 || activeDays < 4 ? 'forming' as const : records.length >= 15 && activeDays >= 8 ? 'strong' as const : 'forming' as const;
   if (!wins) return { score: 0, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: 0, repeatedMissPattern: repeatedMiss?.text || null, repeatedMissCount: repeatedMiss?.count || 0 };
+  const weight = (item: FutureSelfOutcomeRecord) => item.priority === 'high' ? 1.25 : item.priority === 'low' ? 0.75 : 1;
+  const summarize = (items: FutureSelfOutcomeRecord[]) => {
+    const perDay = new Map<string, FutureSelfOutcomeRecord[]>();
+    items.forEach(item => perDay.set(item.date, [...(perDay.get(item.date) || []), item]));
+    let completedUnits = 0;
+    let totalUnits = 0;
+    perDay.forEach(dayItems => {
+      const rawTotal = dayItems.reduce((sum, item) => sum + weight(item), 0);
+      const capFactor = rawTotal > 2 ? 2 / rawTotal : 1;
+      totalUnits += rawTotal * capFactor;
+      completedUnits += dayItems.filter(item => item.outcome === 'did').reduce((sum, item) => sum + weight(item) * capFactor, 0);
+    });
+    return { completedUnits, totalUnits };
+  };
   const dates = [...new Set(records.map(item => item.date))].sort();
   const recentDates = new Set(dates.slice(-14));
   const recent = records.filter(item => recentDates.has(item.date));
-  const longRate = wins / records.length;
-  const recentRate = recent.length ? recent.filter(item => item.outcome === 'did').length / recent.length : longRate;
+  const overallEvidence = summarize(records);
+  const recentEvidence = summarize(recent);
+  const longRate = overallEvidence.totalUnits ? overallEvidence.completedUnits / overallEvidence.totalUnits : 0;
+  const recentRate = recentEvidence.totalUnits ? recentEvidence.completedUnits / recentEvidence.totalUnits : longRate;
   const blendedReliability = longRate * 0.45 + recentRate * 0.55;
-  const practiceDepth = 100 * (1 - Math.exp(-wins / 24));
+  // At most two weighted practice units per attribute/day count toward the rating; task spam cannot manufacture development.
+  const practiceDepth = 100 * (1 - Math.exp(-overallEvidence.completedUnits / 24));
   const cadenceFactor = 0.86 + 0.14 * Math.min(1, activeDays / 16);
   // Multi-lane days are a small corroborating signal for Discipline only, never a requirement to cover all seven lanes.
   const laneFactor = includeLaneBreadth ? 0.90 + 0.10 * Math.min(1, breadthDays / 8) : 1;
