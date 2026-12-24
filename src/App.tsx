@@ -3350,7 +3350,7 @@ export default function App() {
       return recordFutureSelfEvidence(next, {
         id: `environment:${area}:${clockSnapshot.date}`,
         attribute: attributeByArea[area],
-        source: 'mission',
+        source: 'environment',
         description: action,
         area: area === 'physical' ? 'Health' : area === 'social' ? 'Relationships' : area === 'digital' ? 'Learning' : 'Home',
         date: clockSnapshot.date,
