@@ -59,6 +59,15 @@ assert.equal(limited.profile.attributes.intelligence.assessed, false);
 assert.equal(limited.profile.setupComplete, false, 'invalid active-attribute choices cannot mark setup complete');
 assert.equal(limited.evidence.length, 0, 'invalid evidence is rejected');
 
+const incompleteBlueprint = createFutureSelfState();
+incompleteBlueprint.profile.setupComplete = true;
+assert.equal(normalizeFutureSelfState(incompleteBlueprint).profile.setupComplete, false, 'older characters without all five ideal descriptions return to blueprint completion without losing data');
+const completeBlueprint = createFutureSelfState();
+completeBlueprint.profile.setupComplete = true;
+for (const attribute of CHARACTER_ATTRIBUTES) completeBlueprint.profile.attributes[attribute.id].idealVision = 'My chosen ideal for ' + attribute.label;
+assert.equal(normalizeFutureSelfState(completeBlueprint).profile.setupComplete, true, 'a saved five-attribute ideal blueprint remains complete on sync');
+
+
 const remote = createFutureSelfState();
 remote.profile.updatedAt = '2026-12-19T10:00:00.000Z';
 remote.evidence = [{ id: 'remote', attribute: 'wealth', source: 'mission', description: 'Budget', area: 'Finance', date: '2026-12-19', recordedAt: '2026-12-19T10:00:00.000Z', xpAwarded: 10, verified: true }];
