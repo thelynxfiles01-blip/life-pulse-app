@@ -3298,7 +3298,7 @@ export default function App() {
   const saveFutureSelfCharacter = () => {
     const active = futureSelf.profile.activeAttributes;
     if (active.length !== 3) {
-      setToast('Choose three training priorities. Your optional descriptions and self-ratings can be added later.');
+      setToast('Choose exactly three training priorities before saving your blueprint.');
       return;
     }
     const missingIdeals = CHARACTER_ATTRIBUTES.filter(attribute => !futureSelf.profile.attributes[attribute.id].idealVision.trim());
