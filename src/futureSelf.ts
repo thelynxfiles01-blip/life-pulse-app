@@ -205,7 +205,7 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
       return [{
         id: item.id.slice(0, 180),
         attribute: item.attribute,
-        source: item.source,
+        source: item.id.startsWith('environment:') ? 'environment' : item.source,
         description: item.description.slice(0, 240),
         area: item.area.slice(0, 40),
         date: item.date,
@@ -227,14 +227,14 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
       area: item.area.slice(0, 40),
       priority: item.priority === 'high' || item.priority === 'low' ? item.priority : 'medium',
       outcome: item.outcome, date: item.date, recordedAt: item.recordedAt,
-      source: item.source === 'challenge' || item.source === 'environment' ? item.source : 'mission',
+      source: item.source === 'challenge' ? 'challenge' : item.source === 'environment' || item.id.startsWith('environment:') ? 'environment' : 'mission',
     }];
   }).slice(-5000);
   // Migrate older completed-only evidence into the durable outcome ledger.
   for (const item of evidence) {
     if (!outcomes.some(outcome => outcome.id === item.id)) outcomes.push({
       id: item.id, text: item.description, attribute: item.attribute, area: item.area,
-      priority: 'medium', outcome: 'did', date: item.date, recordedAt: item.recordedAt, source: item.source,
+      priority: 'medium', outcome: 'did', date: item.date, recordedAt: item.recordedAt, source: item.id.startsWith('environment:') ? 'environment' : item.source,
     });
   }
   const uniqueOutcomes = [...new Map(outcomes.map(item => [item.id, item])).values()].slice(-5000);
@@ -426,7 +426,7 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
 export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, observationValues: FutureSelfObservationInput[] = []): FutureSelfAttributeProgress[] {
   const state = normalizeFutureSelfState(stateValue);
   const outcomeMap = new Map<string, FutureSelfOutcomeRecord>();
-  state.outcomes.forEach(item => outcomeMap.set(item.id, item.source === 'mission'
+  state.outcomes.forEach(item => outcomeMap.set(item.id, item.source === 'mission' && !item.id.startsWith('environment:')
     ? { ...item, attribute: classifyFutureSelfTask(item.text, item.area).attribute }
     : item));
   observationValues.filter(item => item.outcome !== 'pending').forEach(item => outcomeMap.set(item.id, {
@@ -439,7 +439,12 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, obse
     const profile = state.profile.attributes[definition.id];
     const relevant = definition.id === 'discipline' ? allOutcomes : allOutcomes.filter(item => item.attribute === definition.id);
     const scored = calculateAttributeScore(relevant, definition.id === 'discipline');
-    const evidence = state.evidence.filter(item => item.attribute === definition.id);
+    const evidence = state.evidence.filter(item => {
+      const attribute = item.source === 'mission' && !item.id.startsWith('environment:')
+        ? classifyFutureSelfTask(item.description, item.area).attribute
+        : item.attribute;
+      return attribute === definition.id;
+    });
     const evidenceXp = evidence.reduce((sum, item) => sum + item.xpAwarded, 0);
     const idealVision = profile.idealVision.trim() || ('Build ' + attributeFocus[definition.id] + ' in a way that is meaningful and sustainable for you.');
     const targetDotIndex = Math.max(0, Math.min(19, Math.ceil(profile.idealTarget / 5) - 1));
