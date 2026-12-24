@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import {
   CHARACTER_ATTRIBUTES,
   challengeDevelopment,
+  classifyFutureSelfTask,
+  describeFutureSelfTarget,
   createFutureSelfState,
   getFutureSelfAttributeProgress,
   isFutureSelfState,
   mergeFutureSelfStates,
   normalizeFutureSelfState,
   recordFutureSelfEvidence,
+  recordFutureSelfOutcome,
   futureSelfOpportunityCost,
 } from '../.test-build/futureSelf.js';
 
@@ -72,4 +75,41 @@ assert.equal(futureSelfOpportunityCost({ Work: 5, Relationships: 0 }, 7).confide
 assert.match(futureSelfOpportunityCost({ Work: 5, Relationships: 0 }, 7).detail, /do not prove/i);
 assert.equal(futureSelfOpportunityCost({ Work: 5, Relationships: 0 }, 1).confidence, 'early');
 
+
+assert.equal(state.profile.attributes.intelligence.idealTarget, 100, 'the ideal target is separate from current development');
+assert.equal(classifyFutureSelfTask('Build my business portfolio and pitch a client', 'Work').attribute, 'wealth', 'task wording can infer wealth development');
+assert.equal(classifyFutureSelfTask('Organize my workspace', 'Home').attribute, 'discipline', 'the selected life lane guides low-confidence task reads');
+assert.match(describeFutureSelfTarget(5, 'wealth').description, /IDEAL DOT 1\/20/);
+assert.match(describeFutureSelfTarget(10, 'wealth').description, /IDEAL DOT 2\/20/);
+
+let ratingState = createFutureSelfState();
+ratingState.profile.attributes.intelligence.idealVision = 'Build deep technical skill and solve useful problems.';
+for (let index = 0; index < 15; index += 1) {
+  ratingState = recordFutureSelfOutcome(ratingState, {
+    id: 'intelligence-rep-' + index, text: 'Complete applied coding practice', attribute: 'intelligence',
+    area: 'Learning', priority: 'medium', outcome: 'did',
+    date: '2026-12-' + String(index + 1).padStart(2, '0'), recordedAt: '2026-12-' + String(index + 1).padStart(2, '0') + 'T12:00:00.000Z',
+  });
+}
+const beforeSetback = getFutureSelfAttributeProgress(ratingState).find(item => item.id === 'intelligence');
+assert.ok(beforeSetback.developmentScore > 0, 'completed actions move the current development dot forward');
+assert.equal(beforeSetback.completedPractice, 15);
+assert.match(beforeSetback.stageDescription, /Build deep technical skill/);
+assert.match(beforeSetback.stageDescription, /dot \\d+ of 20/i);
+for (let index = 0; index < 5; index += 1) {
+  ratingState = recordFutureSelfOutcome(ratingState, {
+    id: 'intelligence-miss-' + index, text: 'Skipped the planned applied coding practice', attribute: 'intelligence',
+    area: 'Learning', priority: 'medium', outcome: 'missed',
+    date: '2026-12-' + String(index + 16).padStart(2, '0'), recordedAt: '2026-12-' + String(index + 16).padStart(2, '0') + 'T12:00:00.000Z',
+  });
+}
+const afterSetback = getFutureSelfAttributeProgress(ratingState).find(item => item.id === 'intelligence');
+assert.ok(afterSetback.developmentScore < beforeSetback.developmentScore, 'repeated missed commitments can move the current rating backward');
+assert.equal(afterSetback.missedCommitments, 5);
+assert.equal(afterSetback.currentAssessment, afterSetback.developmentScore, 'current rating is calculated, not read from the manual legacy slider');
+assert.ok(afterSetback.laneCount >= 1, 'the reading includes the life-lane evidence used by the engine');
+
+const noActionRating = getFutureSelfAttributeProgress(createFutureSelfState()).find(item => item.id === 'wealth');
+assert.equal(noActionRating.developmentScore, 0, 'saving an intention or choosing an ideal does not create current progress');
+assert.equal(noActionRating.confidence, 'none');
 console.log('PASS  future-self profile, attribute evidence, anti-farming cap, challenge meaning and safe merge rules');
