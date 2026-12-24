@@ -297,7 +297,7 @@ def main():
           "saving a first move or sealing a Quick Reset clears its URL state to prevent re-opening on refresh")
     check("if (resetRequested && sealedToday) clearResetRoute()" in APP,
           "sealed-day reset links clear immediately and cannot unexpectedly reopen the next day")
-    check("No catch-up list" in LANDING and "No shame. No backlog." in LANDING,
+    check("No shame. No backlog." in LANDING and "Start with one move. Keep the progress you earn." in LANDING,
           "landing copy makes daily attendance optional")
     check("Notes may be enough" in LANDING and "real outcomes" in LANDING,
           "product copy honestly acknowledges when a simpler alternative is enough")
@@ -452,6 +452,12 @@ def main():
           and "sameDayForAttribute < 2" in FUTURE_SELF
           and "share('character')" in APP and "environment-reset-panel" in APP,
           "Future Self creation is immediately reachable above the optional attribute refinements; descriptions and baselines are optional")
+    check("missingIdeals" in APP and "futureSelfBlueprintComplete" in APP and "disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}" in APP
+          and "DEFINE YOUR IDEAL " in APP and "YOUR IDEAL TARGET" in APP,
+          "new Future Self creation requires a written ideal for all five attributes and keeps the target slider visible with its persistent dot explanation")
+    check("UPDATE YOUR SELF-ASSESSMENT" not in APP and "setFutureSelfStartingAssessment" not in APP
+          and "repeatedMissPattern" in APP and "multi-lane days" in APP and "missedPatterns" in FUTURE_SELF,
+          "current character ratings are read-only, identify recurring friction and use daily lane breadth")
     check("challengeDevelopment" in APP and "challenge-development-read" in APP,
           "daily challenges explain the real practice they are intended to develop")
     check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([32, 24, 32])" in APP
