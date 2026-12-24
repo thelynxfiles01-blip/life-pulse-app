@@ -2037,7 +2037,7 @@ export default function App() {
     haptic(10);
   };
 
-  const markTaskOutcome = (id: string, outcome: TaskOutcome) => {
+  const markTaskOutcome = (id: string, outcome: 'did' | 'missed') => {
     const task = tasks.find(item => item.id === id);
     if (!task || !isPendingTask(task)) return;
 
