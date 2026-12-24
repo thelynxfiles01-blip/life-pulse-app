@@ -79,6 +79,8 @@ assert.equal(futureSelfOpportunityCost({ Work: 5, Relationships: 0 }, 1).confide
 assert.equal(state.profile.attributes.intelligence.idealTarget, 100, 'the ideal target is separate from current development');
 assert.equal(classifyFutureSelfTask('Build my business portfolio and pitch a client', 'Work').attribute, 'wealth', 'task wording can infer wealth development');
 assert.equal(classifyFutureSelfTask('Organize my workspace', 'Home').attribute, 'discipline', 'the selected life lane guides low-confidence task reads');
+assert.equal(classifyFutureSelfTask('Practise a presentation', 'Relationships').attribute, 'socialAbility', 'lane context resolves generic practice wording toward social skill');
+assert.equal(classifyFutureSelfTask('Prepare an invoice', 'Work').attribute, 'wealth', 'strong task and work-lane evidence identifies wealth development');
 assert.match(describeFutureSelfTarget(5, 'wealth').description, /IDEAL DOT 1\/20/);
 assert.match(describeFutureSelfTarget(10, 'wealth').description, /IDEAL DOT 2\/20/);
 
