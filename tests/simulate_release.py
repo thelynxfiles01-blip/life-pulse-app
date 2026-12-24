@@ -245,7 +245,7 @@ def main():
     # not user comprehension or conversion; those require moderated tests.
     check("Feel progress today" in LANDING and 'id="pulse-moment"' in LANDING
           and 'role="group"' in LANDING and "aria-pressed" in LANDING
-          and "No-account Quick Reset" in LANDING,
+          and "without signup" in LANDING,
           "landing page has an accessible Pulse Moment and no-account recovery path")
     icon_import = re.search(r"import\s*\{([^}]+)\}\s*from ['\"]lucide-react['\"]", LANDING, re.S)
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
@@ -267,7 +267,7 @@ def main():
           "Premium pricing is reachable from the hero and shows both live monthly and annual prices")
     check("lp-steps-four" in LANDING and "Reset" in LANDING and "Adjust" in LANDING,
           "landing explains the ongoing reset-record-learn-adapt loop")
-    check("No-account Quick Reset" in LANDING and "NO ACCOUNT REQUIRED" in LANDING,
+    check("without signup" in LANDING and "NO ACCOUNT REQUIRED" in LANDING,
           "first visitor recovery value does not depend on account creation or external AI")
     check("mode=reset&intent=" in LANDING and "params.get('mode') === 'reset'" in APP,
           "selected landing reset intent carries into the planner")
