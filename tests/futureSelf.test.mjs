@@ -130,7 +130,7 @@ assert.ok(getFutureSelfAttributeProgress(environmentState).find(item => item.id 
 
 assert.equal(afterSetback.repeatedMissCount, 5, 'repeated misses are identified as a specific friction pattern');
 assert.match(afterSetback.repeatedMissPattern || '', /Skipped the planned applied coding practice/);
-assert.ok(afterSetback.stagesToTarget > 0, 'the current dot is compared with the user's chosen ideal dot');
+assert.ok(afterSetback.stagesToTarget > 0, "the current dot is compared with the user’s chosen ideal dot");
 assert.equal(afterSetback.breadthDays, 0, 'single-lane practice is not represented as multi-lane spread');
 
 let breadthState = createFutureSelfState();
