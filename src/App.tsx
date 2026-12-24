@@ -3375,8 +3375,8 @@ export default function App() {
       },
       profile: { ...current.profile, updatedAt: new Date().toISOString() },
     }));
-    setSelectedCharacterAttribute(dailyCommitmentAttribute);
-    setToast('Future-self practice saved. It is a direction for today, not a pass/fail test.');
+    setSelectedCharacterAttribute(attribute);
+    setToast('Future-self practice saved. Pulse read this action as ' + (CHARACTER_ATTRIBUTES.find(item => item.id === attribute)?.label || 'a development practice') + '. It is a direction for today, not a pass/fail test.');
     haptic(16);
   };
 
@@ -4584,6 +4584,7 @@ export default function App() {
                             <strong>DOT {attribute.stageIndex + 1}/20 · {attribute.stageLabel} · {attribute.confidence.toUpperCase()} EVIDENCE</strong>
                             <p>{attribute.stageDescription}</p>
                             <p>{attribute.nextStep}</p>
+                            {attribute.repeatedMissPattern && <p>REPEATED FRICTION · “{attribute.repeatedMissPattern}” appeared as a missed commitment {attribute.repeatedMissCount} times.</p>}
                             <small>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · {attribute.activeDays} active days · {attribute.breadthDays} multi-lane days · {attribute.laneCount} lanes</small>
                           </div>
                           <div className="future-self-practice-level">
@@ -4635,7 +4636,7 @@ export default function App() {
                   <div className="future-self-commitment-form">
                     <div className="future-self-auto-read">
                       <span>AUTO-READ · PRACTICE FOCUS</span>
-                      <strong>{CHARACTER_ATTRIBUTES.find(item => item.id === classifyFutureSelfTask(dailyCommitmentDraft, '').attribute)?.label || 'Discipline'}</strong>
+                      <strong>{CHARACTER_ATTRIBUTES.find(item => item.id === (futureSelf.profile.activeAttributes.includes(classifyFutureSelfTask(dailyCommitmentDraft, '').attribute) ? classifyFutureSelfTask(dailyCommitmentDraft, '').attribute : futureSelf.profile.activeAttributes[0]))?.label || 'Discipline'}</strong>
                       <small>Inferred from the practice you describe.</small>
                     </div>
                     <label>
