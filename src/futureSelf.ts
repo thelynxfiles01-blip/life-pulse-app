@@ -98,6 +98,8 @@ export type FutureSelfAttributeProgress = {
   laneCount: number;
   breadthDays: number;
   stagesToTarget: number;
+  repeatedMissPattern: string | null;
+  repeatedMissCount: number;
   idealTarget: number;
 };
 
@@ -345,6 +347,15 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
   const records = outcomes.filter(item => item.outcome === 'did' || item.outcome === 'missed');
   const wins = records.filter(item => item.outcome === 'did').length;
   const misses = records.length - wins;
+  const missedPatterns = new Map<string, { text: string; count: number }>();
+  records.filter(item => item.outcome === 'missed').forEach(item => {
+    const key = item.text.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+    if (key.length < 5) return;
+    const current = missedPatterns.get(key) || { text: item.text, count: 0 };
+    current.count += 1;
+    missedPatterns.set(key, current);
+  });
+  const repeatedMiss = [...missedPatterns.values()].filter(item => item.count >= 2).sort((a,b) => b.count - a.count)[0] || null;
   const activeDays = new Set(records.map(item => item.date)).size;
   const laneCount = new Set(records.map(item => item.area)).size;
   const lanesByDay = new Map<string, Set<string>>();
@@ -355,7 +366,7 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
   });
   const breadthDays = [...lanesByDay.values()].filter(lanes => lanes.size >= 2).length;
   const confidence = records.length === 0 ? 'none' as const : records.length < 3 ? 'early' as const : records.length < 8 || activeDays < 4 ? 'forming' as const : records.length >= 15 && activeDays >= 8 ? 'strong' as const : 'forming' as const;
-  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: 0 };
+  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: 0, repeatedMissPattern: repeatedMiss?.text || null, repeatedMissCount: repeatedMiss?.count || 0 };
   const dates = [...new Set(records.map(item => item.date))].sort();
   const recentDates = new Set(dates.slice(-14));
   const recent = records.filter(item => recentDates.has(item.date));
@@ -367,7 +378,7 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
   // Multi-lane days are a small corroborating signal for Discipline only, never a requirement to cover all seven lanes.
   const laneFactor = includeLaneBreadth ? 0.90 + 0.10 * Math.min(1, breadthDays / 8) : 1;
   const score = Math.max(0, Math.min(100, Math.round(practiceDepth * (0.55 + 0.45 * blendedReliability) * cadenceFactor * laneFactor)));
-  return { score, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: Math.min(19, Math.floor(score / 5)) };
+  return { score, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: Math.min(19, Math.floor(score / 5)), repeatedMissPattern: repeatedMiss?.text || null, repeatedMissCount: repeatedMiss?.count || 0 };
 }
 
 export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, observationValues: FutureSelfObservationInput[] = []): FutureSelfAttributeProgress[] {
@@ -392,10 +403,10 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, obse
     let stageDescription: string;
     if (!scored.wins) {
       stageDescription = scored.misses
-        ? 'Your record currently contains ' + scored.misses + ' missed commitment(s) and no completed practice in this area. The current dot stays at the starting point until completed action provides positive evidence.'
-        : 'No completed ' + attributeFocus[definition.id] + ' practice has been recorded yet. Your destination is saved; the current dot moves only when real outcomes provide evidence.';
+        ? 'Your record currently contains ' + scored.misses + ' missed commitment(s) and no completed practice in this area. The current dot stays at the starting point until completed action provides positive evidence. Your chosen destination is ideal dot ' + (targetDotIndex + 1) + '/20 (' + profile.idealTarget + '%): “' + idealVision.slice(0, 120) + '”.' + (scored.repeatedMissPattern ? ' Repeated friction detected: “' + scored.repeatedMissPattern.slice(0, 90) + '” (' + scored.repeatedMissCount + ' times).' : '')
+        : 'No completed ' + attributeFocus[definition.id] + ' practice has been recorded yet. Your current dot is at the starting point; your chosen destination is ideal dot ' + (targetDotIndex + 1) + '/20 (' + profile.idealTarget + '%): “' + idealVision.slice(0, 120) + '”. A real outcome is needed before the current dot moves.';
     } else {
-      stageDescription = 'At current dot ' + (scored.stageIndex + 1) + ' of 20: ' + stageLabels[scored.stageIndex] + '. Your chosen target is ideal dot ' + (targetDotIndex + 1) + ' of 20 (' + profile.idealTarget + '%). ' + (stagesToTarget ? stagesToTarget + ' stage(s) remain toward that target.' : 'Your current evidence has reached the selected target stage.') + ' Your record has ' + scored.wins + ' completed and ' + scored.misses + ' missed relevant commitments across ' + scored.activeDays + ' active days, ' + scored.breadthDays + ' multi-lane days and ' + scored.laneCount + ' life lanes. Direction: “' + idealVision.slice(0, 150) + '”.';
+      stageDescription = 'At current dot ' + (scored.stageIndex + 1) + ' of 20: ' + stageLabels[scored.stageIndex] + '. Your chosen target is ideal dot ' + (targetDotIndex + 1) + ' of 20 (' + profile.idealTarget + '%). ' + (stagesToTarget ? stagesToTarget + ' stage(s) remain toward that target.' : 'Your current evidence has reached the selected target stage.') + ' Your record has ' + scored.wins + ' completed and ' + scored.misses + ' missed relevant commitments across ' + scored.activeDays + ' active days, ' + scored.breadthDays + ' multi-lane days and ' + scored.laneCount + ' life lanes. Direction: “' + idealVision.slice(0, 150) + '”.' + (scored.repeatedMissPattern ? ' Repeated friction detected: “' + scored.repeatedMissPattern.slice(0, 90) + '” (' + scored.repeatedMissCount + ' times).' : '');
     }
     const nextStep = scored.score >= 100
       ? 'Your recorded practice has reached the full scale for this model. Keep applying ' + attributeFocus[definition.id] + ' in real situations; human growth is never finished.'
@@ -408,6 +419,7 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, obse
       developmentScore: scored.score, stageIndex: scored.stageIndex, stageLabel: stageLabels[scored.stageIndex],
       stageDescription, nextStep, confidence: scored.confidence, completedPractice: scored.wins, missedCommitments: scored.misses,
       activeDays: scored.activeDays, laneCount: scored.laneCount, breadthDays: scored.breadthDays, stagesToTarget,
+      repeatedMissPattern: scored.repeatedMissPattern, repeatedMissCount: scored.repeatedMissCount,
     };
   });
 }
