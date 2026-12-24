@@ -1783,6 +1783,8 @@ export default function App() {
     })),
   ], [history, tasks, clockSnapshot.date]);
   const futureSelfProgress = useMemo(() => getFutureSelfAttributeProgress(futureSelf, futureSelfObservations), [futureSelf, futureSelfObservations]);
+  const futureSelfBlueprintDescriptionCount = CHARACTER_ATTRIBUTES.filter(attribute => futureSelf.profile.attributes[attribute.id].idealVision.trim().length > 0).length;
+  const futureSelfBlueprintComplete = futureSelfBlueprintDescriptionCount === CHARACTER_ATTRIBUTES.length;
   const futureSelfXp = futureSelf.evidence.reduce((total, entry) => total + entry.xpAwarded, 0);
   const futureSelfVerifiedMissions = futureSelf.evidence.length;
   const futureSelfOpportunity = useMemo(() => {
@@ -3301,6 +3303,11 @@ export default function App() {
       setToast('Choose three training priorities. Your optional descriptions and self-ratings can be added later.');
       return;
     }
+    const missingIdeals = CHARACTER_ATTRIBUTES.filter(attribute => !futureSelf.profile.attributes[attribute.id].idealVision.trim());
+    if (missingIdeals.length) {
+      setToast('Describe your ideal ' + missingIdeals.map(attribute => attribute.label).join(', ') + ' before saving. These descriptions become the direction Pulse measures against.');
+      return;
+    }
     const now = new Date().toISOString();
     setFutureSelf(current => ({
       ...current,
@@ -4466,7 +4473,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Choose three areas to develop. Your ideal descriptions define the destination; the Pulse Engine calculates the current dots from task outcomes, repeat practice and lane evidence. The readings can move forward or backward.</p>
+                      <p>Define your ideal for all five attributes, then choose the three you want to train first. Your ideal descriptions set the destination; the Pulse Engine calculates current dots from recorded outcomes, repeated practice and lane evidence. The readings can move forward or backward.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4477,7 +4484,7 @@ export default function App() {
                     </label>
                     <div className="future-self-setup-note">
                       <strong>Pick your first three training priorities.</strong>
-                      <span>Three are preselected. You can create your character immediately and personalize it later.</span>
+                      <span>Three training priorities are preselected. Describe all five ideal attributes; the current ratings are calculated automatically.</span>
                       <details className="future-self-how-it-works">
                         <summary>How this character sheet works</summary>
                         <ol>
@@ -4493,9 +4500,9 @@ export default function App() {
                     <div>
                       <span className="eyebrow">YOUR FIRST THREE PRIORITIES</span>
                       <strong>{futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(attribute => attribute.id === id)?.label).filter(Boolean).join(' · ') || 'Choose three below'}</strong>
-                      <small>Create now. You can refine your character later.</small>
+                      <small>{futureSelfBlueprintDescriptionCount}/5 ideal descriptions defined. The target begins at 100%; adjust the dotted slider for each attribute.</small>
                     </div>
-                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Create my character <Sparkles size={17}/></button>
+                    <button className="primary" type="button" onClick={saveFutureSelfCharacter} disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}>Save my character blueprint <Sparkles size={17}/></button>
                   </div>
                   <div className="future-self-attribute-editor">
                     {CHARACTER_ATTRIBUTES.map(attribute => {
@@ -4510,11 +4517,11 @@ export default function App() {
                               {active ? 'Selected' : 'Choose'}
                             </button>
                           </div>
-                          <details className="future-self-personalize">
+                          <details className="future-self-personalize" open>
                             <summary>{row.idealVision || row.idealTarget !== 100 ? 'Edit your ideal direction' : 'Define your ideal direction · optional'}</summary>
                             <label>
-                              <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
-                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Optional: describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
+                              <span>DEFINE YOUR IDEAL {attribute.label.toUpperCase()} *</span>
+                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe what the highest version of your ${attribute.label.toLowerCase()} looks like in real life…`} />
                             </label>
                             <label className="future-self-range">
                               <span><b>YOUR IDEAL TARGET</b><strong>{row.idealTarget}%</strong></span>
