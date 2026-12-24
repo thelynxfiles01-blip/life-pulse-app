@@ -26,7 +26,7 @@ import {
 } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import { CHARACTER_ATTRIBUTES, challengeDevelopment as getChallengeDevelopment, classifyFutureSelfTask, createFutureSelfState, describeFutureSelfTarget, getFutureSelfAttributeProgress, futureSelfOpportunityCost, isFutureSelfState, normalizeFutureSelfState, recordFutureSelfEvidence, recordFutureSelfOutcome, type FutureSelfAttributeId, type FutureSelfState } from './futureSelf';
-import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, describeSelfAssessment, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
+import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
 import {
   BarChart3,
   CalendarDays,
