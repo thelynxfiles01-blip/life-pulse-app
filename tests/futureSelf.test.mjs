@@ -97,7 +97,7 @@ const beforeSetback = getFutureSelfAttributeProgress(ratingState).find(item => i
 assert.ok(beforeSetback.developmentScore > 0, 'completed actions move the current development dot forward');
 assert.equal(beforeSetback.completedPractice, 15);
 assert.match(beforeSetback.stageDescription, /Build deep technical skill/);
-assert.match(beforeSetback.stageDescription, /dot \d+ of 20/i);
+assert.match(beforeSetback.stageDescription, /CURRENT DOT \d+\/20/i);
 for (let index = 0; index < 5; index += 1) {
   ratingState = recordFutureSelfOutcome(ratingState, {
     id: 'intelligence-miss-' + index, text: 'Skipped the planned applied coding practice', attribute: 'intelligence',
