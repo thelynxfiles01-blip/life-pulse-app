@@ -348,15 +348,7 @@ const stageLabels = [
   'Advanced practice','High consistency','Sustained capability','Near your chosen standard','Strong evidence toward your ideal',
 ];
 
-  const laneAttribute: Record<string, FutureSelfAttributeId> = {
-    Learning: 'intelligence', Health: 'appearance', Finance: 'wealth',
-    Relationships: 'socialAbility', Home: 'discipline', Creativity: 'intelligence', Work: 'discipline',
-  };
-  const attribute = laneAttribute[area] || 'discipline';
-  return { attribute, confidence: 'lane-only', explanation: 'The wording is not specific enough for a confident task read, so the ' + (area || 'selected') + ' lane guides the provisional match.' };
-}
-
-export function recordFutureSelfOutcome(
+export function recordFutureSelfOutcomeexport function recordFutureSelfOutcome(
   currentValue: FutureSelfState,
   entry: Omit<FutureSelfOutcomeRecord, 'source'> & { source?: FutureSelfOutcomeRecord['source'] },
 ): FutureSelfState {
