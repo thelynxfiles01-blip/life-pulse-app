@@ -114,6 +114,20 @@ assert.ok(afterSetback.laneCount >= 1, 'the reading includes the life-lane evide
 const noActionRating = getFutureSelfAttributeProgress(createFutureSelfState()).find(item => item.id === 'wealth');
 assert.equal(noActionRating.developmentScore, 0, 'saving an intention or choosing an ideal does not create current progress');
 assert.equal(noActionRating.confidence, 'none');
+
+let legacyManualAssignment = createFutureSelfState();
+legacyManualAssignment = recordFutureSelfOutcome(legacyManualAssignment, {
+  id: 'legacy-misassigned-task', text: 'Study programming fundamentals', attribute: 'appearance',
+  area: 'Learning', priority: 'medium', outcome: 'did', date: '2026-12-03', recordedAt: '2026-12-03T09:00:00.000Z',
+});
+const reclassifiedLegacy = getFutureSelfAttributeProgress(legacyManualAssignment);
+assert.ok(reclassifiedLegacy.find(item => item.id === 'intelligence').developmentScore > 0, 'old manually assigned mission attributes are recalculated from wording and lane');
+assert.equal(reclassifiedLegacy.find(item => item.id === 'appearance').developmentScore, 0, 'legacy manual assignment cannot override the automatic task reader');
+
+let environmentState = createFutureSelfState();
+environmentState = recordFutureSelfEvidence(environmentState, { id: 'environment:physical:2026-12-04', attribute: 'appearance', source: 'environment', description: 'Changed my personal presentation setup', area: 'Health', date: '2026-12-04', recordedAt: '2026-12-04T09:00:00.000Z', baseXp: 10 });
+assert.ok(getFutureSelfAttributeProgress(environmentState).find(item => item.id === 'appearance').developmentScore > 0, 'explicit Environment Reset evidence retains its deliberate attribute mapping');
+
 assert.equal(afterSetback.repeatedMissCount, 5, 'repeated misses are identified as a specific friction pattern');
 assert.match(afterSetback.repeatedMissPattern || '', /Skipped the planned applied coding practice/);
 assert.ok(afterSetback.stagesToTarget > 0, 'the current dot is compared with the user's chosen ideal dot');
