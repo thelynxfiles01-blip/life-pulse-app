@@ -91,6 +91,8 @@ assert.equal(classifyFutureSelfTask('Organize my workspace', 'Home').attribute, 
 assert.equal(classifyFutureSelfTask('Practise a presentation', 'Relationships').attribute, 'socialAbility', 'lane context resolves generic practice wording toward social skill');
 assert.equal(classifyFutureSelfTask('Prepare an invoice', 'Work').attribute, 'wealth', 'strong task and work-lane evidence identifies wealth development');
 assert.match(describeFutureSelfTarget(5, 'wealth').description, /IDEAL DOT 1\/20/);
+assert.match(describeFutureSelfTarget(5, 'wealth', 'Build a commercially valuable skill').description, /A realistic first standard for deliberate money decisions/);
+assert.doesNotMatch(describeFutureSelfTarget(100, 'wealth').description, /recorded practice provides strong evidence/);
 assert.match(describeFutureSelfTarget(10, 'wealth').description, /IDEAL DOT 2\/20/);
 
 let ratingState = createFutureSelfState();
