@@ -284,13 +284,55 @@ export type FutureSelfTaskClassification = {
 };
 
 const attributeRules: Array<{ attribute: FutureSelfAttributeId; words: string[] }> = [
-  { attribute: 'appearance', words: ['workout','exercise','gym','fitness','run','walk','lift','train','groom','skincare','haircut','hygiene','outfit','clothes','posture','nutrition','teeth','appearance','presentation'] },
-  { attribute: 'intelligence', words: ['study','learn','course','lesson','read','research','skill','practice','practise','solve','problem solving','code','coding','language','write','design','create','prototype'] },
-  { attribute: 'wealth', words: ['earn','income','salary','job','career','client','sales','sell','business','revenue','portfolio','invoice','proposal','pitch','customer','budget','save','saving','debt','financial','freelance','market','offer'] },
-  { attribute: 'socialAbility', words: ['conversation','communicat','speak','talk','call','reach out','network','friend','family','relationship','reconnect','meet','meeting','negotiate','listen'] },
-  { attribute: 'discipline', words: ['routine','habit','schedule','plan','prepare','organise','organize','clean','tidy','wake','sleep','focus','commit','consisten','finish','follow through','show up'] },
+  { attribute: 'appearance', words: ['workout','exercise','gym','fitness','run','walk','lift','train','groom','skincare','haircut','hygiene','outfit','clothes','posture','nutrition','teeth','appearance','pushup','push-up','swim','cycling','yoga','strength'] },
+  { attribute: 'intelligence', words: ['study','learn','course','lesson','read','research','skill','solve','problem solving','code','coding','programming','language','math','analyse','analyze','analysis','textbook','tutorial','concept','knowledge','logic'] },
+  { attribute: 'wealth', words: ['earn','income','salary','job','career','client','sales','sell','business','revenue','portfolio','invoice','proposal','pitch','customer','budget','save','saving','debt','financial','finance','freelance','market','offer','prospect','lead','outreach','pricing','price','profit','money','investment','invest','cash flow','commission','product launch'] },
+  { attribute: 'socialAbility', words: ['conversation','communicat','speak','talk','call','reach out','network','friend','family','relationship','reconnect','meet','meeting','negotiate','listen','presentation','connect','volunteer','conflict','introduce'] },
+  { attribute: 'discipline', words: ['routine','habit','schedule','plan','prepare','organise','organize','clean','tidy','wake','sleep','focus','commit','consisten','finish','follow through','show up','time block','punctual','maintain','return','declutter'] },
 ];
 
+const laneAttribute: Record<string, FutureSelfAttributeId> = {
+  Learning: 'intelligence', Health: 'appearance', Finance: 'wealth',
+  Relationships: 'socialAbility', Home: 'discipline', Creativity: 'intelligence', Work: 'wealth',
+};
+
+const genericSingleSignals = new Set(['read', 'write', 'create', 'design', 'practice', 'practise', 'call', 'plan', 'prepare', 'work', 'build']);
+
+export function classifyFutureSelfTask(textValue: string, areaValue: string): FutureSelfTaskClassification {
+  const text = typeof textValue === 'string' ? textValue.trim().toLowerCase() : '';
+  const area = typeof areaValue === 'string' ? areaValue.trim() : '';
+  const lane = laneAttribute[area];
+  const scored = attributeRules.map(rule => ({
+    attribute: rule.attribute,
+    hits: rule.words.filter(word => text.includes(word)).length,
+  })).filter(item => item.hits > 0).sort((a, b) => b.hits - a.hits);
+  if (scored.length) {
+    const bestHits = scored[0].hits;
+    const best = scored.filter(item => item.hits === bestHits);
+    if (best.length > 1) {
+      const laneWinner = best.find(item => item.attribute === lane);
+      if (laneWinner) return { attribute: laneWinner.attribute, confidence: 'likely', explanation: 'The task wording touches more than one development area; the selected ' + area + ' lane resolves the match.' };
+      if (lane) return { attribute: lane, confidence: 'lane-only', explanation: 'The task wording is mixed, so the selected ' + area + ' lane provides the safer provisional match.' };
+    }
+    const winner = best[0];
+    const matchedWords = attributeRules.find(rule => rule.attribute === winner.attribute)?.words.filter(word => text.includes(word)) || [];
+    if (bestHits === 1 && lane && lane !== winner.attribute && matchedWords.some(word => genericSingleSignals.has(word))) {
+      return { attribute: lane, confidence: 'lane-only', explanation: 'The task wording is broad; the selected ' + area + ' lane gives the more useful provisional match.' };
+    }
+    const label = CHARACTER_ATTRIBUTES.find(item => item.id === winner.attribute)?.label || 'character development';
+    return {
+      attribute: winner.attribute,
+      confidence: bestHits >= 2 ? 'clear' : 'likely',
+      explanation: 'Task wording most strongly points to ' + label + ' development; the selected life lane remains part of the reading.',
+    };
+  }
+  const attribute = lane || 'discipline';
+  return {
+    attribute,
+    confidence: 'lane-only',
+    explanation: 'There is not enough specific wording to infer an attribute, so the selected ' + (area || 'life') + ' lane guides this provisional match.',
+  };
+}
 const attributeFocus: Record<FutureSelfAttributeId, string> = {
   appearance: 'personal care, presentation and physical practice',
   intelligence: 'learning, problem-solving and applied skills',
