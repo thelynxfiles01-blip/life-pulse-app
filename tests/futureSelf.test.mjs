@@ -141,4 +141,24 @@ const disciplineBreadth = getFutureSelfAttributeProgress(breadthState).find(item
 assert.equal(disciplineBreadth.breadthDays, 1, 'Discipline sees days with multiple distinct life lanes');
 assert.ok(disciplineBreadth.developmentScore > 0);
 
+let sameDayFarm = createFutureSelfState();
+for (let index = 0; index < 20; index += 1) {
+  sameDayFarm = recordFutureSelfOutcome(sameDayFarm, {
+    id: 'same-day-' + index, text: 'Complete an applied coding exercise', attribute: 'intelligence', area: 'Learning',
+    priority: 'high', outcome: 'did', date: '2026-12-10', recordedAt: '2026-12-10T' + String(index % 24).padStart(2, '0') + ':00:00.000Z',
+  });
+}
+let spacedPractice = createFutureSelfState();
+for (let index = 0; index < 10; index += 1) {
+  const day = String(index + 1).padStart(2, '0');
+  spacedPractice = recordFutureSelfOutcome(spacedPractice, {
+    id: 'spaced-day-' + index, text: 'Complete an applied coding exercise', attribute: 'intelligence', area: 'Learning',
+    priority: 'medium', outcome: 'did', date: '2026-12-' + day, recordedAt: '2026-12-' + day + 'T09:00:00.000Z',
+  });
+}
+const farmScore = getFutureSelfAttributeProgress(sameDayFarm).find(item => item.id === 'intelligence').developmentScore;
+const spacedScore = getFutureSelfAttributeProgress(spacedPractice).find(item => item.id === 'intelligence').developmentScore;
+assert.ok(spacedScore > farmScore, 'sustained practice across days beats task volume in one sitting');
+
+
 console.log('PASS  future-self profile, attribute evidence, anti-farming cap, challenge meaning and safe merge rules');
