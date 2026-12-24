@@ -331,10 +331,12 @@ export function recordFutureSelfOutcome(
   return { ...current, outcomes: [...new Map([...current.outcomes, record].map(item => [item.id, item])).values()].sort((a,b) => a.date.localeCompare(b.date) || a.recordedAt.localeCompare(b.recordedAt)).slice(-5000) };
 }
 
-export function describeFutureSelfTarget(value: number, attribute: FutureSelfAttributeId): { label: string; description: string } {
-  const target = Math.max(0, Math.min(100, Math.round(value)));
-  const label = target < 25 ? 'A focused first milestone' : target < 50 ? 'A meaningful foundation' : target < 75 ? 'A strong personal standard' : target < 95 ? 'A demanding long-term standard' : 'Your full chosen ideal';
-  return { label, description: target + '% is the destination you chose for ' + attributeFocus[attribute] + '. Life Pulse will not use this slider to rate your current development.' };
+export function describeFutureSelfTarget(value: number, attribute: FutureSelfAttributeId, idealVision = ''): { label: string; description: string } {
+  const target = Math.max(5, Math.min(100, Math.round(value)));
+  const dotIndex = Math.max(0, Math.min(19, Math.ceil(target / 5) - 1));
+  const label = stageLabels[dotIndex];
+  const direction = idealVision.trim() || ('Your chosen standard for ' + attributeFocus[attribute]);
+  return { label, description: 'IDEAL DOT ' + (dotIndex + 1) + '/20 · ' + label + '. This is the destination you chose for ' + attributeFocus[attribute] + ': “' + direction.slice(0, 150) + '”. This slider sets the goal only; Life Pulse calculates your current dot from outcomes.' };
 }
 
 function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[]) {
