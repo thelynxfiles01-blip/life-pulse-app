@@ -423,7 +423,7 @@ export default function LandingPage() {
           <div className="lp-section-heading">
             <div className="lp-eyebrow">YOUR REAL-LIFE CHARACTER · BUILT THROUGH PRACTICE</div>
             <h2 id="lp-future-self-title">You've upgraded fictional characters. What could deliberate practice build in you?</h2>
-            <p>Define the version of yourself you want to work towards. Choose three attributes to train, turn real-world actions into missions, and use Replay to see the practice you have actually recorded.</p>
+            <p>Describe the ideal version of yourself across all five attributes. Choose three to train first. Life Pulse reads each mission, matches it to a life lane and adjusts the current dots from the outcomes you record.</p>
           </div>
           <div className="lp-future-self-attribute-grid">
             <article><span>✨</span><strong>Appearance</strong><p>Care, presentation and physical confidence.</p></article>
@@ -433,9 +433,9 @@ export default function LandingPage() {
             <article><span>⚡</span><strong>Discipline</strong><p>Keeping commitments and returning to what matters.</p></article>
           </div>
           <div className="lp-future-self-proof">
-            <div><b>01 · DESIGN</b><span>Describe your own ideal direction and starting point.</span></div>
-            <div><b>02 · TRAIN</b><span>Choose practical missions in the seven areas of your life.</span></div>
-            <div><b>03 · REPLAY</b><span>See your self-assessment beside evidence from completed practice.</span></div>
+            <div><b>01 · DESIGN</b><span>Describe your ideal across all five attributes. Your target is yours to choose.</span></div>
+            <div><b>02 · TRAIN</b><span>Write a real mission. Pulse reads its wording and lane, then follows the outcome.</span></div>
+            <div><b>03 · REPLAY</b><span>See the current dots move forward or backward, with a reason and the actual records behind them.</span></div>
           </div>
           <p className="lp-future-self-honesty">Your ideal descriptions define the destination. Current development dots are calculated by Life Pulse from recorded task outcomes, repeated practice and lane evidence. The system can move forward or backward; the destination slider cannot fake current progress.</p>
           <a className="lp-btn lp-btn-primary lp-future-self-cta" href="/app?tab=journey">Design my Future Self <ArrowRight size={18}/></a>
@@ -445,7 +445,7 @@ export default function LandingPage() {
           <div className="lp-section-heading">
             <div className="lp-eyebrow">FREE TO START · PREMIUM FOR THE FULL REVIEW</div>
             <h2>Get a second mind on the decision that matters.</h2>
-            <p>The free reset helps with the immediate move. Premium challenges the options and trade-offs, recommends what to protect or postpone, and deepens personal comparisons as your real history grows.</p>
+            <p>Bring a real choice: two job offers, a business move, or three priorities competing for your time. Premium compares the trade-offs, shows what each option asks you to give up, recommends what to protect and turns the decision into a seven-day experiment. As your record grows, the review can test more of your own patterns.</p>
           </div>
           <div className="lp-pricing-grid">
             <article className="lp-price-card">
