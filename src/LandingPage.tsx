@@ -236,19 +236,19 @@ export default function LandingPage() {
       <main>
         <section className="lp-hero lp-wrap">
           <div className="lp-hero-copy">
-            <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> QUICK RELIEF · REAL-LIFE PROGRESS</div>
-            <h1>Your day went off track. <span>Recover what still matters.</span></h1>
-            <p className="lp-hero-lede">Your future self is built by the days you're living now. See where you're growing, what you're neglecting, and how your next seven days could change direction. Choose one move that fits the time you have left—no catch-up marathon or perfect routine.</p>
+            <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
+            <h1>Do what matters. <span>Feel the progress. Become who you meant to be.</span></h1>
+            <p className="lp-hero-lede">One real move can change how today feels. Every honest result becomes evidence of the skills, discipline and direction you're building. See what's changing—and catch the patterns that could keep another year looking like the last.</p>
             <div className="lp-hero-actions">
-              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Experience Life Pulse · free reset <ArrowRight size={17} /></a>
+              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Make my first move <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
             </div>
             <div className="lp-trust-row">
-              <span><CheckCircle2 size={15} /> Try before signup</span>
-              <span><ShieldCheck size={15} /> No card to start</span>
-              <span><Clock3 size={15} /> No catch-up list</span>
+              <span><CheckCircle2 size={15} /> Feel progress today</span>
+              <span><ShieldCheck size={15} /> Earned growth, no fake ranks</span>
+              <span><Clock3 size={15} /> No shame. No backlog.</span>
             </div>
-            <p className="lp-quiet-note">Use it when you need it. Missed days do not create a backlog.</p>
+            <p className="lp-quiet-note">Start with one move. Keep the progress you earn.</p>
           </div>
 
           <div id="pulse-moment" className="lp-preview-wrap lp-pulse-moment-wrap" aria-label="Interactive Life Pulse Moment">
@@ -415,7 +415,7 @@ export default function LandingPage() {
             <li><b>01 · RELIEF</b><strong>Start lighter</strong><span>Get a quick, no-account reset before turning the day into another project.</span></li>
             <li><b>02 · EARNED STATUS</b><strong>Progress you can prove</strong><span>Real completed moves earn XP, badges and milestones. No fake ranks.</span></li>
             <li><b>03 · HOPE</b><strong>See a workable way forward</strong><span>Your next direction grows from actual outcomes—not generic promises.</span></li>
-            <li><b>04 · PROTECTION</b><strong>Catch quiet drift</strong><span>Life Pulse raises a concern only when enough sealed evidence supports the signal.</span></li>
+            <li><b>04 · PROTECTION</b><strong>Don’t let familiar patterns choose your next year</strong><span>When priorities stay unwritten, urgent work can take the hours that mattered most. Life Pulse flags drift only when your own sealed history supports it, then helps you decide what to protect next.</span></li>
           </ol>
         </section>
 
@@ -423,7 +423,7 @@ export default function LandingPage() {
           <div className="lp-section-heading">
             <div className="lp-eyebrow">YOUR REAL-LIFE CHARACTER · BUILT THROUGH PRACTICE</div>
             <h2 id="lp-future-self-title">You've upgraded fictional characters. What could deliberate practice build in you?</h2>
-            <p>Define the version of yourself you want to work towards. Choose three attributes to train, turn real-world actions into missions, and use Replay to see the practice you have actually recorded.</p>
+            <p>Describe the ideal version of yourself across all five attributes. Choose three to train first. Life Pulse reads each mission, matches it to a life lane and adjusts the current dots from the outcomes you record.</p>
           </div>
           <div className="lp-future-self-attribute-grid">
             <article><span>✨</span><strong>Appearance</strong><p>Care, presentation and physical confidence.</p></article>
@@ -433,11 +433,11 @@ export default function LandingPage() {
             <article><span>⚡</span><strong>Discipline</strong><p>Keeping commitments and returning to what matters.</p></article>
           </div>
           <div className="lp-future-self-proof">
-            <div><b>01 · DESIGN</b><span>Describe your own ideal direction and starting point.</span></div>
-            <div><b>02 · TRAIN</b><span>Choose practical missions in the seven areas of your life.</span></div>
-            <div><b>03 · REPLAY</b><span>See your self-assessment beside evidence from completed practice.</span></div>
+            <div><b>01 · DESIGN</b><span>Describe your ideal across all five attributes. Your target is yours to choose.</span></div>
+            <div><b>02 · TRAIN</b><span>Write a real mission. Pulse reads its wording and lane, then follows the outcome.</span></div>
+            <div><b>03 · REPLAY</b><span>See the current dots move forward or backward, with a reason and the actual records behind them.</span></div>
           </div>
-          <p className="lp-future-self-honesty">Your starting percentages are self-assessments, not scores assigned by Life Pulse. Practice progress comes from actions you confirm and record. One small step is enough to begin.</p>
+          <p className="lp-future-self-honesty">Your ideal descriptions define the destination. Current development dots are calculated by Life Pulse from recorded task outcomes, repeated practice and lane evidence. The system can move forward or backward; the destination slider cannot fake current progress.</p>
           <a className="lp-btn lp-btn-primary lp-future-self-cta" href="/app?tab=journey">Design my Future Self <ArrowRight size={18}/></a>
         </section>
 
@@ -445,7 +445,7 @@ export default function LandingPage() {
           <div className="lp-section-heading">
             <div className="lp-eyebrow">FREE TO START · PREMIUM FOR THE FULL REVIEW</div>
             <h2>Get a second mind on the decision that matters.</h2>
-            <p>The free reset helps with the immediate move. Premium challenges the options and trade-offs, recommends what to protect or postpone, and deepens personal comparisons as your real history grows.</p>
+            <p>Bring a real choice: two job offers, a business move, or three priorities competing for your time. Premium compares the trade-offs, shows what each option asks you to give up, recommends what to protect and turns the decision into a seven-day experiment. As your record grows, the review can test more of your own patterns.</p>
           </div>
           <div className="lp-pricing-grid">
             <article className="lp-price-card">

@@ -25,8 +25,8 @@ import {
   type WeeklyPlanWindow,
 } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
-import { CHARACTER_ATTRIBUTES, challengeDevelopment as getChallengeDevelopment, createFutureSelfState, getFutureSelfAttributeProgress, futureSelfOpportunityCost, isFutureSelfState, normalizeFutureSelfState, recordFutureSelfEvidence, type FutureSelfAttributeId, type FutureSelfState } from './futureSelf';
-import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, describeSelfAssessment, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
+import { CHARACTER_ATTRIBUTES, challengeDevelopment as getChallengeDevelopment, classifyFutureSelfTask, createFutureSelfState, describeFutureSelfTarget, getFutureSelfAttributeProgress, futureSelfOpportunityCost, isFutureSelfState, normalizeFutureSelfState, recordFutureSelfEvidence, recordFutureSelfOutcome, type FutureSelfAttributeId, type FutureSelfState } from './futureSelf';
+import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
 import {
   BarChart3,
   CalendarDays,
@@ -1770,7 +1770,21 @@ export default function App() {
   }, [tab, isFirstUse]);
   const lifeHistorySummary = summarizeLifeHistory(lifeHistoryArchive);
   const pendingOutcomes = tasks.filter(isPendingTask).length;
-  const futureSelfProgress = useMemo(() => getFutureSelfAttributeProgress(futureSelf), [futureSelf]);
+  const futureSelfObservations = useMemo(() => [
+    ...history.flatMap(day => (day.missions || []).map(mission => ({
+      id: 'mission:' + mission.id, text: mission.text, area: mission.area, priority: mission.priority,
+      outcome: mission.outcome, date: day.date, recordedAt: mission.outcomeAt || mission.completedAt || day.sealedAt || (day.date + 'T12:00:00.000Z'),
+      developmentAttribute: mission.developmentAttribute,
+    }))),
+    ...tasks.map(task => ({
+      id: 'mission:' + task.id, text: task.text, area: task.area, priority: task.priority, outcome: task.outcome,
+      date: task.localDate || clockSnapshot.date, recordedAt: task.outcomeAt || task.completedAt || task.createdAt || (clockSnapshot.date + 'T12:00:00.000Z'),
+      developmentAttribute: task.developmentAttribute,
+    })),
+  ], [history, tasks, clockSnapshot.date]);
+  const futureSelfProgress = useMemo(() => getFutureSelfAttributeProgress(futureSelf, futureSelfObservations), [futureSelf, futureSelfObservations]);
+  const futureSelfBlueprintDescriptionCount = CHARACTER_ATTRIBUTES.filter(attribute => futureSelf.profile.attributes[attribute.id].idealVision.trim().length > 0).length;
+  const futureSelfBlueprintComplete = futureSelfBlueprintDescriptionCount === CHARACTER_ATTRIBUTES.length;
   const futureSelfXp = futureSelf.evidence.reduce((total, entry) => total + entry.xpAwarded, 0);
   const futureSelfVerifiedMissions = futureSelf.evidence.length;
   const futureSelfOpportunity = useMemo(() => {
@@ -1924,6 +1938,7 @@ export default function App() {
     }
     void trackMetric('move_saved');
     const newTaskId = uid();
+    const taskClassification = classifyFutureSelfTask(text, area);
     setTasks(current => [
       ...current,
       {
@@ -1938,7 +1953,7 @@ export default function App() {
         intendedTime: intendedTime || undefined,
         timezone: localTimezone,
         localDate: clockSnapshot.date,
-        developmentAttribute: futureSelf.profile.setupComplete && selectedCharacterAttribute !== 'none' ? selectedCharacterAttribute : undefined,
+        developmentAttribute: taskClassification.attribute,
       },
     ]);
     setLastAddedTaskId(newTaskId);
@@ -1947,11 +1962,6 @@ export default function App() {
     haptic([32, 24, 32]);
     playMissionFlute();
     setMissionAddGlowLevel(current => Math.min(8, current + 1));
-    if (futureSelf.profile.randomMode && futureSelf.profile.activeAttributes.length) {
-      const attributes = futureSelf.profile.activeAttributes;
-      const currentIndex = attributes.indexOf(selectedCharacterAttribute as FutureSelfAttributeId);
-      setSelectedCharacterAttribute(attributes[(currentIndex + 1) % attributes.length]);
-    }
     setTypingSparks([]);
     window.setTimeout(() => {
       setLastAddedTaskId(current => current === newTaskId ? null : current);
@@ -2029,7 +2039,7 @@ export default function App() {
     haptic(10);
   };
 
-  const markTaskOutcome = (id: string, outcome: TaskOutcome) => {
+  const markTaskOutcome = (id: string, outcome: 'did' | 'missed') => {
     const task = tasks.find(item => item.id === id);
     if (!task || !isPendingTask(task)) return;
 
@@ -2057,6 +2067,11 @@ export default function App() {
           : item
       )
     );
+    const developmentAttribute = task.developmentAttribute || classifyFutureSelfTask(task.text, task.area).attribute;
+    setFutureSelf(current => recordFutureSelfOutcome(current, {
+      id: 'mission:' + task.id, text: task.text, attribute: developmentAttribute, area: task.area,
+      priority: task.priority, outcome, date: outcomeClock.date, recordedAt: outcomeAt.toISOString(), source: 'mission',
+    }));
     triggerVisualPulse();
     if (outcome === 'did') {
       if (task.developmentAttribute) {
@@ -3258,9 +3273,9 @@ export default function App() {
     }));
   };
 
-  const setFutureSelfStartingAssessment = (id: FutureSelfAttributeId, value: number) => {
-    const score = Math.max(0, Math.min(100, Math.round(value)));
-    updateFutureSelfAttribute(id, { startingAssessment: score, assessed: true, lastAssessedAt: new Date().toISOString() });
+  const setFutureSelfIdealTarget = (id: FutureSelfAttributeId, value: number) => {
+    const target = Math.max(5, Math.min(100, Math.round(value)));
+    updateFutureSelfAttribute(id, { idealTarget: target } as Partial<FutureSelfState['profile']['attributes'][FutureSelfAttributeId]>);
   };
 
   const toggleFutureSelfAttribute = (id: FutureSelfAttributeId) => {
@@ -3288,31 +3303,24 @@ export default function App() {
       setToast('Choose three training priorities. Your optional descriptions and self-ratings can be added later.');
       return;
     }
+    const missingIdeals = CHARACTER_ATTRIBUTES.filter(attribute => !futureSelf.profile.attributes[attribute.id].idealVision.trim());
+    if (missingIdeals.length) {
+      setToast('Describe your ideal ' + missingIdeals.map(attribute => attribute.label).join(', ') + ' before saving. These descriptions become the direction Pulse measures against.');
+      return;
+    }
     const now = new Date().toISOString();
-    setFutureSelf(current => {
-      const attributes = { ...current.profile.attributes };
-      for (const id of active) {
-        const row = attributes[id];
-        attributes[id] = {
-          ...row,
-          currentAssessment: current.profile.createdAt ? row.currentAssessment : row.startingAssessment,
-          lastAssessedAt: row.assessed ? row.lastAssessedAt || now : null,
-        };
-      }
-      return {
-        ...current,
-        profile: {
-          ...current.profile,
-          setupComplete: true,
-          attributes,
-          createdAt: current.profile.createdAt || now,
-          updatedAt: now,
-        },
-      };
-    });
+    setFutureSelf(current => ({
+      ...current,
+      profile: {
+        ...current.profile,
+        setupComplete: true,
+        createdAt: current.profile.createdAt || now,
+        updatedAt: now,
+      },
+    }));
     setSelectedCharacterAttribute(active[0]);
     setDailyCommitmentAttribute(active[0]);
-    setToast('Character created. Complete linked missions to build verified practice XP. Your descriptions and self-ratings can be added or changed anytime.');
+    setToast('Character created. Your ideal is saved; Pulse now calculates current dots from every recorded outcome.');
     haptic([18, 26, 18]);
   };
 
@@ -3342,7 +3350,7 @@ export default function App() {
       return recordFutureSelfEvidence(next, {
         id: `environment:${area}:${clockSnapshot.date}`,
         attribute: attributeByArea[area],
-        source: 'mission',
+        source: 'environment',
         description: action,
         area: area === 'physical' ? 'Health' : area === 'social' ? 'Relationships' : area === 'digital' ? 'Learning' : 'Home',
         date: clockSnapshot.date,
@@ -3362,26 +3370,21 @@ export default function App() {
       setToast('Write one small action you can actually practise today.');
       return;
     }
-    if (!futureSelf.profile.activeAttributes.includes(dailyCommitmentAttribute)) {
-      setToast('Choose one of your three active character attributes.');
-      return;
-    }
+    const inferred = classifyFutureSelfTask(action, '');
+    const attribute = futureSelf.profile.activeAttributes.includes(inferred.attribute) ? inferred.attribute : futureSelf.profile.activeAttributes[0];
+    setDailyCommitmentAttribute(attribute);
     setFutureSelf(current => ({
       ...current,
       dailyCommitment: {
         date: clockSnapshot.date,
-        attribute: dailyCommitmentAttribute,
+        attribute,
         action: action.slice(0, 240),
       },
       profile: { ...current.profile, updatedAt: new Date().toISOString() },
     }));
-    setSelectedCharacterAttribute(dailyCommitmentAttribute);
-    setToast('Future-self practice saved. It is a direction for today, not a pass/fail test.');
+    setSelectedCharacterAttribute(attribute);
+    setToast('Future-self practice saved. Pulse read this action as ' + (CHARACTER_ATTRIBUTES.find(item => item.id === attribute)?.label || 'a development practice') + '. It is a direction for today, not a pass/fail test.');
     haptic(16);
-  };
-
-  const saveFutureSelfAssessment = (id: FutureSelfAttributeId, value: number) => {
-    updateFutureSelfAttribute(id, { currentAssessment: Math.max(0, Math.min(100, Math.round(value))), assessed: true, lastAssessedAt: new Date().toISOString() });
   };
 
   const scenarios = {
@@ -3924,12 +3927,11 @@ export default function App() {
                     <option key={item}>{item}</option>
                   ))}
                 </select>
-                {futureSelf.profile.setupComplete && (
-                  <select value={selectedCharacterAttribute} onChange={event => setSelectedCharacterAttribute(event.target.value as FutureSelfAttributeId | 'none')} aria-label="Character attribute this mission trains">
-                    <option value="none">No character attribute</option>
-                    {futureSelf.profile.activeAttributes.map(id => <option key={id} value={id}>{CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label}</option>)}
-                  </select>
-                )}
+                {futureSelf.profile.setupComplete && draft.trim() && (() => {
+                  const reading = classifyFutureSelfTask(draft, area);
+                  const label = CHARACTER_ATTRIBUTES.find(item => item.id === reading.attribute)?.label || 'Discipline';
+                  return <div className="future-self-auto-read" aria-live="polite"><span>AUTO-READ</span><strong>{label}</strong><small>{reading.confidence === 'lane-only' ? 'Based on selected life lane' : 'Based on task wording'}</small></div>;
+                })()}
                 {!isFirstUse && (
                   <select
                     value={priority}
@@ -3984,6 +3986,7 @@ export default function App() {
                       <strong>{task.text}</strong>
                       <span>
                         {task.area} · {task.priority}
+                        {task.developmentAttribute ? ' · Builds ' + (CHARACTER_ATTRIBUTES.find(item => item.id === task.developmentAttribute)?.label || 'character development') : ''}
                         {task.protected ? ' · Protected' : ''}
                       </span>
                       <small className="task-time-evidence">
@@ -4450,17 +4453,20 @@ export default function App() {
             <section className="journey-hero glass">
               <div>
                 <span className="pill">YOUR JOURNEY</span>
-                <h2>See what Life Pulse is learning.</h2>
+                <h2>{history.length ? "See what Life Pulse is learning." : "Design your Future Self. Let the evidence catch up."}</h2>
                 <p>
-                  Replay shows the evidence behind your changes. Weekly Strategy
-                  turns that evidence into what you do next.
+                  {history.length
+                    ? "Your character shows the direction. Replay shows the evidence behind each change, and Weekly Strategy turns that evidence into your next move."
+                    : "Set the five standards you want to grow toward. Your current dots are calculated from what you record in Today; history panels appear as real sealed days accumulate."}
                 </p>
               </div>
-              <div className="journey-stats">
-                <div><b>{weeklyAverage}</b><span>7-day average</span></div>
-                <div><b>{life.bestScore}</b><span>best score</span></div>
-                <div><b>{streak}</b><span>current streak</span></div>
-              </div>
+              {history.length > 0 && (
+                <div className="journey-stats">
+                  <div><b>{weeklyAverage}</b><span>7-day average</span></div>
+                  <div><b>{life.bestScore}</b><span>best score</span></div>
+                  <div><b>{streak}</b><span>current streak</span></div>
+                </div>
+              )}
             </section>
 
             <section className="glass panel future-self-panel" aria-labelledby="future-self-title">
@@ -4470,7 +4476,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Choose three areas to develop. Save your character now; the personal ratings and descriptions are optional. Your practice level grows automatically from completed, linked missions.</p>
+                      <p>Define your ideal for all five attributes, then choose the three you want to train first. Your ideal descriptions set the destination; the Pulse Engine calculates current dots from recorded outcomes, repeated practice and lane evidence. The readings can move forward or backward.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4481,14 +4487,14 @@ export default function App() {
                     </label>
                     <div className="future-self-setup-note">
                       <strong>Pick your first three training priorities.</strong>
-                      <span>Three are preselected. You can create your character immediately and personalize it later.</span>
+                      <span>Three training priorities are preselected. Describe all five ideal attributes; the current ratings are calculated automatically.</span>
                       <details className="future-self-how-it-works">
                         <summary>How this character sheet works</summary>
                         <ol>
-                          <li><b>Choose three.</b> These are the attributes your missions can train first. You can change them later.</li>
-                          <li><b>Create your character.</b> The name and three priorities are enough to start. Ideal descriptions and self-ratings are optional.</li>
-                          <li><b>Practise in Today.</b> Link a real mission to one attribute. When you mark it complete, Life Pulse records verified practice evidence and attribute XP.</li>
-                          <li><b>Watch the record grow.</b> Your character sheet shows completed reps, practice XP and levels. Only verified actions count; moving a slider does not create progress.</li>
+                          <li><b>Choose three.</b> These are the first attributes the system will watch. You can change your training priorities later.</li>
+                          <li><b>Define the ideal.</b> Describe the person you are aiming to become. The target slider describes your destination, not your current score.</li>
+                          <li><b>Act in Today.</b> Pulse reads task wording and the selected life lane to infer the most relevant attribute. You can record what happened as completed or missed.</li>
+                          <li><b>Watch the dots move.</b> The current score is calculated automatically from completed and missed outcomes, repeat practice and the spread of recorded lanes. You cannot manually move it.</li>
                         </ol>
                       </details>
                     </div>
@@ -4497,9 +4503,9 @@ export default function App() {
                     <div>
                       <span className="eyebrow">YOUR FIRST THREE PRIORITIES</span>
                       <strong>{futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(attribute => attribute.id === id)?.label).filter(Boolean).join(' · ') || 'Choose three below'}</strong>
-                      <small>Create now. You can refine your character later.</small>
+                      <small>{futureSelfBlueprintDescriptionCount}/5 ideal descriptions defined. The target begins at 100%; adjust the dotted slider for each attribute.</small>
                     </div>
-                    <button className="primary" type="button" onClick={saveFutureSelfCharacter}>Create my character <Sparkles size={17}/></button>
+                    <button className="primary" type="button" onClick={saveFutureSelfCharacter} disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}>Save my character blueprint <Sparkles size={17}/></button>
                   </div>
                   <div className="future-self-attribute-editor">
                     {CHARACTER_ATTRIBUTES.map(attribute => {
@@ -4514,25 +4520,20 @@ export default function App() {
                               {active ? 'Selected' : 'Choose'}
                             </button>
                           </div>
-                          <details className="future-self-personalize">
-                            <summary>{row.assessed || row.idealVision ? 'Edit your personal baseline · optional' : 'Personalize this attribute · optional'}</summary>
+                          <details className="future-self-personalize" open>
+                            <summary>{row.idealVision || row.idealTarget !== 100 ? 'Edit your ideal direction' : 'Define your ideal direction · required'}</summary>
                             <label>
-                              <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
-                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Optional: describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
+                              <span>DEFINE YOUR IDEAL {attribute.label.toUpperCase()} *</span>
+                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe what the highest version of your ${attribute.label.toLowerCase()} looks like in real life…`} />
                             </label>
                             <label className="future-self-range">
-                              <span><b>YOUR STARTING SELF-ASSESSMENT</b><strong>{row.assessed ? `${row.startingAssessment}%` : 'Not rated'}</strong></span>
-                              <input type="range" min="0" max="100" step="5" value={row.startingAssessment} style={{ '--range-progress': `${row.startingAssessment}%` } as CSSProperties} onChange={event => setFutureSelfStartingAssessment(attribute.id, Number(event.target.value))} />
-                              {row.assessed && (() => {
-                                const stage = describeSelfAssessment(row.startingAssessment);
-                                return (
-                                  <div className="future-self-assessment-cue" role="status" aria-live="polite">
-                                    <strong>{row.startingAssessment}% · {stage.label}</strong>
-                                    <span>{stage.description}</span>
-                                  </div>
-                                );
+                              <span><b>YOUR IDEAL TARGET</b><strong>{row.idealTarget}%</strong></span>
+                              <input type="range" min="5" max="100" step="5" value={row.idealTarget} style={{ '--range-progress': String(row.idealTarget) + '%' } as CSSProperties} onChange={event => setFutureSelfIdealTarget(attribute.id, Number(event.target.value))} />
+                              {(() => {
+                                const stage = describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision);
+                                return <div className="future-self-assessment-cue" role="status" aria-live="polite"><strong>{stage.label} · {row.idealTarget}%</strong><span>{stage.description}</span></div>;
                               })()}
-                              <small>This is your own reflection, not an objective app score. The description stays visible at the selected slider point.</small>
+                              <small>This slider sets your destination. Life Pulse—not you—calculates the current development dot from recorded outcomes.</small>
                             </label>
                           </details>
                         </article>
@@ -4553,10 +4554,9 @@ export default function App() {
                           <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
                         </label>
                       ))}
-                      <label className="future-self-random-toggle">
-                        <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
-                        <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
-                      </label>
+                      <div className="future-self-random-toggle">
+                        <span><b>Automatic mission interpretation</b><small>New missions are mapped from task wording and the selected life lane. You do not choose or edit the current rating.</small></span>
+                      </div>
                     </div>
                   </details>
                 </>
@@ -4566,13 +4566,13 @@ export default function App() {
                     <div>
                       <span className="eyebrow">YOUR CHARACTER · EVIDENCE OVER TIME</span>
                       <h3 id="future-self-title">{futureSelf.profile.displayName || 'My Future Self'}</h3>
-                      <p>Your ideal self is the direction. Your verified missions are the practice. The gap is a place to work—not a reason to judge yourself.</p>
+                      <p>Your ideal is the destination. Your current dots are calculated from the outcomes you record. Wins build evidence; missed commitments can reduce the reading. The history stays visible, so one difficult day does not erase what you built.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
                   <div className="future-self-stats">
                     <article><strong>{futureSelfXp.toLocaleString()}</strong><span>character practice XP</span></article>
-                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>verified practice records</span></article>
+                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>completed practice reps</span></article>
                     <article><strong>{futureSelf.profile.activeAttributes.length}/3</strong><span>active attributes</span></article>
                   </div>
                   <div className="future-self-attribute-grid">
@@ -4585,35 +4585,42 @@ export default function App() {
                             <div><strong>{attribute.label}</strong><small>{active ? 'ACTIVE DEVELOPMENT' : 'OBSERVATION'}</small></div>
                           </div>
                           <div className="future-self-self-rating">
-                            <span>Your self-assessment</span><strong>{attribute.assessed ? `${attribute.currentAssessment}%` : 'Not rated'}</strong>
+                            <span>Pulse Engine development index</span><strong>{attribute.developmentScore}/100</strong>
                           </div>
-                          <div className="future-self-rating-track" role="img" aria-label={`Your self-assessment for ${attribute.label}: ${attribute.currentAssessment} percent`}>
-                            <i style={{ width: `${attribute.assessed ? attribute.currentAssessment : 0}%` }} />
+                          <div className="future-self-dot-track" role="img" aria-label={'Life Pulse calculates ' + attribute.label + ' development at ' + attribute.developmentScore + ' out of 100'}>
+                            {Array.from({ length: 20 }, (_, index) => <i key={index} className={index < attribute.stageIndex ? 'reached' : index === attribute.stageIndex ? 'current' : ''} />)}
+                          </div>
+                          <div className="future-self-stage-read">
+                            <strong>DOT {attribute.stageIndex + 1}/20 · {attribute.stageLabel} · {attribute.confidence.toUpperCase()} EVIDENCE</strong>
+                            <p>{attribute.stageDescription}</p>
+                            <p>{attribute.nextStep}</p>
+                            {attribute.repeatedMissPattern && <p>REPEATED FRICTION · “{attribute.repeatedMissPattern}” appeared as a missed commitment {attribute.repeatedMissCount} times.</p>}
+                            <small>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · {attribute.activeDays} active days · {attribute.breadthDays} multi-lane days · {attribute.laneCount} lanes</small>
                           </div>
                           <div className="future-self-practice-level">
-                            <div><span>Verified practice level</span><strong>{attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'Not started'}</strong></div>
+                            <div><span>Recorded practice level</span><strong>{attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'Not started'}</strong></div>
                             <div className="future-self-practice-track"><i style={{ width: `${attribute.levelProgress}%` }} /></div>
                             <small>{attribute.evidenceXp} practice XP · {attribute.verifiedMissions} recorded reps</small>
                           </div>
                           <p className="future-self-vision">{attribute.idealVision || 'Add a description of the version you want to build.'}</p>
                           <details className="future-self-evidence-log">
-                            <summary>{attribute.verifiedMissions} verified practice record{attribute.verifiedMissions === 1 ? '' : 's'} · view evidence</summary>
-                            {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().length ? (
-                              <div>
-                                {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().map(entry => (
-                                  <article key={entry.id}>
-                                    <strong>{entry.description}</strong>
-                                    <span>{entry.area} · {entry.date} · {entry.source === 'challenge' ? 'Challenge' : 'Mission'}</span>
-                                    <b>+{entry.xpAwarded} practice XP</b>
-                                  </article>
-                                ))}
-                              </div>
-                            ) : <p>No completed practice has been recorded for this attribute yet. A saved intention alone does not count as completed evidence.</p>}
+                            <summary>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · view outcome ledger</summary>
+                            {(() => {
+                              const outcomes = futureSelf.outcomes.filter(entry => attribute.id === 'discipline' || entry.attribute === attribute.id).slice(-8).reverse();
+                              return outcomes.length ? <div>{outcomes.map(entry => {
+                                const xp = futureSelf.evidence.find(item => item.id === entry.id)?.xpAwarded || 0;
+                                return <article key={entry.id}>
+                                  <strong>{entry.text}</strong>
+                                  <span>{entry.area} · {entry.date} · {entry.outcome === 'did' ? 'COMPLETED' : 'MISSED'}</span>
+                                  <b>{entry.outcome === 'did' ? '+' + xp + ' practice XP' : 'Follow-through signal recorded'}</b>
+                                </article>;
+                              })}</div> : <p>No recorded outcomes yet. A saved intention alone does not count as completed evidence.</p>;
+                            })()}
                           </details>
-                          <label className="future-self-range">
-                            <span><b>UPDATE YOUR SELF-ASSESSMENT</b><strong>{attribute.currentAssessment}%</strong></span>
-                            <input type="range" min="0" max="100" value={attribute.currentAssessment} onChange={event => saveFutureSelfAssessment(attribute.id, Number(event.target.value))} />
-                          </label>
+                          <div className="future-self-range">
+                            <span><b>IDEAL TARGET · YOU CHOOSE</b><strong>{attribute.idealTarget}%</strong></span>
+                            <p>{describeFutureSelfTarget(attribute.idealTarget, attribute.id, attribute.idealVision).description}</p>
+                          </div>
                         </article>
                       );
                     })}
@@ -4637,12 +4644,11 @@ export default function App() {
                     </div>
                   </div>
                   <div className="future-self-commitment-form">
-                    <label>
-                      <span>ATTRIBUTE TO PRACTISE</span>
-                      <select value={dailyCommitmentAttribute} onChange={event => setDailyCommitmentAttribute(event.target.value as FutureSelfAttributeId)}>
-                        {futureSelf.profile.activeAttributes.map(id => <option value={id} key={id}>{CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label}</option>)}
-                      </select>
-                    </label>
+                    <div className="future-self-auto-read">
+                      <span>AUTO-READ · PRACTICE FOCUS</span>
+                      <strong>{CHARACTER_ATTRIBUTES.find(item => item.id === (futureSelf.profile.activeAttributes.includes(classifyFutureSelfTask(dailyCommitmentDraft, '').attribute) ? classifyFutureSelfTask(dailyCommitmentDraft, '').attribute : futureSelf.profile.activeAttributes[0]))?.label || 'Discipline'}</strong>
+                      <small>Inferred from the practice you describe.</small>
+                    </div>
                     <label>
                       <span>TODAY'S SMALL PRACTICE</span>
                       <input value={dailyCommitmentDraft} maxLength={240} onChange={event => setDailyCommitmentDraft(event.target.value)} placeholder={CHARACTER_ATTRIBUTES.find(item => item.id === dailyCommitmentAttribute)?.mission} />
@@ -4677,6 +4683,7 @@ export default function App() {
                   </div>
                 </section>
 
+                {lifeCoverage.evidenceDays >= 3 && (
                 <section className="glass panel future-self-opportunity" aria-labelledby="future-self-opportunity-title">
                   <div className="eyebrow">RECORDED LIFE ACTIVITY · LAST 30 LOCAL DAYS</div>
                   <h3 id="future-self-opportunity-title">{futureSelfOpportunity.headline}</h3>
@@ -4694,9 +4701,11 @@ export default function App() {
                   </div>
                   <p className="future-self-evidence-disclaimer">These readings describe only the records Life Pulse has. A quiet lane may still be active outside the app. Missing records are not proof of neglect.</p>
                 </section>
+                )}
               </>
             )}
 
+            {continuity.recordedDays > 0 && (
             <section className="glass panel continuity-panel" aria-labelledby="continuity-title">
               <div className="continuity-heading">
                 <div>
@@ -4731,6 +4740,9 @@ export default function App() {
               <p className="continuity-footnote">Your detailed Replay currently retains up to 90 sealed-day records. Lifetime sealed-day and XP totals are kept separately, so older milestones remain part of your record.</p>
             </section>
 
+            )}
+
+            {life.totalSeals > 0 && (
             <section className="glass panel life-history-archive" aria-labelledby="life-history-title">
               <div className="eyebrow">YOUR LIFE HISTORY · BUILT OVER TIME</div>
               <div className="section-head">
@@ -4751,6 +4763,9 @@ export default function App() {
               <p className="continuity-footnote">Monthly summaries are stored separately from the recent detailed Replay and included in account sync. Earlier lifetime totals remain counted even when older detail was not available to reconstruct.</p>
             </section>
 
+            )}
+
+            {weeklyPlanHistory.length > 0 && (
             <section className="glass panel weekly-plan-history" aria-labelledby="weekly-plan-history-title">
               <div className="eyebrow">WEEKLY PLAN HISTORY</div>
               <div className="section-head">
@@ -4792,6 +4807,9 @@ export default function App() {
               )}
             </section>
 
+            )}
+
+            {history.length > 0 && (
             <section className="glass panel">
               <div className="eyebrow">LIFE REPLAY</div>
               <div className="section-head">
@@ -4908,6 +4926,9 @@ export default function App() {
               )}
             </section>
 
+            )}
+
+            {history.length >= 3 && (
             <section className="glass panel intelligence-panel">
               <div className="section-head">
                 <div>
@@ -4944,6 +4965,9 @@ export default function App() {
               </div>
             </section>
 
+            )}
+
+            {history.length >= 3 || activeWeeklyPlan || weekPlan.length > 0 && (
             <section className="glass panel">
               <div className="eyebrow">WEEKLY STRATEGY</div>
               <div className="section-head">
@@ -5083,6 +5107,9 @@ export default function App() {
               </div>
             </section>
 
+            )}
+
+            {premiumActive || history.length >= 3 && (
             <section className="glass panel strategy-lab-panel">
               <div className="section-head">
                 <div>
@@ -5138,6 +5165,8 @@ export default function App() {
                 </button>
               </div>
             </section>
+            )}
+
           </main>
         )}
 

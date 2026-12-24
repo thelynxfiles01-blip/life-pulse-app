@@ -243,17 +243,17 @@ def main():
 
     # Skeptic-first product invariants. These validate the implemented route/copy shapes,
     # not user comprehension or conversion; those require moderated tests.
-    check("Try before signup" in LANDING and 'id="pulse-moment"' in LANDING
+    check("Feel progress today" in LANDING and 'id="pulse-moment"' in LANDING
           and 'role="group"' in LANDING and "aria-pressed" in LANDING
-          and "No-account Quick Reset" in LANDING,
+          and "without signup" in LANDING,
           "landing page has an accessible Pulse Moment and no-account recovery path")
     icon_import = re.search(r"import\s*\{([^}]+)\}\s*from ['\"]lucide-react['\"]", LANDING, re.S)
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
-    check("Your day went off track." in LANDING and "Recover what still matters." in LANDING
-          and "monthlyPrice" in LANDING and "free reset" in LANDING
-          and "Try before signup" in LANDING,
-          "hero leads with the concrete off-track recovery problem and exposes no-account free and paid paths")
+    check("Do what matters. <span>Feel the progress. Become who you meant to be.</span>" in LANDING
+          and "catch the patterns that could keep another year looking like the last" in LANDING
+          and "monthlyPrice" in LANDING and "Make my first move" in LANDING,
+          "hero leads with immediate felt progress, future-self identity and an honest warning about repeating old patterns")
     check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium · {monthlyPrice}/mo" in LANDING,
           "day-one Premium entry point is visible from the first screen and its live regional price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
@@ -267,7 +267,7 @@ def main():
           "Premium pricing is reachable from the hero and shows both live monthly and annual prices")
     check("lp-steps-four" in LANDING and "Reset" in LANDING and "Adjust" in LANDING,
           "landing explains the ongoing reset-record-learn-adapt loop")
-    check("Try before signup" in LANDING and "NO ACCOUNT REQUIRED" in LANDING,
+    check("without signup" in LANDING and "NO ACCOUNT REQUIRED" in LANDING,
           "first visitor recovery value does not depend on account creation or external AI")
     check("mode=reset&intent=" in LANDING and "params.get('mode') === 'reset'" in APP,
           "selected landing reset intent carries into the planner")
@@ -297,7 +297,7 @@ def main():
           "saving a first move or sealing a Quick Reset clears its URL state to prevent re-opening on refresh")
     check("if (resetRequested && sealedToday) clearResetRoute()" in APP,
           "sealed-day reset links clear immediately and cannot unexpectedly reopen the next day")
-    check("No catch-up list" in LANDING and "Missed days do not create a backlog" in LANDING,
+    check("No shame. No backlog." in LANDING and "Start with one move. Keep the progress you earn." in LANDING,
           "landing copy makes daily attendance optional")
     check("Notes may be enough" in LANDING and "real outcomes" in LANDING,
           "product copy honestly acknowledges when a simpler alternative is enough")
@@ -447,11 +447,17 @@ def main():
           and "future-self-personalize" in APP
           and "future-self-optional-settings" in APP
           and "future-self-quick-create" in APP
-          and APP.index("Create my character") < APP.index("future-self-attribute-editor")
+          and APP.index("Save my character blueprint") < APP.index("future-self-attribute-editor")
           and "missingAssessment" not in character_save and "missingVision" not in character_save
           and "sameDayForAttribute < 2" in FUTURE_SELF
           and "share('character')" in APP and "environment-reset-panel" in APP,
           "Future Self creation is immediately reachable above the optional attribute refinements; descriptions and baselines are optional")
+    check("missingIdeals" in APP and "futureSelfBlueprintComplete" in APP and "disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}" in APP
+          and "DEFINE YOUR IDEAL " in APP and "YOUR IDEAL TARGET" in APP,
+          "new Future Self creation requires a written ideal for all five attributes and keeps the target slider visible with its persistent dot explanation")
+    check("UPDATE YOUR SELF-ASSESSMENT" not in APP and "setFutureSelfStartingAssessment" not in APP
+          and "repeatedMissPattern" in APP and "multi-lane days" in APP and "missedPatterns" in FUTURE_SELF,
+          "current character ratings are read-only, identify recurring friction and use daily lane breadth")
     check("challengeDevelopment" in APP and "challenge-development-read" in APP,
           "daily challenges explain the real practice they are intended to develop")
     check("typing-spark-layer" in APP and "mission-draft-input" in APP and "haptic([32, 24, 32])" in APP
@@ -473,12 +479,13 @@ def main():
           and "donut-fluid-orbit" in EXPERIENCE_CSS and "metric-rings-visible" in EXPERIENCE_CSS
           and "setCoverageDonutVisible(Boolean(entries[0]?.isIntersecting))" in APP,
           "donut endpoints are small and smooth, with fluid glow animated only while the measurement rings are in view")
-    check("setFutureSelfStartingAssessment" in APP
-          and "describeSelfAssessment(row.startingAssessment)" in APP
-          and "future-self-assessment-cue" in APP
-          and "animation: none" in EXPERIENCE_CSS
-          and "radial-gradient(circle" in EXPERIENCE_CSS and "describeSelfAssessment" in PULSE_ENGINE,
-          "Future Self self-assessment descriptions remain visible at the selected slider point")
+    check("setFutureSelfIdealTarget" in APP
+          and "describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision)" in APP
+          and "getFutureSelfAttributeProgress(futureSelf, futureSelfObservations)" in APP
+          and "recordFutureSelfOutcome" in APP and "classifyFutureSelfTask" in APP
+          and "future-self-dot-track" in APP and "stageDescription" in FUTURE_SELF
+          and "outcomes" in FUTURE_SELF and "laneFactor" in FUTURE_SELF,
+          "Future Self current dots are read-only, ideal dots stay described, and ratings adapt to task outcomes and lane evidence")
     check("playMissionFlute" in APP and "AudioContext" in APP and "setMissionAddGlowLevel" in APP
           and "mission-add-button-lit" in APP and "haptic([32, 24, 32])" in APP,
           "successful mission adds trigger a soft local flute sound, tactile feedback and cumulative button glow")

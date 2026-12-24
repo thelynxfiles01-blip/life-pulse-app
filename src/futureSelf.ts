@@ -11,6 +11,9 @@ export type EnvironmentArea = 'digital' | 'physical' | 'social' | 'routine';
 
 export type FutureSelfAttributeProfile = {
   idealVision: string;
+  /** User-defined destination; current development is calculated from outcomes. */
+  idealTarget: number;
+  /** Legacy fields remain for safe migration, but are no longer used for current ratings. */
   startingAssessment: number;
   currentAssessment: number;
   assessed: boolean;
@@ -39,7 +42,7 @@ export type FutureSelfEnvironmentItem = {
 export type FutureSelfEvidence = {
   id: string;
   attribute: FutureSelfAttributeId;
-  source: 'mission' | 'challenge';
+  source: 'mission' | 'challenge' | 'environment';
   description: string;
   area: string;
   date: string;
@@ -48,9 +51,22 @@ export type FutureSelfEvidence = {
   verified: true;
 };
 
+export type FutureSelfOutcomeRecord = {
+  id: string;
+  text: string;
+  attribute: FutureSelfAttributeId;
+  area: string;
+  priority: 'low' | 'medium' | 'high';
+  outcome: 'did' | 'missed';
+  date: string;
+  recordedAt: string;
+  source: 'mission' | 'challenge' | 'environment';
+};
+
 export type FutureSelfState = {
   profile: FutureSelfProfile;
   evidence: FutureSelfEvidence[];
+  outcomes: FutureSelfOutcomeRecord[];
   environment: Record<EnvironmentArea, FutureSelfEnvironmentItem>;
   dailyCommitment: { date: string; attribute: FutureSelfAttributeId; action: string } | null;
 };
@@ -70,6 +86,21 @@ export type FutureSelfAttributeProgress = {
   lastEvidenceDate: string | null;
   attributeLevel: number;
   levelProgress: number;
+  developmentScore: number;
+  stageIndex: number;
+  stageLabel: string;
+  stageDescription: string;
+  nextStep: string;
+  confidence: 'none' | 'early' | 'forming' | 'strong';
+  completedPractice: number;
+  missedCommitments: number;
+  activeDays: number;
+  laneCount: number;
+  breadthDays: number;
+  stagesToTarget: number;
+  repeatedMissPattern: string | null;
+  repeatedMissCount: number;
+  idealTarget: number;
 };
 
 const isAttributeId = (value: unknown): value is FutureSelfAttributeId =>
@@ -82,6 +113,7 @@ const clampPercent = (value: unknown, fallback = 30) =>
 
 const defaultAttribute = (): FutureSelfAttributeProfile => ({
   idealVision: '',
+  idealTarget: 100,
   startingAssessment: 50,
   currentAssessment: 50,
   assessed: false,
@@ -109,6 +141,7 @@ export function createFutureSelfState(): FutureSelfState {
       updatedAt: null,
     },
     evidence: [],
+    outcomes: [],
     environment: {
       digital: { action: '', completed: false, updatedAt: null },
       physical: { action: '', completed: false, updatedAt: null },
@@ -134,6 +167,7 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
     const field = raw as Record<string, unknown>;
     attributes[item.id] = {
       idealVision: typeof field.idealVision === 'string' ? field.idealVision.slice(0, 500) : '',
+      idealTarget: clampPercent(field.idealTarget, 100),
       startingAssessment: clampPercent(field.startingAssessment, 50),
       currentAssessment: clampPercent(field.currentAssessment, clampPercent(field.startingAssessment, 50)),
       assessed: field.assessed === true,
@@ -164,14 +198,14 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
       if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
       const item = candidate as Record<string, unknown>;
       if (typeof item.id !== 'string' || !isAttributeId(item.attribute)
-        || (item.source !== 'mission' && item.source !== 'challenge')
+        || (item.source !== 'mission' && item.source !== 'challenge' && item.source !== 'environment')
         || typeof item.description !== 'string' || typeof item.area !== 'string'
         || !validDate(item.date) || typeof item.recordedAt !== 'string'
         || item.verified !== true) return [];
       return [{
         id: item.id.slice(0, 180),
         attribute: item.attribute,
-        source: item.source,
+        source: item.id.startsWith('environment:') ? 'environment' : item.source,
         description: item.description.slice(0, 240),
         area: item.area.slice(0, 40),
         date: item.date,
@@ -181,13 +215,36 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
       }];
     }).slice(-1500)
     : [];
+  const rawOutcomes = Array.isArray(input.outcomes) ? input.outcomes : [];
+  const outcomes: FutureSelfOutcomeRecord[] = rawOutcomes.flatMap((candidate): FutureSelfOutcomeRecord[] => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
+    const item = candidate as Record<string, unknown>;
+    if (typeof item.id !== 'string' || !isAttributeId(item.attribute) || typeof item.text !== 'string'
+      || typeof item.area !== 'string' || (item.outcome !== 'did' && item.outcome !== 'missed')
+      || !validDate(item.date) || typeof item.recordedAt !== 'string') return [];
+    return [{
+      id: item.id.slice(0, 180), text: item.text.slice(0, 240), attribute: item.attribute,
+      area: item.area.slice(0, 40),
+      priority: item.priority === 'high' || item.priority === 'low' ? item.priority : 'medium',
+      outcome: item.outcome, date: item.date, recordedAt: item.recordedAt,
+      source: item.source === 'challenge' ? 'challenge' : item.source === 'environment' || item.id.startsWith('environment:') ? 'environment' : 'mission',
+    }];
+  }).slice(-5000);
+  // Migrate older completed-only evidence into the durable outcome ledger.
+  for (const item of evidence) {
+    if (!outcomes.some(outcome => outcome.id === item.id)) outcomes.push({
+      id: item.id, text: item.description, attribute: item.attribute, area: item.area,
+      priority: 'medium', outcome: 'did', date: item.date, recordedAt: item.recordedAt, source: item.id.startsWith('environment:') ? 'environment' : item.source,
+    });
+  }
+  const uniqueOutcomes = [...new Map(outcomes.map(item => [item.id, item])).values()].slice(-5000);
   const dailyCommitment = rawCommitment && validDate(rawCommitment.date) && isAttributeId(rawCommitment.attribute)
     && typeof rawCommitment.action === 'string' && rawCommitment.action.trim()
     ? { date: rawCommitment.date, attribute: rawCommitment.attribute, action: rawCommitment.action.slice(0, 240) }
     : null;
   return {
     profile: {
-      setupComplete: rawProfile.setupComplete === true && activeAttributes.length === 3,
+      setupComplete: rawProfile.setupComplete === true && activeAttributes.length === 3 && CHARACTER_ATTRIBUTES.every(item => attributes[item.id].idealVision.trim().length > 0),
       displayName: typeof rawProfile.displayName === 'string' ? rawProfile.displayName.slice(0, 60) : 'My Future Self',
       activeAttributes: activeAttributes.length ? activeAttributes : fallback.profile.activeAttributes,
       attributes,
@@ -199,6 +256,7 @@ export function normalizeFutureSelfState(value: unknown): FutureSelfState {
       updatedAt: typeof rawProfile.updatedAt === 'string' ? rawProfile.updatedAt : null,
     },
     evidence: [...new Map(evidence.map(item => [item.id, item])).values()],
+    outcomes: uniqueOutcomes,
     environment,
     dailyCommitment,
   };
@@ -214,6 +272,317 @@ export function isFutureSelfState(value: unknown): value is FutureSelfState {
     && typeof normalized.profile.setupComplete === 'boolean';
 }
 
+
+export type FutureSelfObservationInput = {
+  id: string; text: string; area: string; priority?: 'low' | 'medium' | 'high';
+  outcome: 'pending' | 'did' | 'missed'; date: string; recordedAt?: string;
+  developmentAttribute?: FutureSelfAttributeId;
+};
+
+export type FutureSelfTaskClassification = {
+  attribute: FutureSelfAttributeId; confidence: 'clear' | 'likely' | 'lane-only'; explanation: string;
+};
+
+const attributeRules: Array<{ attribute: FutureSelfAttributeId; words: string[] }> = [
+  { attribute: 'appearance', words: ['workout','exercise','gym','fitness','run','walk','lift','train','groom','skincare','haircut','hygiene','outfit','clothes','posture','nutrition','teeth','appearance','pushup','push-up','swim','cycling','yoga','strength'] },
+  { attribute: 'intelligence', words: ['study','learn','course','lesson','read','research','skill','solve','problem solving','code','coding','programming','language','math','analyse','analyze','analysis','textbook','tutorial','concept','knowledge','logic'] },
+  { attribute: 'wealth', words: ['earn','income','salary','job','career','client','sales','sell','business','revenue','portfolio','invoice','proposal','pitch','customer','budget','save','saving','debt','financial','finance','freelance','market','offer','prospect','lead','outreach','pricing','price','profit','money','investment','invest','cash flow','commission','product launch'] },
+  { attribute: 'socialAbility', words: ['conversation','communicat','speak','talk','call','reach out','network','friend','family','relationship','reconnect','meet','meeting','negotiate','listen','presentation','connect','volunteer','conflict','introduce'] },
+  { attribute: 'discipline', words: ['routine','habit','schedule','plan','prepare','organise','organize','clean','tidy','wake','sleep','focus','commit','consisten','finish','follow through','show up','time block','punctual','maintain','return','declutter'] },
+];
+
+const laneAttribute: Record<string, FutureSelfAttributeId> = {
+  Learning: 'intelligence', Health: 'appearance', Finance: 'wealth',
+  Relationships: 'socialAbility', Home: 'discipline', Creativity: 'intelligence', Work: 'wealth',
+};
+
+const genericSingleSignals = new Set(['read', 'write', 'create', 'design', 'practice', 'practise', 'call', 'plan', 'prepare', 'work', 'build']);
+
+export function classifyFutureSelfTask(textValue: string, areaValue: string): FutureSelfTaskClassification {
+  const text = typeof textValue === 'string' ? textValue.trim().toLowerCase() : '';
+  const area = typeof areaValue === 'string' ? areaValue.trim() : '';
+  const lane = laneAttribute[area];
+  const scored = attributeRules.map(rule => ({
+    attribute: rule.attribute,
+    hits: rule.words.filter(word => text.includes(word)).length,
+  })).filter(item => item.hits > 0).sort((a, b) => b.hits - a.hits);
+  if (scored.length) {
+    const bestHits = scored[0].hits;
+    const best = scored.filter(item => item.hits === bestHits);
+    if (best.length > 1) {
+      const laneWinner = best.find(item => item.attribute === lane);
+      if (laneWinner) return { attribute: laneWinner.attribute, confidence: 'likely', explanation: 'The task wording touches more than one development area; the selected ' + area + ' lane resolves the match.' };
+      if (lane) return { attribute: lane, confidence: 'lane-only', explanation: 'The task wording is mixed, so the selected ' + area + ' lane provides the safer provisional match.' };
+    }
+    const winner = best[0];
+    const matchedWords = attributeRules.find(rule => rule.attribute === winner.attribute)?.words.filter(word => text.includes(word)) || [];
+    if (bestHits === 1 && lane && lane !== winner.attribute && matchedWords.some(word => genericSingleSignals.has(word))) {
+      return { attribute: lane, confidence: 'lane-only', explanation: 'The task wording is broad; the selected ' + area + ' lane gives the more useful provisional match.' };
+    }
+    const label = CHARACTER_ATTRIBUTES.find(item => item.id === winner.attribute)?.label || 'character development';
+    return {
+      attribute: winner.attribute,
+      confidence: bestHits >= 2 ? 'clear' : 'likely',
+      explanation: 'Task wording most strongly points to ' + label + ' development; the selected life lane remains part of the reading.',
+    };
+  }
+  const attribute = lane || 'discipline';
+  return {
+    attribute,
+    confidence: 'lane-only',
+    explanation: 'There is not enough specific wording to infer an attribute, so the selected ' + (area || 'life') + ' lane guides this provisional match.',
+  };
+}
+const attributeFocus: Record<FutureSelfAttributeId, string> = {
+  appearance: 'personal care, presentation and physical practice',
+  intelligence: 'learning, problem-solving and applied skills',
+  wealth: 'earning capability and deliberate financial decisions',
+  socialAbility: 'communication and meaningful connection',
+  discipline: 'following through on realistic commitments across life areas',
+};
+
+const currentStageDescriptions: Record<FutureSelfAttributeId, string[]> = {
+  appearance: [
+    'No completed personal-care or presentation practice is recorded yet.',
+    'One first step toward personal care or presentation has been recorded.',
+    'You are beginning to repeat practical care routines.',
+    'Basic grooming, movement or presentation actions are becoming visible in the record.',
+    'Several different care actions have been practised, not just planned.',
+    'You are building a repeatable foundation for physical care and presentation.',
+    'Your record includes deliberate practice across more than one kind of appearance-related action.',
+    'You are applying what you learn about care, movement or presentation in real situations.',
+    'Your practice is appearing on more separate days, not only in a single burst.',
+    'A clearer routine is forming around the care and presentation you value.',
+    'Your recorded habits show more reliable follow-through.',
+    'You are adapting your routine when normal days become difficult.',
+    'Your practice spans several relevant actions and contexts.',
+    'You are returning to care practices after interruptions.',
+    'Your record shows deliberate choices without needing every day to be perfect.',
+    'Your routines are supported by repeated real-world practice.',
+    'Your evidence shows sustained care and presentation habits over time.',
+    'You are applying your chosen standards across varied situations.',
+    'Your record is approaching the standard described in your ideal blueprint.',
+    'Your recorded practice provides strong evidence toward the appearance standard you chose; it is not an attractiveness score.',
+  ],
+  intelligence: [
+    'No completed learning or applied-skill practice is recorded yet.',
+    'One first learning or problem-solving action has been recorded.',
+    'You are beginning to return to a useful subject or skill.',
+    'Early learning repetitions are appearing in the record.',
+    'You are doing more than consuming information; some practice is being applied.',
+    'A foundation of repeatable study or skill practice is forming.',
+    'Your record shows more than one type of learning or problem-solving action.',
+    'You are applying knowledge in a practical task, project or explanation.',
+    'Your practice is spreading across more separate days.',
+    'You are building a working rhythm for learning and application.',
+    'Your recorded actions show increasingly reliable learning follow-through.',
+    'You are returning to difficult material after friction or interruption.',
+    'Your learning is being applied in more than one context.',
+    'Your record shows resilience when a lesson or problem becomes difficult.',
+    'You are increasingly directing your own learning and problem-solving.',
+    'Repeated practice is supporting more independent application.',
+    'Your record shows consistent practice across multiple learning periods.',
+    'You are applying knowledge and skills across varied real tasks.',
+    'Your evidence is approaching the learning and judgement standard in your ideal blueprint.',
+    'Your recorded learning and application provide strong evidence toward your chosen standard; this is not an IQ score.',
+  ],
+  wealth: [
+    'No completed earning-skill or financial-development action is recorded yet.',
+    'One first step toward financial knowledge or earning capability has been recorded.',
+    'You are beginning to repeat practical money or career-development actions.',
+    'Early actions around budgeting, saving, offers or commercial skills are appearing.',
+    'You are practising a financial or earning skill, not only thinking about it.',
+    'A foundation of deliberate financial and commercial practice is forming.',
+    'Your record includes more than one type of earning or financial-development action.',
+    'You are applying a skill through a proposal, project, budget or real decision.',
+    'Your practice is appearing on more separate days.',
+    'A workable rhythm around earning skills and financial decisions is forming.',
+    'Your recorded actions show more reliable follow-through on money-related priorities.',
+    'You are returning to important financial or career actions after friction.',
+    'Your practice spans several relevant financial or commercial contexts.',
+    'You are adapting your approach when an earning or money task meets resistance.',
+    'Your record shows more independent execution of deliberate financial actions.',
+    'Repeated commercial or financial practice is becoming more established.',
+    'Your record shows sustained action across different financial-development tasks.',
+    'You are applying earning and financial skills in varied real situations.',
+    'Your evidence is approaching the financial-capability standard in your ideal blueprint.',
+    'Your record provides strong evidence toward the financial direction you chose; it does not claim a particular income or net worth.',
+  ],
+  socialAbility: [
+    'No completed communication or connection practice is recorded yet.',
+    'One first step toward communication or meaningful connection has been recorded.',
+    'You are beginning to practise reaching out or having intentional conversations.',
+    'Early communication repetitions are appearing in your record.',
+    'You are taking real interaction steps, not only planning to connect.',
+    'A foundation of deliberate communication practice is forming.',
+    'Your record includes more than one kind of conversation or connection action.',
+    'You are applying listening, speaking or relationship skills in real situations.',
+    'Your practice is happening on more separate days.',
+    'A steadier rhythm of intentional communication is forming.',
+    'Your recorded interactions show more reliable follow-through.',
+    'You are returning to meaningful communication after awkwardness or interruption.',
+    'Your practice spans different people or social contexts.',
+    'You are adapting how you communicate when a conversation becomes difficult.',
+    'Your record shows more independent initiation and follow-through.',
+    'Repeated communication practice is becoming more established.',
+    'Your evidence shows sustained connection actions across time.',
+    'You are applying communication skills in varied real situations.',
+    'Your record is approaching the social-ability standard in your ideal blueprint.',
+    'Your recorded communication practice provides strong evidence toward your chosen direction; it is not a popularity score.',
+  ],
+  discipline: [
+    'No completed commitment or follow-through practice is recorded yet.',
+    'One first completed commitment has been recorded.',
+    'You are beginning to turn intentions into completed actions.',
+    'Early follow-through repetitions are appearing in the record.',
+    'You are completing more of the realistic actions you choose.',
+    'A basic rhythm of keeping commitments is forming.',
+    'Your record shows follow-through across more than one day or life lane.',
+    'You are applying planning and follow-through in practical situations.',
+    'Your practice is spreading across more separate days.',
+    'A steadier pattern of realistic commitments is taking shape.',
+    'Your record shows more reliable completion of chosen actions.',
+    'You are returning to your priorities after interruptions.',
+    'You are keeping commitments across multiple life areas on the same days.',
+    'Your record shows recovery after missed or difficult commitments.',
+    'You are increasingly directing your actions without relying on a perfect routine.',
+    'Repeated follow-through is becoming more resilient.',
+    'Your records show sustained practice across different weeks and lanes.',
+    'You are applying discipline in varied real-life conditions.',
+    'Your evidence is approaching the commitment standard in your ideal blueprint.',
+    'Your recorded follow-through provides strong evidence toward the disciplined life you described; it is not a judgement of your worth.',
+  ],
+};
+
+const stageLabels = [
+  'Blueprint only','First signal','First practice','Early repetition','Practice taking shape',
+  'Building a base','More deliberate reps','Applied practice','Growing capability','A working rhythm',
+  'Reliable practice','Stronger follow-through','Wider application','Resilient practice','Independent execution',
+  'Advanced practice','High consistency','Sustained capability','Near your chosen standard','Strong evidence toward your ideal',
+];
+
+export function recordFutureSelfOutcome(
+  currentValue: FutureSelfState,
+  entry: Omit<FutureSelfOutcomeRecord, 'source'> & { source?: FutureSelfOutcomeRecord['source'] },
+): FutureSelfState {
+  const current = normalizeFutureSelfState(currentValue);
+  if (!entry.id.trim() || !entry.text.trim()) return current;
+  const record: FutureSelfOutcomeRecord = { ...entry, source: entry.source || 'mission', id: entry.id.slice(0, 180), text: entry.text.slice(0, 240), area: entry.area.slice(0, 40) };
+  return { ...current, outcomes: [...new Map([...current.outcomes, record].map(item => [item.id, item])).values()].sort((a,b) => a.date.localeCompare(b.date) || a.recordedAt.localeCompare(b.recordedAt)).slice(-5000) };
+}
+
+export function describeFutureSelfTarget(value: number, attribute: FutureSelfAttributeId, idealVision = ''): { label: string; description: string } {
+  const target = Math.max(5, Math.min(100, Math.round(value)));
+  const dotIndex = Math.max(0, Math.min(19, Math.ceil(target / 5) - 1));
+  const label = stageLabels[dotIndex];
+  const direction = idealVision.trim() || ('Your chosen standard for ' + attributeFocus[attribute]);
+  return { label, description: 'IDEAL DOT ' + (dotIndex + 1) + '/20 · ' + label + '. At this point, your chosen ' + attributeFocus[attribute] + ' standard means: ' + currentStageDescriptions[attribute][dotIndex] + ' Your personal blueprint is: “' + direction.slice(0, 150) + '”. This slider sets the destination only; Life Pulse calculates your current dot from outcomes.' };
+}
+
+function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLaneBreadth = false) {
+  const records = outcomes.filter(item => item.outcome === 'did' || item.outcome === 'missed');
+  const wins = records.filter(item => item.outcome === 'did').length;
+  const misses = records.length - wins;
+  const missedPatterns = new Map<string, { text: string; count: number }>();
+  records.filter(item => item.outcome === 'missed').forEach(item => {
+    const key = item.text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (key.length < 5) return;
+    const current = missedPatterns.get(key) || { text: item.text, count: 0 };
+    current.count += 1;
+    missedPatterns.set(key, current);
+  });
+  const repeatedMiss = [...missedPatterns.values()].filter(item => item.count >= 2).sort((a,b) => b.count - a.count)[0] || null;
+  const activeDays = new Set(records.map(item => item.date)).size;
+  const laneCount = new Set(records.map(item => item.area)).size;
+  const lanesByDay = new Map<string, Set<string>>();
+  records.forEach(item => {
+    const lanes = lanesByDay.get(item.date) || new Set<string>();
+    lanes.add(item.area);
+    lanesByDay.set(item.date, lanes);
+  });
+  const breadthDays = [...lanesByDay.values()].filter(lanes => lanes.size >= 2).length;
+  const confidence = records.length === 0 ? 'none' as const : records.length < 3 ? 'early' as const : records.length < 8 || activeDays < 4 ? 'forming' as const : records.length >= 15 && activeDays >= 8 ? 'strong' as const : 'forming' as const;
+  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: 0, repeatedMissPattern: repeatedMiss?.text || null, repeatedMissCount: repeatedMiss?.count || 0 };
+  const weight = (item: FutureSelfOutcomeRecord) => item.priority === 'high' ? 1.25 : item.priority === 'low' ? 0.75 : 1;
+  const summarize = (items: FutureSelfOutcomeRecord[]) => {
+    const perDay = new Map<string, FutureSelfOutcomeRecord[]>();
+    items.forEach(item => perDay.set(item.date, [...(perDay.get(item.date) || []), item]));
+    let completedUnits = 0;
+    let totalUnits = 0;
+    perDay.forEach(dayItems => {
+      const rawTotal = dayItems.reduce((sum, item) => sum + weight(item), 0);
+      const capFactor = rawTotal > 2 ? 2 / rawTotal : 1;
+      totalUnits += rawTotal * capFactor;
+      completedUnits += dayItems.filter(item => item.outcome === 'did').reduce((sum, item) => sum + weight(item) * capFactor, 0);
+    });
+    return { completedUnits, totalUnits };
+  };
+  const dates = [...new Set(records.map(item => item.date))].sort();
+  const recentDates = new Set(dates.slice(-14));
+  const recent = records.filter(item => recentDates.has(item.date));
+  const overallEvidence = summarize(records);
+  const recentEvidence = summarize(recent);
+  const longRate = overallEvidence.totalUnits ? overallEvidence.completedUnits / overallEvidence.totalUnits : 0;
+  const recentRate = recentEvidence.totalUnits ? recentEvidence.completedUnits / recentEvidence.totalUnits : longRate;
+  const blendedReliability = longRate * 0.45 + recentRate * 0.55;
+  // At most two weighted practice units per attribute/day count toward the rating; task spam cannot manufacture development.
+  const practiceDepth = 100 * (1 - Math.exp(-overallEvidence.completedUnits / 24));
+  const cadenceFactor = 0.86 + 0.14 * Math.min(1, activeDays / 16);
+  // Multi-lane days are a small corroborating signal for Discipline only, never a requirement to cover all seven lanes.
+  const laneFactor = includeLaneBreadth ? 0.90 + 0.10 * Math.min(1, breadthDays / 8) : 1;
+  const score = Math.max(0, Math.min(100, Math.round(practiceDepth * (0.55 + 0.45 * blendedReliability) * cadenceFactor * laneFactor)));
+  return { score, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: Math.min(19, Math.floor(score / 5)), repeatedMissPattern: repeatedMiss?.text || null, repeatedMissCount: repeatedMiss?.count || 0 };
+}
+
+export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, observationValues: FutureSelfObservationInput[] = []): FutureSelfAttributeProgress[] {
+  const state = normalizeFutureSelfState(stateValue);
+  const outcomeMap = new Map<string, FutureSelfOutcomeRecord>();
+  state.outcomes.forEach(item => outcomeMap.set(item.id, item.source === 'mission' && !item.id.startsWith('environment:')
+    ? { ...item, attribute: classifyFutureSelfTask(item.text, item.area).attribute }
+    : item));
+  observationValues.filter(item => item.outcome !== 'pending').forEach(item => outcomeMap.set(item.id, {
+    id: item.id, text: item.text, attribute: classifyFutureSelfTask(item.text, item.area).attribute,
+    area: item.area, priority: item.priority || 'medium', outcome: item.outcome as 'did' | 'missed',
+    date: item.date, recordedAt: item.recordedAt || (item.date + 'T12:00:00.000Z'), source: 'mission',
+  }));
+  const allOutcomes = [...outcomeMap.values()];
+  return CHARACTER_ATTRIBUTES.map(definition => {
+    const profile = state.profile.attributes[definition.id];
+    const relevant = definition.id === 'discipline' ? allOutcomes : allOutcomes.filter(item => item.attribute === definition.id);
+    const scored = calculateAttributeScore(relevant, definition.id === 'discipline');
+    const evidence = state.evidence.filter(item => {
+      const attribute = item.source === 'mission' && !item.id.startsWith('environment:')
+        ? classifyFutureSelfTask(item.description, item.area).attribute
+        : item.attribute;
+      return attribute === definition.id;
+    });
+    const evidenceXp = evidence.reduce((sum, item) => sum + item.xpAwarded, 0);
+    const idealVision = profile.idealVision.trim() || ('Build ' + attributeFocus[definition.id] + ' in a way that is meaningful and sustainable for you.');
+    const targetDotIndex = Math.max(0, Math.min(19, Math.ceil(profile.idealTarget / 5) - 1));
+    const stagesToTarget = Math.max(0, targetDotIndex - scored.stageIndex);
+    let stageDescription: string;
+    if (!scored.wins) {
+      stageDescription = scored.misses
+        ? 'CURRENT DOT 1/20 · ' + currentStageDescriptions[definition.id][0] + ' Your record contains ' + scored.misses + ' missed commitment(s) and no completed practice in this area. Your chosen destination is ideal dot ' + (targetDotIndex + 1) + '/20 (' + profile.idealTarget + '%): “' + idealVision.slice(0, 120) + '”.' + (scored.repeatedMissPattern ? ' Repeated friction detected: “' + scored.repeatedMissPattern.slice(0, 90) + '” (' + scored.repeatedMissCount + ' times).' : '')
+        : 'CURRENT DOT 1/20 · ' + currentStageDescriptions[definition.id][0] + ' Your current dot is at the starting point because no completed ' + attributeFocus[definition.id] + ' practice has been recorded yet. Your chosen destination is ideal dot ' + (targetDotIndex + 1) + '/20 (' + profile.idealTarget + '%): “' + idealVision.slice(0, 120) + '”. A real outcome is needed before the current dot moves.';
+    } else {
+      stageDescription = 'CURRENT DOT ' + (scored.stageIndex + 1) + '/20 · ' + stageLabels[scored.stageIndex] + '. ' + currentStageDescriptions[definition.id][scored.stageIndex] + ' Your chosen target is IDEAL DOT ' + (targetDotIndex + 1) + '/20 (' + profile.idealTarget + '%). ' + (stagesToTarget ? stagesToTarget + ' stage(s) remain toward that target.' : 'Your current evidence has reached the selected target stage.') + ' Recorded evidence: ' + scored.wins + ' completed and ' + scored.misses + ' missed relevant commitments across ' + scored.activeDays + ' active days, ' + scored.breadthDays + ' multi-lane days and ' + scored.laneCount + ' life lanes. Your direction: “' + idealVision.slice(0, 150) + '”.' + (scored.repeatedMissPattern ? ' Repeated friction detected: “' + scored.repeatedMissPattern.slice(0, 90) + '” (' + scored.repeatedMissCount + ' times).' : '');
+    }
+    const nextStep = scored.score >= 100
+      ? 'Your recorded practice has reached the full scale for this model. Keep applying ' + attributeFocus[definition.id] + ' in real situations; human growth is never finished.'
+      : 'Next: complete one meaningful ' + attributeFocus[definition.id] + ' action that fits your chosen direction. A saved intention alone will not move the dot.';
+    return {
+      ...definition, startingAssessment: profile.startingAssessment, currentAssessment: scored.score, assessed: scored.wins + scored.misses > 0,
+      idealVision: profile.idealVision, idealTarget: profile.idealTarget, verifiedMissions: evidence.length, evidenceXp,
+      lastEvidenceDate: evidence.reduce<string | null>((latest, item) => !latest || item.date > latest ? item.date : latest, null),
+      attributeLevel: evidenceXp > 0 ? Math.floor(evidenceXp / 100) + 1 : 0, levelProgress: evidenceXp % 100,
+      developmentScore: scored.score, stageIndex: scored.stageIndex, stageLabel: stageLabels[scored.stageIndex],
+      stageDescription, nextStep, confidence: scored.confidence, completedPractice: scored.wins, missedCommitments: scored.misses,
+      activeDays: scored.activeDays, laneCount: scored.laneCount, breadthDays: scored.breadthDays, stagesToTarget,
+      repeatedMissPattern: scored.repeatedMissPattern, repeatedMissCount: scored.repeatedMissCount,
+    };
+  });
+}
 export function recordFutureSelfEvidence(
   currentValue: FutureSelfState,
   entry: Omit<FutureSelfEvidence, 'xpAwarded' | 'verified'> & { baseXp: number },
@@ -228,42 +597,17 @@ export function recordFutureSelfEvidence(
   const xpAwarded = sameDayForAttribute < 2
     ? Math.max(0, Math.min(30, Math.round(entry.baseXp)))
     : 0;
-  return {
-    ...current,
-    evidence: [...current.evidence, {
-      id: entry.id,
-      attribute: entry.attribute,
-      source: entry.source,
-      description: entry.description.slice(0, 240),
-      area: entry.area.slice(0, 40),
-      date: entry.date,
-      recordedAt: entry.recordedAt,
-      xpAwarded,
-      verified: true as const,
-    }].slice(-1500),
-  };
-}
-
-export function getFutureSelfAttributeProgress(stateValue: FutureSelfState): FutureSelfAttributeProgress[] {
-  const state = normalizeFutureSelfState(stateValue);
-  return CHARACTER_ATTRIBUTES.map(definition => {
-    const profile = state.profile.attributes[definition.id];
-    const evidence = state.evidence.filter(item => item.attribute === definition.id);
-    const evidenceXp = evidence.reduce((sum, item) => sum + item.xpAwarded, 0);
-    return {
-      ...definition,
-      startingAssessment: profile.startingAssessment,
-      currentAssessment: profile.currentAssessment,
-      assessed: profile.assessed,
-      idealVision: profile.idealVision,
-      verifiedMissions: evidence.length,
-      evidenceXp,
-      lastEvidenceDate: evidence.reduce<string | null>((latest, item) => !latest || item.date > latest ? item.date : latest, null),
-      attributeLevel: evidenceXp > 0 ? Math.floor(evidenceXp / 100) + 1 : 0,
-      levelProgress: evidenceXp % 100,
-    };
+  const nextEvidence = [...current.evidence, {
+    id: entry.id, attribute: entry.attribute, source: entry.source,
+    description: entry.description.slice(0, 240), area: entry.area.slice(0, 40),
+    date: entry.date, recordedAt: entry.recordedAt, xpAwarded, verified: true as const,
+  }].slice(-1500);
+  return recordFutureSelfOutcome({ ...current, evidence: nextEvidence }, {
+    id: entry.id, text: entry.description, attribute: entry.attribute, area: entry.area,
+    priority: 'medium', outcome: 'did', date: entry.date, recordedAt: entry.recordedAt, source: entry.source,
   });
 }
+
 
 export function mergeFutureSelfStates(remoteValue: unknown, localValue: unknown): FutureSelfState {
   const remote = normalizeFutureSelfState(remoteValue);
@@ -274,6 +618,8 @@ export function mergeFutureSelfStates(remoteValue: unknown, localValue: unknown)
   const evidence = [...new Map([...remote.evidence, ...local.evidence].map(item => [item.id, item])).values()]
     .sort((a, b) => a.date.localeCompare(b.date) || a.recordedAt.localeCompare(b.recordedAt))
     .slice(-1500);
+  const outcomes = [...new Map([...remote.outcomes, ...local.outcomes].map(item => [item.id, item])).values()]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.recordedAt.localeCompare(b.recordedAt)).slice(-5000);
   const environment = { ...remote.environment };
   for (const area of ['digital', 'physical', 'social', 'routine'] as const) {
     const remoteTimeForItem = Date.parse(remote.environment[area].updatedAt || '') || 0;
@@ -283,7 +629,7 @@ export function mergeFutureSelfStates(remoteValue: unknown, localValue: unknown)
   const dailyCommitment = local.dailyCommitment && (!remote.dailyCommitment || local.dailyCommitment.date >= remote.dailyCommitment.date)
     ? local.dailyCommitment
     : remote.dailyCommitment;
-  return { profile, evidence, environment, dailyCommitment };
+  return { profile, evidence, outcomes, environment, dailyCommitment };
 }
 
 export function challengeDevelopment(challengeId: string): {
