@@ -4453,17 +4453,20 @@ export default function App() {
             <section className="journey-hero glass">
               <div>
                 <span className="pill">YOUR JOURNEY</span>
-                <h2>See what Life Pulse is learning.</h2>
+                <h2>{history.length ? "See what Life Pulse is learning." : "Design your Future Self. Let the evidence catch up."}</h2>
                 <p>
-                  Replay shows the evidence behind your changes. Weekly Strategy
-                  turns that evidence into what you do next.
+                  {history.length
+                    ? "Your character shows the direction. Replay shows the evidence behind each change, and Weekly Strategy turns that evidence into your next move."
+                    : "Set the five standards you want to grow toward. Your current dots are calculated from what you record in Today; history panels appear as real sealed days accumulate."}
                 </p>
               </div>
-              <div className="journey-stats">
-                <div><b>{weeklyAverage}</b><span>7-day average</span></div>
-                <div><b>{life.bestScore}</b><span>best score</span></div>
-                <div><b>{streak}</b><span>current streak</span></div>
-              </div>
+              {history.length > 0 && (
+                <div className="journey-stats">
+                  <div><b>{weeklyAverage}</b><span>7-day average</span></div>
+                  <div><b>{life.bestScore}</b><span>best score</span></div>
+                  <div><b>{streak}</b><span>current streak</span></div>
+                </div>
+              )}
             </section>
 
             <section className="glass panel future-self-panel" aria-labelledby="future-self-title">
@@ -4680,6 +4683,7 @@ export default function App() {
                   </div>
                 </section>
 
+                {lifeCoverage.evidenceDays >= 3 && (
                 <section className="glass panel future-self-opportunity" aria-labelledby="future-self-opportunity-title">
                   <div className="eyebrow">RECORDED LIFE ACTIVITY · LAST 30 LOCAL DAYS</div>
                   <h3 id="future-self-opportunity-title">{futureSelfOpportunity.headline}</h3>
@@ -4697,9 +4701,11 @@ export default function App() {
                   </div>
                   <p className="future-self-evidence-disclaimer">These readings describe only the records Life Pulse has. A quiet lane may still be active outside the app. Missing records are not proof of neglect.</p>
                 </section>
+                )}
               </>
             )}
 
+            {continuity.recordedDays > 0 && (
             <section className="glass panel continuity-panel" aria-labelledby="continuity-title">
               <div className="continuity-heading">
                 <div>
@@ -4734,6 +4740,9 @@ export default function App() {
               <p className="continuity-footnote">Your detailed Replay currently retains up to 90 sealed-day records. Lifetime sealed-day and XP totals are kept separately, so older milestones remain part of your record.</p>
             </section>
 
+            )}
+
+            {life.totalSeals > 0 && (
             <section className="glass panel life-history-archive" aria-labelledby="life-history-title">
               <div className="eyebrow">YOUR LIFE HISTORY · BUILT OVER TIME</div>
               <div className="section-head">
@@ -4754,6 +4763,9 @@ export default function App() {
               <p className="continuity-footnote">Monthly summaries are stored separately from the recent detailed Replay and included in account sync. Earlier lifetime totals remain counted even when older detail was not available to reconstruct.</p>
             </section>
 
+            )}
+
+            {weeklyPlanHistory.length > 0 && (
             <section className="glass panel weekly-plan-history" aria-labelledby="weekly-plan-history-title">
               <div className="eyebrow">WEEKLY PLAN HISTORY</div>
               <div className="section-head">
@@ -4795,6 +4807,9 @@ export default function App() {
               )}
             </section>
 
+            )}
+
+            {history.length > 0 && (
             <section className="glass panel">
               <div className="eyebrow">LIFE REPLAY</div>
               <div className="section-head">
@@ -4911,6 +4926,9 @@ export default function App() {
               )}
             </section>
 
+            )}
+
+            {history.length >= 3 && (
             <section className="glass panel intelligence-panel">
               <div className="section-head">
                 <div>
@@ -4947,6 +4965,9 @@ export default function App() {
               </div>
             </section>
 
+            )}
+
+            {history.length >= 3 || activeWeeklyPlan || weekPlan.length > 0 && (
             <section className="glass panel">
               <div className="eyebrow">WEEKLY STRATEGY</div>
               <div className="section-head">
@@ -5086,6 +5107,9 @@ export default function App() {
               </div>
             </section>
 
+            )}
+
+            {premiumActive || history.length >= 3 && (
             <section className="glass panel strategy-lab-panel">
               <div className="section-head">
                 <div>
@@ -5141,6 +5165,8 @@ export default function App() {
                 </button>
               </div>
             </section>
+            )}
+
           </main>
         )}
 
