@@ -415,7 +415,7 @@ export default function LandingPage() {
             <li><b>01 · RELIEF</b><strong>Start lighter</strong><span>Get a quick, no-account reset before turning the day into another project.</span></li>
             <li><b>02 · EARNED STATUS</b><strong>Progress you can prove</strong><span>Real completed moves earn XP, badges and milestones. No fake ranks.</span></li>
             <li><b>03 · HOPE</b><strong>See a workable way forward</strong><span>Your next direction grows from actual outcomes—not generic promises.</span></li>
-            <li><b>04 · PROTECTION</b><strong>Catch quiet drift</strong><span>Life Pulse raises a concern only when enough sealed evidence supports the signal.</span></li>
+            <li><b>04 · PROTECTION</b><strong>Don’t let familiar patterns choose your next year</strong><span>When priorities stay unwritten, urgent work can take the hours that mattered most. Life Pulse flags drift only when your own sealed history supports it, then helps you decide what to protect next.</span></li>
           </ol>
         </section>
 
