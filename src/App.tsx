@@ -4588,7 +4588,7 @@ export default function App() {
                             <span>Pulse Engine development index</span><strong>{attribute.developmentScore}/100</strong>
                           </div>
                           <div className="future-self-dot-track" role="img" aria-label={'Life Pulse calculates ' + attribute.label + ' development at ' + attribute.developmentScore + ' out of 100'}>
-                            {Array.from({ length: 20 }, (_, index) => <i key={index} className={index < Math.ceil(attribute.developmentScore / 5) ? 'reached' : index === attribute.stageIndex ? 'current' : ''} />)}
+                            {Array.from({ length: 20 }, (_, index) => <i key={index} className={index < attribute.stageIndex ? 'reached' : index === attribute.stageIndex ? 'current' : ''} />)}
                           </div>
                           <div className="future-self-stage-read">
                             <strong>DOT {attribute.stageIndex + 1}/20 · {attribute.stageLabel} · {attribute.confidence.toUpperCase()} EVIDENCE</strong>
