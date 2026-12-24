@@ -4467,7 +4467,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Choose three areas to develop. Save your character now; the personal ratings and descriptions are optional. Your practice level grows automatically from completed, linked missions.</p>
+                      <p>Choose three areas to develop. Your ideal descriptions define the destination; the Pulse Engine calculates the current dots from task outcomes, repeat practice and lane evidence. The readings can move forward or backward.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4482,10 +4482,10 @@ export default function App() {
                       <details className="future-self-how-it-works">
                         <summary>How this character sheet works</summary>
                         <ol>
-                          <li><b>Choose three.</b> These are the attributes your missions can train first. You can change them later.</li>
-                          <li><b>Create your character.</b> The name and three priorities are enough to start. Ideal descriptions and self-ratings are optional.</li>
-                          <li><b>Practise in Today.</b> Link a real mission to one attribute. When you mark it complete, Life Pulse records verified practice evidence and attribute XP.</li>
-                          <li><b>Watch the record grow.</b> Your character sheet shows completed reps, practice XP and levels. Only verified actions count; moving a slider does not create progress.</li>
+                          <li><b>Choose three.</b> These are the first attributes the system will watch. You can change your training priorities later.</li>
+                          <li><b>Define the ideal.</b> Describe the person you are aiming to become. The target slider describes your destination, not your current score.</li>
+                          <li><b>Act in Today.</b> Pulse reads task wording and the selected life lane to infer the most relevant attribute. You can record what happened as completed or missed.</li>
+                          <li><b>Watch the dots move.</b> The current score is calculated automatically from completed and missed outcomes, repeat practice and the spread of recorded lanes. You cannot manually move it.</li>
                         </ol>
                       </details>
                     </div>
@@ -4558,13 +4558,13 @@ export default function App() {
                     <div>
                       <span className="eyebrow">YOUR CHARACTER · EVIDENCE OVER TIME</span>
                       <h3 id="future-self-title">{futureSelf.profile.displayName || 'My Future Self'}</h3>
-                      <p>Your ideal self is the direction. Your verified missions are the practice. The gap is a place to work—not a reason to judge yourself.</p>
+                      <p>Your ideal is the destination. Your current dots are calculated from the outcomes you record. Wins build evidence; missed commitments can reduce the reading. The history stays visible, so one difficult day does not erase what you built.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
                   <div className="future-self-stats">
                     <article><strong>{futureSelfXp.toLocaleString()}</strong><span>character practice XP</span></article>
-                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>verified practice records</span></article>
+                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>recorded practice outcomes</span></article>
                     <article><strong>{futureSelf.profile.activeAttributes.length}/3</strong><span>active attributes</span></article>
                   </div>
                   <div className="future-self-attribute-grid">
@@ -4595,7 +4595,7 @@ export default function App() {
                           </div>
                           <p className="future-self-vision">{attribute.idealVision || 'Add a description of the version you want to build.'}</p>
                           <details className="future-self-evidence-log">
-                            <summary>{attribute.verifiedMissions} verified practice record{attribute.verifiedMissions === 1 ? '' : 's'} · view evidence</summary>
+                            <summary>{attribute.verifiedMissions} recorded practice outcome{attribute.verifiedMissions === 1 ? '' : 's'} · view evidence</summary>
                             {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().length ? (
                               <div>
                                 {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().map(entry => (
