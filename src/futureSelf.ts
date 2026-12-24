@@ -348,17 +348,6 @@ const stageLabels = [
   'Advanced practice','High consistency','Sustained capability','Near your chosen standard','Strong evidence toward your ideal',
 ];
 
-export function classifyFutureSelfTask(textValue: string, areaValue: string): FutureSelfTaskClassification {
-  const text = typeof textValue === 'string' ? textValue.trim().toLowerCase() : '';
-  const area = typeof areaValue === 'string' ? areaValue.trim() : '';
-  const scored = attributeRules.map(rule => ({
-    attribute: rule.attribute, hits: rule.words.filter(word => text.includes(word)).length,
-  })).filter(item => item.hits > 0).sort((a, b) => b.hits - a.hits);
-  if (scored.length) {
-    const tied = scored.length > 1 && scored[0].hits === scored[1].hits;
-    const label = CHARACTER_ATTRIBUTES.find(item => item.id === scored[0].attribute)?.label || 'character development';
-    return { attribute: scored[0].attribute, confidence: scored[0].hits >= 2 && !tied ? 'clear' : 'likely', explanation: 'Task wording most strongly points to ' + label + ' development.' };
-  }
   const laneAttribute: Record<string, FutureSelfAttributeId> = {
     Learning: 'intelligence', Health: 'appearance', Finance: 'wealth',
     Relationships: 'socialAbility', Home: 'discipline', Creativity: 'intelligence', Work: 'discipline',
