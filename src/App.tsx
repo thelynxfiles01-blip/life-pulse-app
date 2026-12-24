@@ -3272,7 +3272,7 @@ export default function App() {
   };
 
   const setFutureSelfIdealTarget = (id: FutureSelfAttributeId, value: number) => {
-    const target = Math.max(0, Math.min(100, Math.round(value)));
+    const target = Math.max(5, Math.min(100, Math.round(value)));
     updateFutureSelfAttribute(id, { idealTarget: target } as Partial<FutureSelfState['profile']['attributes'][FutureSelfAttributeId]>);
   };
 
@@ -4512,16 +4512,16 @@ export default function App() {
                             </button>
                           </div>
                           <details className="future-self-personalize">
-                            <summary>{row.assessed || row.idealVision ? 'Edit your personal baseline · optional' : 'Personalize this attribute · optional'}</summary>
+                            <summary>{row.idealVision || row.idealTarget !== 100 ? 'Edit your ideal direction' : 'Define your ideal direction · optional'}</summary>
                             <label>
                               <span>WHAT DOES YOUR IDEAL {attribute.label.toUpperCase()} LOOK LIKE?</span>
                               <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Optional: describe the version of your ${attribute.label.toLowerCase()} you want to build…`} />
                             </label>
                             <label className="future-self-range">
                               <span><b>YOUR IDEAL TARGET</b><strong>{row.idealTarget}%</strong></span>
-                              <input type="range" min="0" max="100" step="5" value={row.idealTarget} style={{ '--range-progress': String(row.idealTarget) + '%' } as CSSProperties} onChange={event => setFutureSelfIdealTarget(attribute.id, Number(event.target.value))} />
+                              <input type="range" min="5" max="100" step="5" value={row.idealTarget} style={{ '--range-progress': String(row.idealTarget) + '%' } as CSSProperties} onChange={event => setFutureSelfIdealTarget(attribute.id, Number(event.target.value))} />
                               {(() => {
-                                const stage = describeFutureSelfTarget(row.idealTarget, attribute.id);
+                                const stage = describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision);
                                 return <div className="future-self-assessment-cue" role="status" aria-live="polite"><strong>{stage.label} · {row.idealTarget}%</strong><span>{stage.description}</span></div>;
                               })()}
                               <small>This slider sets your destination. Life Pulse—not you—calculates the current development dot from recorded outcomes.</small>
@@ -4545,10 +4545,9 @@ export default function App() {
                           <input type="range" min="0" max="100" value={futureSelf.profile[key]} onChange={event => updateFutureSelfProfile({ [key]: Number(event.target.value) })} />
                         </label>
                       ))}
-                      <label className="future-self-random-toggle">
-                        <input type="checkbox" checked={futureSelf.profile.randomMode} onChange={event => updateFutureSelfProfile({ randomMode: event.target.checked })} />
-                        <span><b>Random focus mode</b><small>Rotate the active character attribute after you add a mission.</small></span>
-                      </label>
+                      <div className="future-self-random-toggle">
+                        <span><b>Automatic mission interpretation</b><small>New missions are mapped from task wording and the selected life lane. You do not choose or edit the current rating.</small></span>
+                      </div>
                     </div>
                   </details>
                 </>
@@ -4589,28 +4588,28 @@ export default function App() {
                             <small>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · {attribute.activeDays} active days · {attribute.laneCount} lanes</small>
                           </div>
                           <div className="future-self-practice-level">
-                            <div><span>Verified practice level</span><strong>{attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'Not started'}</strong></div>
+                            <div><span>Recorded practice level</span><strong>{attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'Not started'}</strong></div>
                             <div className="future-self-practice-track"><i style={{ width: `${attribute.levelProgress}%` }} /></div>
                             <small>{attribute.evidenceXp} practice XP · {attribute.verifiedMissions} recorded reps</small>
                           </div>
                           <p className="future-self-vision">{attribute.idealVision || 'Add a description of the version you want to build.'}</p>
                           <details className="future-self-evidence-log">
-                            <summary>{attribute.verifiedMissions} recorded practice outcome{attribute.verifiedMissions === 1 ? '' : 's'} · view evidence</summary>
-                            {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().length ? (
-                              <div>
-                                {futureSelf.evidence.filter(entry => entry.attribute === attribute.id).slice(-8).reverse().map(entry => (
-                                  <article key={entry.id}>
-                                    <strong>{entry.description}</strong>
-                                    <span>{entry.area} · {entry.date} · {entry.source === 'challenge' ? 'Challenge' : 'Mission'}</span>
-                                    <b>+{entry.xpAwarded} practice XP</b>
-                                  </article>
-                                ))}
-                              </div>
-                            ) : <p>No completed practice has been recorded for this attribute yet. A saved intention alone does not count as completed evidence.</p>}
+                            <summary>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · view outcome ledger</summary>
+                            {(() => {
+                              const outcomes = futureSelf.outcomes.filter(entry => attribute.id === 'discipline' || entry.attribute === attribute.id).slice(-8).reverse();
+                              return outcomes.length ? <div>{outcomes.map(entry => {
+                                const xp = futureSelf.evidence.find(item => item.id === entry.id)?.xpAwarded || 0;
+                                return <article key={entry.id}>
+                                  <strong>{entry.text}</strong>
+                                  <span>{entry.area} · {entry.date} · {entry.outcome === 'did' ? 'COMPLETED' : 'MISSED'}</span>
+                                  <b>{entry.outcome === 'did' ? '+' + xp + ' practice XP' : 'Follow-through signal recorded'}</b>
+                                </article>;
+                              })}</div> : <p>No recorded outcomes yet. A saved intention alone does not count as completed evidence.</p>;
+                            })()}
                           </details>
                           <div className="future-self-range">
                             <span><b>IDEAL TARGET · YOU CHOOSE</b><strong>{attribute.idealTarget}%</strong></span>
-                            <p>{describeFutureSelfTarget(attribute.idealTarget, attribute.id).description}</p>
+                            <p>{describeFutureSelfTarget(attribute.idealTarget, attribute.id, attribute.idealVision).description}</p>
                           </div>
                         </article>
                       );
