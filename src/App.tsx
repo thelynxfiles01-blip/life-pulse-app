@@ -3313,7 +3313,7 @@ export default function App() {
     }));
     setSelectedCharacterAttribute(active[0]);
     setDailyCommitmentAttribute(active[0]);
-    setToast('Character created. Complete linked missions to build verified practice XP. Your descriptions and self-ratings can be added or changed anytime.');
+    setToast('Character created. Your ideal is saved; Pulse now calculates current dots from every recorded outcome.');
     haptic([18, 26, 18]);
   };
 
@@ -3363,15 +3363,14 @@ export default function App() {
       setToast('Write one small action you can actually practise today.');
       return;
     }
-    if (!futureSelf.profile.activeAttributes.includes(dailyCommitmentAttribute)) {
-      setToast('Choose one of your three active character attributes.');
-      return;
-    }
+    const inferred = classifyFutureSelfTask(action, '');
+    const attribute = futureSelf.profile.activeAttributes.includes(inferred.attribute) ? inferred.attribute : futureSelf.profile.activeAttributes[0];
+    setDailyCommitmentAttribute(attribute);
     setFutureSelf(current => ({
       ...current,
       dailyCommitment: {
         date: clockSnapshot.date,
-        attribute: dailyCommitmentAttribute,
+        attribute,
         action: action.slice(0, 240),
       },
       profile: { ...current.profile, updatedAt: new Date().toISOString() },
@@ -4585,7 +4584,7 @@ export default function App() {
                             <strong>DOT {attribute.stageIndex + 1}/20 · {attribute.stageLabel} · {attribute.confidence.toUpperCase()} EVIDENCE</strong>
                             <p>{attribute.stageDescription}</p>
                             <p>{attribute.nextStep}</p>
-                            <small>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · {attribute.activeDays} active days · {attribute.laneCount} lanes</small>
+                            <small>{attribute.completedPractice} completed · {attribute.missedCommitments} missed · {attribute.activeDays} active days · {attribute.breadthDays} multi-lane days · {attribute.laneCount} lanes</small>
                           </div>
                           <div className="future-self-practice-level">
                             <div><span>Recorded practice level</span><strong>{attribute.attributeLevel ? `Level ${attribute.attributeLevel}` : 'Not started'}</strong></div>
@@ -4634,12 +4633,11 @@ export default function App() {
                     </div>
                   </div>
                   <div className="future-self-commitment-form">
-                    <label>
-                      <span>ATTRIBUTE TO PRACTISE</span>
-                      <select value={dailyCommitmentAttribute} onChange={event => setDailyCommitmentAttribute(event.target.value as FutureSelfAttributeId)}>
-                        {futureSelf.profile.activeAttributes.map(id => <option value={id} key={id}>{CHARACTER_ATTRIBUTES.find(item => item.id === id)?.label}</option>)}
-                      </select>
-                    </label>
+                    <div className="future-self-auto-read">
+                      <span>AUTO-READ · PRACTICE FOCUS</span>
+                      <strong>{CHARACTER_ATTRIBUTES.find(item => item.id === classifyFutureSelfTask(dailyCommitmentDraft, '').attribute)?.label || 'Discipline'}</strong>
+                      <small>Inferred from the practice you describe.</small>
+                    </div>
                     <label>
                       <span>TODAY'S SMALL PRACTICE</span>
                       <input value={dailyCommitmentDraft} maxLength={240} onChange={event => setDailyCommitmentDraft(event.target.value)} placeholder={CHARACTER_ATTRIBUTES.find(item => item.id === dailyCommitmentAttribute)?.mission} />
