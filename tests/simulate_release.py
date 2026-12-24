@@ -447,7 +447,7 @@ def main():
           and "future-self-personalize" in APP
           and "future-self-optional-settings" in APP
           and "future-self-quick-create" in APP
-          and APP.index("Create my character") < APP.index("future-self-attribute-editor")
+          and APP.index("Save my character blueprint") < APP.index("future-self-attribute-editor")
           and "missingAssessment" not in character_save and "missingVision" not in character_save
           and "sameDayForAttribute < 2" in FUTURE_SELF
           and "share('character')" in APP and "environment-reset-panel" in APP,
