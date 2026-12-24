@@ -425,26 +425,6 @@ export function recordFutureSelfEvidence(
   });
 }
 
-export function getFutureSelfAttributeProgress(stateValue: FutureSelfState): FutureSelfAttributeProgress[] {
-  const state = normalizeFutureSelfState(stateValue);
-  return CHARACTER_ATTRIBUTES.map(definition => {
-    const profile = state.profile.attributes[definition.id];
-    const evidence = state.evidence.filter(item => item.attribute === definition.id);
-    const evidenceXp = evidence.reduce((sum, item) => sum + item.xpAwarded, 0);
-    return {
-      ...definition,
-      startingAssessment: profile.startingAssessment,
-      currentAssessment: profile.currentAssessment,
-      assessed: profile.assessed,
-      idealVision: profile.idealVision,
-      verifiedMissions: evidence.length,
-      evidenceXp,
-      lastEvidenceDate: evidence.reduce<string | null>((latest, item) => !latest || item.date > latest ? item.date : latest, null),
-      attributeLevel: evidenceXp > 0 ? Math.floor(evidenceXp / 100) + 1 : 0,
-      levelProgress: evidenceXp % 100,
-    };
-  });
-}
 
 export function mergeFutureSelfStates(remoteValue: unknown, localValue: unknown): FutureSelfState {
   const remote = normalizeFutureSelfState(remoteValue);
