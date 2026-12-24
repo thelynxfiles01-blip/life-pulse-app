@@ -2074,18 +2074,16 @@ export default function App() {
     }));
     triggerVisualPulse();
     if (outcome === 'did') {
-      if (task.developmentAttribute) {
-        setFutureSelf(current => recordFutureSelfEvidence(current, {
-          id: `mission:${task.id}`,
-          attribute: task.developmentAttribute!,
-          source: 'mission',
-          description: task.text,
-          area: task.area,
-          date: outcomeClock.date,
-          recordedAt: outcomeAt.toISOString(),
-          baseXp: task.priority === 'high' ? 20 : task.priority === 'medium' ? 15 : 10,
-        }));
-      }
+      setFutureSelf(current => recordFutureSelfEvidence(current, {
+        id: `mission:${task.id}`,
+        attribute: developmentAttribute,
+        source: 'mission',
+        description: task.text,
+        area: task.area,
+        date: outcomeClock.date,
+        recordedAt: outcomeAt.toISOString(),
+        baseXp: task.priority === 'high' ? 20 : task.priority === 'medium' ? 15 : 10,
+      }));
       const earned = updateXpLedger(current => current.rewardedTaskIds.includes(task.id)
         ? current
         : { ...current, total: current.total + XP_PER_COMPLETED_MOVE, rewardedTaskIds: [...current.rewardedTaskIds, task.id] });
