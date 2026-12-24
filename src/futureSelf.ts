@@ -349,7 +349,7 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLan
   const misses = records.length - wins;
   const missedPatterns = new Map<string, { text: string; count: number }>();
   records.filter(item => item.outcome === 'missed').forEach(item => {
-    const key = item.text.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+    const key = item.text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     if (key.length < 5) return;
     const current = missedPatterns.get(key) || { text: item.text, count: 0 };
     current.count += 1;
