@@ -96,6 +96,8 @@ export type FutureSelfAttributeProgress = {
   missedCommitments: number;
   activeDays: number;
   laneCount: number;
+  breadthDays: number;
+  stagesToTarget: number;
   idealTarget: number;
 };
 
@@ -339,14 +341,21 @@ export function describeFutureSelfTarget(value: number, attribute: FutureSelfAtt
   return { label, description: 'IDEAL DOT ' + (dotIndex + 1) + '/20 · ' + label + '. This is the destination you chose for ' + attributeFocus[attribute] + ': “' + direction.slice(0, 150) + '”. This slider sets the goal only; Life Pulse calculates your current dot from outcomes.' };
 }
 
-function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[]) {
+function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[], includeLaneBreadth = false) {
   const records = outcomes.filter(item => item.outcome === 'did' || item.outcome === 'missed');
   const wins = records.filter(item => item.outcome === 'did').length;
   const misses = records.length - wins;
   const activeDays = new Set(records.map(item => item.date)).size;
   const laneCount = new Set(records.map(item => item.area)).size;
+  const lanesByDay = new Map<string, Set<string>>();
+  records.forEach(item => {
+    const lanes = lanesByDay.get(item.date) || new Set<string>();
+    lanes.add(item.area);
+    lanesByDay.set(item.date, lanes);
+  });
+  const breadthDays = [...lanesByDay.values()].filter(lanes => lanes.size >= 2).length;
   const confidence = records.length === 0 ? 'none' as const : records.length < 3 ? 'early' as const : records.length < 8 || activeDays < 4 ? 'forming' as const : records.length >= 15 && activeDays >= 8 ? 'strong' as const : 'forming' as const;
-  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, confidence, stageIndex: 0 };
+  if (!wins) return { score: 0, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: 0 };
   const dates = [...new Set(records.map(item => item.date))].sort();
   const recentDates = new Set(dates.slice(-14));
   const recent = records.filter(item => recentDates.has(item.date));
@@ -355,10 +364,10 @@ function calculateAttributeScore(outcomes: FutureSelfOutcomeRecord[]) {
   const blendedReliability = longRate * 0.45 + recentRate * 0.55;
   const practiceDepth = 100 * (1 - Math.exp(-wins / 24));
   const cadenceFactor = 0.86 + 0.14 * Math.min(1, activeDays / 16);
-  // Lane breadth is a small corroborating signal, never a requirement to cover all seven lanes.
-  const laneFactor = 0.92 + 0.08 * Math.min(1, laneCount / 4);
+  // Multi-lane days are a small corroborating signal for Discipline only, never a requirement to cover all seven lanes.
+  const laneFactor = includeLaneBreadth ? 0.90 + 0.10 * Math.min(1, breadthDays / 8) : 1;
   const score = Math.max(0, Math.min(100, Math.round(practiceDepth * (0.55 + 0.45 * blendedReliability) * cadenceFactor * laneFactor)));
-  return { score, wins, misses, activeDays, laneCount, confidence, stageIndex: Math.min(19, Math.floor(score / 5)) };
+  return { score, wins, misses, activeDays, laneCount, breadthDays, confidence, stageIndex: Math.min(19, Math.floor(score / 5)) };
 }
 
 export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, observationValues: FutureSelfObservationInput[] = []): FutureSelfAttributeProgress[] {
@@ -374,17 +383,19 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, obse
   return CHARACTER_ATTRIBUTES.map(definition => {
     const profile = state.profile.attributes[definition.id];
     const relevant = definition.id === 'discipline' ? allOutcomes : allOutcomes.filter(item => item.attribute === definition.id);
-    const scored = calculateAttributeScore(relevant);
+    const scored = calculateAttributeScore(relevant, definition.id === 'discipline');
     const evidence = state.evidence.filter(item => item.attribute === definition.id);
     const evidenceXp = evidence.reduce((sum, item) => sum + item.xpAwarded, 0);
     const idealVision = profile.idealVision.trim() || ('Build ' + attributeFocus[definition.id] + ' in a way that is meaningful and sustainable for you.');
+    const targetDotIndex = Math.max(0, Math.min(19, Math.ceil(profile.idealTarget / 5) - 1));
+    const stagesToTarget = Math.max(0, targetDotIndex - scored.stageIndex);
     let stageDescription: string;
     if (!scored.wins) {
       stageDescription = scored.misses
         ? 'Your record currently contains ' + scored.misses + ' missed commitment(s) and no completed practice in this area. The current dot stays at the starting point until completed action provides positive evidence.'
         : 'No completed ' + attributeFocus[definition.id] + ' practice has been recorded yet. Your destination is saved; the current dot moves only when real outcomes provide evidence.';
     } else {
-      stageDescription = 'At dot ' + (scored.stageIndex + 1) + ' of 20: ' + stageLabels[scored.stageIndex] + '. ' + scored.wins + ' completed and ' + scored.misses + ' missed relevant commitments across ' + scored.activeDays + ' active days and ' + scored.laneCount + ' life lanes. Compared with your chosen direction: “' + idealVision.slice(0, 150) + '”.';
+      stageDescription = 'At current dot ' + (scored.stageIndex + 1) + ' of 20: ' + stageLabels[scored.stageIndex] + '. Your chosen target is ideal dot ' + (targetDotIndex + 1) + ' of 20 (' + profile.idealTarget + '%). ' + (stagesToTarget ? stagesToTarget + ' stage(s) remain toward that target.' : 'Your current evidence has reached the selected target stage.') + ' Your record has ' + scored.wins + ' completed and ' + scored.misses + ' missed relevant commitments across ' + scored.activeDays + ' active days, ' + scored.breadthDays + ' multi-lane days and ' + scored.laneCount + ' life lanes. Direction: “' + idealVision.slice(0, 150) + '”.';
     }
     const nextStep = scored.score >= 100
       ? 'Your recorded practice has reached the full scale for this model. Keep applying ' + attributeFocus[definition.id] + ' in real situations; human growth is never finished.'
@@ -396,7 +407,7 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, obse
       attributeLevel: evidenceXp > 0 ? Math.floor(evidenceXp / 100) + 1 : 0, levelProgress: evidenceXp % 100,
       developmentScore: scored.score, stageIndex: scored.stageIndex, stageLabel: stageLabels[scored.stageIndex],
       stageDescription, nextStep, confidence: scored.confidence, completedPractice: scored.wins, missedCommitments: scored.misses,
-      activeDays: scored.activeDays, laneCount: scored.laneCount,
+      activeDays: scored.activeDays, laneCount: scored.laneCount, breadthDays: scored.breadthDays, stagesToTarget,
     };
   });
 }
