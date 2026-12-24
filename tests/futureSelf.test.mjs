@@ -112,4 +112,17 @@ assert.ok(afterSetback.laneCount >= 1, 'the reading includes the life-lane evide
 const noActionRating = getFutureSelfAttributeProgress(createFutureSelfState()).find(item => item.id === 'wealth');
 assert.equal(noActionRating.developmentScore, 0, 'saving an intention or choosing an ideal does not create current progress');
 assert.equal(noActionRating.confidence, 'none');
+assert.equal(afterSetback.repeatedMissCount, 5, 'repeated misses are identified as a specific friction pattern');
+assert.match(afterSetback.repeatedMissPattern || '', /Skipped the planned applied coding practice/);
+assert.ok(afterSetback.stagesToTarget > 0, 'the current dot is compared with the user's chosen ideal dot');
+assert.equal(afterSetback.breadthDays, 0, 'single-lane practice is not represented as multi-lane spread');
+
+let breadthState = createFutureSelfState();
+breadthState = recordFutureSelfOutcome(breadthState, { id: 'breadth-a', text: 'Study', attribute: 'intelligence', area: 'Learning', priority: 'medium', outcome: 'did', date: '2026-12-01', recordedAt: '2026-12-01T09:00:00.000Z' });
+breadthState = recordFutureSelfOutcome(breadthState, { id: 'breadth-b', text: 'Exercise', attribute: 'appearance', area: 'Health', priority: 'medium', outcome: 'did', date: '2026-12-01', recordedAt: '2026-12-01T10:00:00.000Z' });
+breadthState = recordFutureSelfOutcome(breadthState, { id: 'breadth-c', text: 'Budget', attribute: 'wealth', area: 'Finance', priority: 'medium', outcome: 'did', date: '2026-12-02', recordedAt: '2026-12-02T09:00:00.000Z' });
+const disciplineBreadth = getFutureSelfAttributeProgress(breadthState).find(item => item.id === 'discipline');
+assert.equal(disciplineBreadth.breadthDays, 1, 'Discipline sees days with multiple distinct life lanes');
+assert.ok(disciplineBreadth.developmentScore > 0);
+
 console.log('PASS  future-self profile, attribute evidence, anti-farming cap, challenge meaning and safe merge rules');
