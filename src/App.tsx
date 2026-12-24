@@ -4521,7 +4521,7 @@ export default function App() {
                             </button>
                           </div>
                           <details className="future-self-personalize" open>
-                            <summary>{row.idealVision || row.idealTarget !== 100 ? 'Edit your ideal direction' : 'Define your ideal direction · optional'}</summary>
+                            <summary>{row.idealVision || row.idealTarget !== 100 ? 'Edit your ideal direction' : 'Define your ideal direction · required'}</summary>
                             <label>
                               <span>DEFINE YOUR IDEAL {attribute.label.toUpperCase()} *</span>
                               <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe what the highest version of your ${attribute.label.toLowerCase()} looks like in real life…`} />
@@ -4572,7 +4572,7 @@ export default function App() {
                   </div>
                   <div className="future-self-stats">
                     <article><strong>{futureSelfXp.toLocaleString()}</strong><span>character practice XP</span></article>
-                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>recorded practice outcomes</span></article>
+                    <article><strong>{futureSelfVerifiedMissions.toLocaleString()}</strong><span>completed practice reps</span></article>
                     <article><strong>{futureSelf.profile.activeAttributes.length}/3</strong><span>active attributes</span></article>
                   </div>
                   <div className="future-self-attribute-grid">
