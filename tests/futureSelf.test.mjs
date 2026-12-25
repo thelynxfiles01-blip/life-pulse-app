@@ -105,7 +105,7 @@ firstSignalState = recordFutureSelfOutcome(firstSignalState, {
 const firstSignal = getFutureSelfAttributeProgress(firstSignalState).find(item => item.id === 'intelligence');
 assert.equal(firstSignal.completedPractice, 1, 'one completed learning action is counted as real evidence');
 assert.equal(firstSignal.stageIndex, 0, 'one action is not enough to advance a full 20-stage dot');
-assert.equal(firstSignal.stageLabel, 'Early evidence', 'the first stage is not misleadingly labelled blueprint only after a completed action');
+assert.equal(firstSignal.stageLabel, 'Starting stage', 'the first stage is named accurately while the separate confidence badge communicates early evidence');
 assert.match(firstSignal.stageDescription, /One completed action is now recorded/);
 assert.match(firstSignal.stageDescription, /dot stays at 1\/20 until repeatable practice/);
 assert.doesNotMatch(firstSignal.stageDescription, /No completed learning or applied-skill practice is recorded yet/);
