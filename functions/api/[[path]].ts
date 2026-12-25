@@ -502,13 +502,13 @@ function sanitizeExpertOutput(raw: string): string {
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>');
   text = text
-    .replace(/<(think|analysis|reasoning|scratchpad)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, ' ')
-    .replace(/<(think|analysis|reasoning|scratchpad)\\b[^>]*>[\\s\\S]*$/gi, ' ')
-    .replace(/<\\/?(?:think|analysis|reasoning|scratchpad)\\b[^>]*>/gi, ' ')
-    .replace(/<\\|[^|>]+\\|>/g, ' ')
-    .replace(/^\\s*(?:assistant|final)\\s*[:：]\\s*/i, '')
-    .replace(/[ \\t]+\\n/g, '\\n')
-    .replace(/\\n{3,}/g, '\\n\\n')
+    .replace(/<(think|analysis|reasoning|scratchpad)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<(think|analysis|reasoning|scratchpad)\b[^>]*>[\s\S]*$/gi, ' ')
+    .replace(/<\/?(?:think|analysis|reasoning|scratchpad)\b[^>]*>/gi, ' ')
+    .replace(/<\|[^|>]+\|>/g, ' ')
+    .replace(/^\s*(?:assistant|final)\s*[:：]\s*/i, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
   return text;
 }
