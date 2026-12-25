@@ -1646,3 +1646,42 @@ html {
 .future-self-auto-read small { color: #9bb4c0; font-size: 11px; line-height: 1.35; }
 @media (max-width: 760px) { .future-self-dot-track { gap: 3px; } .future-self-dot-track i { height: 8px; } }
 @media (prefers-reduced-motion: reduce) { .future-self-dot-track i { transition: none; } .future-self-dot-track i.current { transform: none; } }
+
+
+/* Outcome-first storytelling: show the visitor what changes, not only how the engine works. */
+.lp-outcome-story { padding-top: clamp(42px, 6vw, 76px); padding-bottom: clamp(42px, 6vw, 76px); }
+.lp-outcome-story-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.lp-outcome-story-grid article { display:flex; gap:14px; min-width:0; padding:22px; border:1px solid rgba(150,190,207,.16); border-radius:22px; background:linear-gradient(145deg,rgba(15,36,51,.88),rgba(8,22,35,.78)); }
+.lp-outcome-number { display:grid; place-items:center; flex:0 0 38px; width:38px; height:38px; border:1px solid rgba(92,230,178,.25); border-radius:13px; color:#8debc8; font-weight:850; }
+.lp-outcome-story-grid article div { display:grid; gap:8px; }
+.lp-outcome-story-grid b,.lp-future-self-example-heading span,.lp-premium-example-top span { color:#83e8c2; font-size:11px; letter-spacing:.12em; text-transform:uppercase; }
+.lp-outcome-story-grid strong { color:#effaf7; font-size:17px; line-height:1.35; }
+.lp-outcome-story-grid p,.lp-outcome-footnote { margin:0; color:#a8bdc7; font-size:14px; line-height:1.65; }
+.lp-outcome-footnote { margin-top:18px; text-align:center; }
+.lp-future-self-example,.lp-premium-example { margin:26px 0; padding:clamp(18px,3vw,28px); border:1px solid rgba(92,230,178,.2); border-radius:24px; background:linear-gradient(145deg,rgba(13,39,47,.78),rgba(8,22,35,.9)); }
+.lp-future-self-example-heading,.lp-premium-example-top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.lp-future-self-example-heading b { color:#f0faf6; font-size:17px; }
+.lp-future-self-example-flow { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); align-items:stretch; gap:12px; }
+.lp-future-self-example-flow article,.lp-premium-options article { min-width:0; padding:16px; border:1px solid rgba(150,190,207,.15); border-radius:17px; background:rgba(3,15,26,.55); }
+.lp-future-self-example-flow small,.lp-premium-options small { display:block; margin-bottom:10px; color:#82d9c0; font-size:10px; font-weight:850; letter-spacing:.12em; }
+.lp-future-self-example-flow strong { display:block; color:#e7f2f1; font-size:14px; line-height:1.55; }
+.lp-future-self-example-flow > span { align-self:center; color:#79dfbd; font-size:22px; }
+.lp-future-self-example > p,.lp-premium-example > p { margin:16px 0 0; color:#9fb5c1; font-size:12px; line-height:1.65; }
+.lp-premium-example-top b { color:#c6b4f4; font-size:10px; letter-spacing:.1em; }
+.lp-premium-example h3 { margin:0 0 16px; color:#f1f7fa; font-size:clamp(20px,2.4vw,27px); line-height:1.25; }
+.lp-premium-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.lp-premium-options strong { color:#f0f6f8; font-size:17px; }
+.lp-premium-options p { margin:8px 0 0; color:#a9bdc8; font-size:13px; line-height:1.55; }
+.lp-premium-review { margin-top:14px; padding:17px; border-radius:17px; background:rgba(122,96,181,.09); border:1px solid rgba(168,137,247,.2); }
+.lp-premium-review > span { color:#c6b8f1; font-size:10px; font-weight:850; letter-spacing:.12em; }
+.lp-premium-review ul { display:grid; gap:9px; margin:12px 0 0; padding-left:19px; color:#c4d0d8; font-size:13px; line-height:1.6; }
+.lp-premium-review b { color:#f1eaff; }
+@media(max-width:760px) {
+  .lp-outcome-story-grid { grid-template-columns:1fr; }
+  .lp-outcome-story-grid article { padding:18px; }
+  .lp-future-self-example-flow { grid-template-columns:1fr; }
+  .lp-future-self-example-flow > span { justify-self:center; transform:rotate(90deg); }
+  .lp-future-self-example-heading,.lp-premium-example-top { align-items:flex-start; flex-direction:column; }
+  .lp-premium-options { grid-template-columns:1fr; }
+  .lp-future-self-example,.lp-premium-example { border-radius:19px; }
+}
