@@ -4526,12 +4526,12 @@ export default function App() {
                           <details className="future-self-personalize" open={attribute.id === futureSelf.profile.activeAttributes[0]}>
                             <summary>{row.idealVision ? 'Edit your ideal direction' : 'Describe your ideal ' + attribute.label.toLowerCase() + ' · required'}</summary>
                             <label>
-                              <span>WHAT WOULD THIS LOOK LIKE IN REAL LIFE?</span>
+                              <span>DEFINE YOUR IDEAL {attribute.label.toUpperCase()} *</span>
                               <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`For example: the everyday habits, skills or choices that would make you proud of your ${attribute.label.toLowerCase()}…`} />
                             </label>
                             {row.idealVision.trim() ? (
                               <label className="future-self-range">
-                                <span><b>SET YOUR IDEAL DESTINATION</b><strong>{row.idealTarget}%</strong></span>
+                                <span><b>YOUR IDEAL TARGET · SET YOUR DESTINATION</b><strong>{row.idealTarget}%</strong></span>
                                 <input type="range" min="5" max="100" step="5" value={row.idealTarget} style={{ '--range-progress': String(row.idealTarget) + '%' } as CSSProperties} onChange={event => setFutureSelfIdealTarget(attribute.id, Number(event.target.value))} />
                                 {(() => {
                                   const stage = describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision);
