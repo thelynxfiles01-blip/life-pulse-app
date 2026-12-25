@@ -95,6 +95,21 @@ assert.match(describeFutureSelfTarget(5, 'wealth', 'Build a commercially valuabl
 assert.doesNotMatch(describeFutureSelfTarget(100, 'wealth').description, /recorded practice provides strong evidence/);
 assert.match(describeFutureSelfTarget(10, 'wealth').description, /IDEAL DOT 2\/20/);
 
+let firstSignalState = createFutureSelfState();
+firstSignalState.profile.attributes.intelligence.idealVision = 'I keep learning and make thoughtful decisions using evidence.';
+firstSignalState = recordFutureSelfOutcome(firstSignalState, {
+  id: 'first-learning-action', text: 'Read one interview preparation guide and write three useful notes',
+  attribute: 'intelligence', area: 'Learning', priority: 'medium', outcome: 'did',
+  date: '2026-12-25', recordedAt: '2026-12-25T10:00:00.000Z',
+});
+const firstSignal = getFutureSelfAttributeProgress(firstSignalState).find(item => item.id === 'intelligence');
+assert.equal(firstSignal.completedPractice, 1, 'one completed learning action is counted as real evidence');
+assert.equal(firstSignal.stageIndex, 0, 'one action is not enough to advance a full 20-stage dot');
+assert.equal(firstSignal.stageLabel, 'Early evidence', 'the first stage is not misleadingly labelled blueprint only after a completed action');
+assert.match(firstSignal.stageDescription, /One completed action is now recorded/);
+assert.match(firstSignal.stageDescription, /dot stays at 1\/20 until repeatable practice/);
+assert.doesNotMatch(firstSignal.stageDescription, /No completed learning or applied-skill practice is recorded yet/);
+
 let ratingState = createFutureSelfState();
 ratingState.profile.attributes.intelligence.idealVision = 'Build deep technical skill and solve useful problems.';
 for (let index = 0; index < 15; index += 1) {
