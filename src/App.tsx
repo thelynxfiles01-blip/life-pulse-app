@@ -4506,7 +4506,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">YOUR FIRST THREE PRIORITIES</span>
                       <strong>{futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(attribute => attribute.id === id)?.label).filter(Boolean).join(' · ') || 'Choose three below'}</strong>
-                      <small>{futureSelfBlueprintDescriptionCount}/5 ideals described. Start with one area; you can complete the rest when you are ready. Nothing here is a current score.</small>
+                      <small>{futureSelfBlueprintDescriptionCount}/5 ideals described. Describe all five before saving your blueprint. Your draft saves as you go, so you can finish later. Nothing here is a current score.</small>
                     </div>
                     <button className="primary" type="button" onClick={saveFutureSelfCharacter} disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}>Save my character blueprint <Sparkles size={17}/></button>
                   </div>
