@@ -238,7 +238,7 @@ export default function LandingPage() {
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
             <h1>Do what matters. <span>Feel the progress. Become who you meant to be.</span></h1>
-            <p className="lp-hero-lede">You know that feeling when one important thing finally gets done—and the day feels lighter? Life Pulse helps you find that next move, keep the proof of what you actually did, and turn small follow-through into a future you can recognise. No perfect routine. No backlog waiting to punish you.</p>
+            <p className="lp-hero-lede">You know that feeling when one important thing finally gets done—and the day feels lighter? Life Pulse helps you find that next move, keep the proof of what you actually did, and turn small follow-through into a future you can recognise. See what is changing—and catch the patterns that could keep another year looking like the last. No perfect routine. No backlog waiting to punish you.</p>
             <div className="lp-hero-actions">
               <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Make my first move <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
@@ -517,7 +517,7 @@ export default function LandingPage() {
                 <li><CheckCircle2 size={16} /> Editable seven-day Strategy Lab experiment</li>
                 <li><CheckCircle2 size={16} /> Replay and Monthly Direction Review from real records</li>
               </ul>
-              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium <ArrowRight size={16} /></a>
+              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium · {monthlyPrice}/mo <ArrowRight size={16} /></a>
               <small className="lp-price-disclaimer">Recurring subscription. Cancel or manage billing through the secure customer portal. AI requests have usage limits.</small>
             </article>
           </div>
