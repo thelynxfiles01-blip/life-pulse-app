@@ -491,6 +491,27 @@ function hasPremiumAccess(entitlement: Entitlement | null, now = Date.now()) {
 type AIProviderName = 'Groq' | 'GonkaRouter';
 type AIProviderAttempt = { provider: AIProviderName; model: string; inputTokens: number; outputTokens: number };
 type AIProviderResult = { text: string; inputTokens: number; outputTokens: number; provider: AIProviderName; model: string; providerAttempts: AIProviderAttempt[] };
+
+// Never expose provider-internal reasoning or control tokens to a visitor.
+// Some reasoning models return tagged analysis in message.content rather than
+// separating it into a private field, so sanitize at the server boundary.
+function sanitizeExpertOutput(raw: string): string {
+  let text = raw
+    .replace(/&amp;lt;/gi, '&lt;')
+    .replace(/&amp;gt;/gi, '&gt;')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+  text = text
+    .replace(/<(think|analysis|reasoning|scratchpad)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, ' ')
+    .replace(/<(think|analysis|reasoning|scratchpad)\\b[^>]*>[\\s\\S]*$/gi, ' ')
+    .replace(/<\\/?(?:think|analysis|reasoning|scratchpad)\\b[^>]*>/gi, ' ')
+    .replace(/<\\|[^|>]+\\|>/g, ' ')
+    .replace(/^\\s*(?:assistant|final)\\s*[:：]\\s*/i, '')
+    .replace(/[ \\t]+\\n/g, '\\n')
+    .replace(/\\n{3,}/g, '\\n\\n')
+    .trim();
+  return text;
+}
 class AIProviderError extends Error {
   retryable: boolean;
   providerAttempts: AIProviderAttempt[];
@@ -541,7 +562,7 @@ async function callOpenAICompatible(provider: 'Groq' | 'GonkaRouter', endpoint: 
       outputTokens: data.usage?.completion_tokens ?? maxTokens,
     }]);
   }
-  const text = data.choices?.[0]?.message?.content?.trim();
+  const rawText = data.choices?.[0]?.message?.content || '';\n  const text = sanitizeExpertOutput(rawText);
   if (!text) throw new AIProviderError(`${provider} returned an empty response.`, true, [{
     provider,
     model,
@@ -1619,7 +1640,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const subject = user ? `user:${user.uid}` : `guest:${(await sha256Hex(ip)).slice(0, 48)}`;
     const { system, prompt } = expertPrompt(input, deep);
     if (!env.GROQ_API_KEY?.trim() && !env.GONKAROUTER_API_KEY?.trim()) return error('AI is not configured. Your local Life Pulse plan remains available.', 503);
-    const maxTokens = deep ? toNum(env.AI_MAX_OUTPUT_TOKENS_PREMIUM, 500) : toNum(env.AI_MAX_OUTPUT_TOKENS_FREE, 250);
+    // Reasoning-capable models may spend part of the output budget on hidden reasoning.\n    // Keep enough room for a complete visitor-facing answer even if env values are lower.\n    const maxTokens = deep\n      ? Math.max(800, toNum(env.AI_MAX_OUTPUT_TOKENS_PREMIUM, 800))\n      : Math.max(500, toNum(env.AI_MAX_OUTPUT_TOKENS_FREE, 500));
     const limit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_REQUESTS, 12) : toNum(env.AI_USER_DAILY_FREE_REQUESTS, 3)) : toNum(env.AI_GUEST_DAILY_REQUESTS, 2);
     const tokenLimit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_TOKENS, 15000) : toNum(env.AI_USER_DAILY_FREE_TOKENS, 5000)) : toNum(env.AI_GUEST_DAILY_TOKENS, 2500);
     try {
