@@ -699,7 +699,7 @@ export function getFutureSelfAttributeProgress(stateValue: FutureSelfState, obse
       idealVision: profile.idealVision, idealTarget: profile.idealTarget, verifiedMissions: evidence.length, evidenceXp,
       lastEvidenceDate: evidence.reduce<string | null>((latest, item) => !latest || item.date > latest ? item.date : latest, null),
       attributeLevel: evidenceXp > 0 ? Math.floor(evidenceXp / 100) + 1 : 0, levelProgress: evidenceXp % 100,
-      developmentScore: scored.score, stageIndex: scored.stageIndex, stageLabel: scored.stageIndex === 0 && scored.wins > 0 ? 'Early evidence' : stageLabels[scored.stageIndex],
+      developmentScore: scored.score, stageIndex: scored.stageIndex, stageLabel: scored.stageIndex === 0 && scored.wins > 0 ? 'Starting stage' : stageLabels[scored.stageIndex],
       stageDescription, nextStep, confidence: scored.confidence, completedPractice: scored.wins, missedCommitments: scored.misses,
       activeDays: scored.activeDays, laneCount: scored.laneCount, breadthDays: scored.breadthDays, stagesToTarget,
       repeatedMissPattern: scored.repeatedMissPattern, repeatedMissCount: scored.repeatedMissCount,
