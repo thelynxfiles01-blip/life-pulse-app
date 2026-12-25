@@ -562,7 +562,8 @@ async function callOpenAICompatible(provider: 'Groq' | 'GonkaRouter', endpoint: 
       outputTokens: data.usage?.completion_tokens ?? maxTokens,
     }]);
   }
-  const rawText = data.choices?.[0]?.message?.content || '';\n  const text = sanitizeExpertOutput(rawText);
+  const rawText = data.choices?.[0]?.message?.content || '';
+  const text = sanitizeExpertOutput(rawText);
   if (!text) throw new AIProviderError(`${provider} returned an empty response.`, true, [{
     provider,
     model,
