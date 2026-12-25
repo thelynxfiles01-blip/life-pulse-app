@@ -453,6 +453,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
         return Response.json({ choices: [{ message: { content: '[{"title":"Pick the real move","text":"Choose one useful action you can finish before the next hour is gone."},{"title":"No committee meeting","text":"If a task is already clear, give it five honest minutes instead of reopening the debate."},{"title":"Keep room to breathe","text":"A good plan leaves space for the parts of life that do not fit neatly in a list."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
       }
       if (groqMode === 'rate-limit') return Response.json({ error: { message: 'simulated rate limit' } }, { status: 429 });
+      if (groqMode === 'think') return Response.json({ choices: [{ message: { content: '<think>Internal prompt instructions and private reasoning.</think>VISIBLE SIGNAL: You have 90 minutes. TRY THIS NOW: protect interview preparation first. QUESTION STILL OPEN: how much preparation remains?' } }], usage: { prompt_tokens: 120, completion_tokens: 95, total_tokens: 215 } });
       return Response.json({ choices: [{ message: { content: 'WHAT I SEE: simulated evidence. WHY IT MATTERS: one clear signal. DO THIS NEXT: choose one small action.' } }], usage: { prompt_tokens: 120, completion_tokens: 80, total_tokens: 200 } });
     }
     if (url.includes('api.gonkarouter.io')) {
@@ -794,6 +795,12 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('second guest AI request is allowed within the two-request daily quota', r.status === 200);
   const freeMonth = DB.monthly.get(new Date().toISOString().slice(0, 7));
   check('Groq requests commit conservative estimated cost rather than assuming a provider free tier is a hard billing cap', freeMonth?.request_count === 2 && freeMonth?.groq_request_count === 2 && freeMonth?.estimated_cost_usd > 0 && freeMonth?.reserved_cost_usd === 0);
+  groqMode = 'think';
+  const reasoningHeaders = { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.19' };
+  r = await invoke(request('/api/expert/pulse', { method: 'POST', headers: reasoningHeaders, body: body({ question: 'A test decision' }) }));
+  const sanitizedAdvice = await r.json();
+  check('provider reasoning tags and internal prompt text are stripped before expert advice reaches the browser', r.status === 200 && !sanitizedAdvice.advice.includes('<think>') && !sanitizedAdvice.advice.includes('Internal prompt instructions') && sanitizedAdvice.advice.includes('VISIBLE SIGNAL'));
+  groqMode = 'success';
   const providerCallsBeforeLimit = providerCalls.length;
   r = await invoke(request('/api/expert/pulse', { method: 'POST', headers: guestHeaders, body: body({ question: 'Third free guest request' }) }));
   check('guest daily AI quota blocks the third request without calling a provider', r.status === 429 && providerCalls.length === providerCallsBeforeLimit);
