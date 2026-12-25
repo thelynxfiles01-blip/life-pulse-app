@@ -4474,7 +4474,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">FUTURE SELF · CHARACTER BLUEPRINT</span>
                       <h3 id="future-self-title">Design the person you're deliberately becoming.</h3>
-                      <p>Define your ideal for all five attributes, then choose the three you want to train first. Your ideal descriptions set the destination; the Pulse Engine calculates current dots from recorded outcomes, repeated practice and lane evidence. The readings can move forward or backward.</p>
+                      <p>Picture the person you want to become in everyday life—not a perfect version, just a direction that matters to you. Start with one of the five areas below. Your words set the destination; the current progress only changes when you record what actually happened.</p>
                     </div>
                     <div className="future-self-avatar" aria-hidden="true"><span className="future-self-avatar-head" /><span className="future-self-avatar-body" /></div>
                   </div>
@@ -4484,15 +4484,20 @@ export default function App() {
                       <input value={futureSelf.profile.displayName} maxLength={60} onChange={event => updateFutureSelfProfile({ displayName: event.target.value })} placeholder="My Future Self" />
                     </label>
                     <div className="future-self-setup-note">
-                      <strong>Pick your first three training priorities.</strong>
-                      <span>Three training priorities are preselected. Describe all five ideal attributes; the current ratings are calculated automatically.</span>
+                      <strong>Choose where you want to grow first.</strong>
+                      <span>Three starting priorities are suggested, not a verdict about you. Keep or change them—choose exactly three areas to focus on first.</span>
+                      <div className="future-self-human-example">
+                        <span>ONE EXAMPLE · DISCIPLINE</span>
+                        <strong>"I keep the important promises I make to myself, even when the day gets inconvenient."</strong>
+                        <p>A real practice could be putting your phone away and studying for 25 minutes. Mark what happened honestly. A saved plan alone does not move your current dot.</p>
+                      </div>
                       <details className="future-self-how-it-works">
-                        <summary>How this character sheet works</summary>
+                        <summary>How progress is worked out</summary>
                         <ol>
-                          <li><b>Choose three.</b> These are the first attributes the system will watch. You can change your training priorities later.</li>
-                          <li><b>Define the ideal.</b> Describe the person you are aiming to become. The target slider describes your destination, not your current score.</li>
-                          <li><b>Act in Today.</b> Pulse reads task wording and the selected life lane to infer the most relevant attribute. You can record what happened as completed or missed.</li>
-                          <li><b>Watch the dots move.</b> The current score is calculated automatically from completed and missed outcomes, repeat practice and the spread of recorded lanes. You cannot manually move it.</li>
+                          <li><b>Choose three.</b> Pick the areas you want to practise first. These are priorities, not a ranking of your worth.</li>
+                          <li><b>Describe your ideal.</b> Use your own words. The target is where you want to go, not where you are today.</li>
+                          <li><b>Take a real action.</b> Add it in Today. Pulse reads the wording and life lane to suggest the most relevant area.</li>
+                          <li><b>Record the outcome.</b> Completed and explicitly missed actions inform the current dot. Pending plans do not count; the rating can move either way.</li>
                         </ol>
                       </details>
                     </div>
@@ -4501,7 +4506,7 @@ export default function App() {
                     <div>
                       <span className="eyebrow">YOUR FIRST THREE PRIORITIES</span>
                       <strong>{futureSelf.profile.activeAttributes.map(id => CHARACTER_ATTRIBUTES.find(attribute => attribute.id === id)?.label).filter(Boolean).join(' · ') || 'Choose three below'}</strong>
-                      <small>{futureSelfBlueprintDescriptionCount}/5 ideal descriptions defined. The target begins at 100%; adjust the dotted slider for each attribute.</small>
+                      <small>{futureSelfBlueprintDescriptionCount}/5 ideals described. Start with one area; you can complete the rest when you are ready. Nothing here is a current score.</small>
                     </div>
                     <button className="primary" type="button" onClick={saveFutureSelfCharacter} disabled={!futureSelfBlueprintComplete || futureSelf.profile.activeAttributes.length !== 3}>Save my character blueprint <Sparkles size={17}/></button>
                   </div>
@@ -4518,21 +4523,25 @@ export default function App() {
                               {active ? 'Selected' : 'Choose'}
                             </button>
                           </div>
-                          <details className="future-self-personalize" open>
-                            <summary>{row.idealVision || row.idealTarget !== 100 ? 'Edit your ideal direction' : 'Define your ideal direction · required'}</summary>
+                          <details className="future-self-personalize" open={attribute.id === futureSelf.profile.activeAttributes[0]}>
+                            <summary>{row.idealVision ? 'Edit your ideal direction' : 'Describe your ideal ' + attribute.label.toLowerCase() + ' · required'}</summary>
                             <label>
-                              <span>DEFINE YOUR IDEAL {attribute.label.toUpperCase()} *</span>
-                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`Describe what the highest version of your ${attribute.label.toLowerCase()} looks like in real life…`} />
+                              <span>WHAT WOULD THIS LOOK LIKE IN REAL LIFE?</span>
+                              <textarea rows={2} maxLength={500} value={row.idealVision} onChange={event => updateFutureSelfAttribute(attribute.id, { idealVision: event.target.value })} placeholder={`For example: the everyday habits, skills or choices that would make you proud of your ${attribute.label.toLowerCase()}…`} />
                             </label>
-                            <label className="future-self-range">
-                              <span><b>YOUR IDEAL TARGET</b><strong>{row.idealTarget}%</strong></span>
-                              <input type="range" min="5" max="100" step="5" value={row.idealTarget} style={{ '--range-progress': String(row.idealTarget) + '%' } as CSSProperties} onChange={event => setFutureSelfIdealTarget(attribute.id, Number(event.target.value))} />
-                              {(() => {
-                                const stage = describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision);
-                                return <div className="future-self-assessment-cue" role="status" aria-live="polite"><strong>{stage.label} · {row.idealTarget}%</strong><span>{stage.description}</span></div>;
-                              })()}
-                              <small>This slider sets your destination. Life Pulse—not you—calculates the current development dot from recorded outcomes.</small>
-                            </label>
+                            {row.idealVision.trim() ? (
+                              <label className="future-self-range">
+                                <span><b>SET YOUR IDEAL DESTINATION</b><strong>{row.idealTarget}%</strong></span>
+                                <input type="range" min="5" max="100" step="5" value={row.idealTarget} style={{ '--range-progress': String(row.idealTarget) + '%' } as CSSProperties} onChange={event => setFutureSelfIdealTarget(attribute.id, Number(event.target.value))} />
+                                {(() => {
+                                  const stage = describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision);
+                                  return <div className="future-self-assessment-cue" role="status" aria-live="polite"><strong>{stage.label} · {row.idealTarget}%</strong><span>{stage.description}</span></div>;
+                                })()}
+                                <small>This is your chosen destination—not a rating. Your separate current dot is calculated from recorded outcomes.</small>
+                              </label>
+                            ) : (
+                              <p className="future-self-target-prompt">Write your ideal in your own words first. Your target scale will appear here afterwards.</p>
+                            )}
                           </details>
                         </article>
                       );
@@ -5195,11 +5204,19 @@ export default function App() {
                     {checkoutPlan === 'monthly' ? 'Opening secure checkout…' : `Unlock Deep Expert · ${monthlyPrice}/month`}
                   </button>
                 )}
-                <div className="premium-metrics">
-                  <div><strong>{history.length}</strong><span>sealed days</span></div>
-                  <div><strong>{pattern.confidence.toUpperCase()}</strong><span>pattern confidence</span></div>
-                  <div><strong>{life.score}</strong><span>current Pulse</span></div>
-                </div>
+                {history.length > 0 ? (
+                  <div className="premium-metrics">
+                    <div><strong>{history.length}</strong><span>sealed days</span></div>
+                    <div><strong>{pattern.confidence.toUpperCase()}</strong><span>pattern confidence</span></div>
+                    <div><strong>{life.score}</strong><span>recorded Pulse</span></div>
+                  </div>
+                ) : (
+                  <div className="premium-first-step">
+                    <span>NO HISTORY REQUIRED TO START</span>
+                    <strong>Bring one real decision. Get a useful first review today.</strong>
+                    <small>Your personal patterns become more specific as you record real days. No history is invented to fill the gap.</small>
+                  </div>
+                )}
               </div>
               <div className={`premium-status-card ${premiumActive ? 'active' : ''}`}>
                 <span className="micro">ACCESS</span>
@@ -5211,6 +5228,22 @@ export default function App() {
                 </p>
               </div>
             </section>
+
+            {!premiumActive && (
+              <section className="glass panel premium-example-preview" aria-labelledby="premium-example-title">
+                <div className="eyebrow">ILLUSTRATIVE DECISION · NOT A CUSTOMER RESULT</div>
+                <h3 id="premium-example-title">Two job offers. One choice with real trade-offs.</h3>
+                <div className="premium-example-options">
+                  <article><span>OFFER A</span><strong>Higher salary</strong><p>More income now, but a longer commute and less time for a side project.</p></article>
+                  <article><span>OFFER B</span><strong>More room to grow</strong><p>Lower starting pay, but better hours and more time to build a valuable skill.</p></article>
+                </div>
+                <div className="premium-example-result">
+                  <strong>What Deep Expert is meant to help you see</strong>
+                  <p>Which priorities each offer protects, what each one costs, what important facts are still missing, and one seven-day test before you commit.</p>
+                </div>
+                <small>The right recommendation depends on your actual salary, costs, obligations and priorities. The example demonstrates the kind of reasoning—not a pre-decided answer.</small>
+              </section>
+            )}
 
             {authUser && billingNeedsAttention && (
               <section className="glass panel premium-billing-notice" role="status" aria-live="polite">
