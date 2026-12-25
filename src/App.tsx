@@ -4484,7 +4484,7 @@ export default function App() {
                       <input value={futureSelf.profile.displayName} maxLength={60} onChange={event => updateFutureSelfProfile({ displayName: event.target.value })} placeholder="My Future Self" />
                     </label>
                     <div className="future-self-setup-note">
-                      <strong>Choose where you want to grow first.</strong>
+                      <strong>Pick your first three training priorities.</strong>
                       <span>Three starting priorities are suggested, not a verdict about you. Keep or change them—choose exactly three areas to focus on first.</span>
                       <div className="future-self-human-example">
                         <span>ONE EXAMPLE · DISCIPLINE</span>
@@ -4492,7 +4492,7 @@ export default function App() {
                         <p>A real practice could be putting your phone away and studying for 25 minutes. Mark what happened honestly. A saved plan alone does not move your current dot.</p>
                       </div>
                       <details className="future-self-how-it-works">
-                        <summary>How progress is worked out</summary>
+                        <summary>How this character sheet works</summary>
                         <ol>
                           <li><b>Choose three.</b> Pick the areas you want to practise first. These are priorities, not a ranking of your worth.</li>
                           <li><b>Describe your ideal.</b> Use your own words. The target is where you want to go, not where you are today.</li>
