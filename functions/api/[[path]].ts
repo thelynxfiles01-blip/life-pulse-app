@@ -1641,7 +1641,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const subject = user ? `user:${user.uid}` : `guest:${(await sha256Hex(ip)).slice(0, 48)}`;
     const { system, prompt } = expertPrompt(input, deep);
     if (!env.GROQ_API_KEY?.trim() && !env.GONKAROUTER_API_KEY?.trim()) return error('AI is not configured. Your local Life Pulse plan remains available.', 503);
-    // Reasoning-capable models may spend part of the output budget on hidden reasoning.\n    // Keep enough room for a complete visitor-facing answer even if env values are lower.\n    const maxTokens = deep\n      ? Math.max(800, toNum(env.AI_MAX_OUTPUT_TOKENS_PREMIUM, 800))\n      : Math.max(500, toNum(env.AI_MAX_OUTPUT_TOKENS_FREE, 500));
+    // Reasoning-capable models may spend part of the output budget on hidden reasoning.
+    // Keep enough room for a complete visitor-facing answer even if env values are lower.
+    const maxTokens = deep
+      ? Math.max(800, toNum(env.AI_MAX_OUTPUT_TOKENS_PREMIUM, 800))
+      : Math.max(500, toNum(env.AI_MAX_OUTPUT_TOKENS_FREE, 500));
     const limit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_REQUESTS, 12) : toNum(env.AI_USER_DAILY_FREE_REQUESTS, 3)) : toNum(env.AI_GUEST_DAILY_REQUESTS, 2);
     const tokenLimit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_TOKENS, 15000) : toNum(env.AI_USER_DAILY_FREE_TOKENS, 5000)) : toNum(env.AI_GUEST_DAILY_TOKENS, 2500);
     try {
