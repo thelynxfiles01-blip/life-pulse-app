@@ -1710,3 +1710,15 @@ html {
 .premium-example-result strong { color:#d9cdf7; font-size:13px; }
 .premium-example-result p { margin:7px 0 0; color:#c0cbd3; font-size:12px; line-height:1.6; }
 @media(max-width:760px) { .premium-example-options { grid-template-columns:1fr; } }
+
+
+.premium-page .premium-first-read-note {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-left: 2px solid rgba(92, 230, 178, .55);
+  border-radius: 0 12px 12px 0;
+  background: rgba(92, 230, 178, .055);
+  color: #b8cbd1;
+  font-size: 13px;
+  line-height: 1.6;
+}

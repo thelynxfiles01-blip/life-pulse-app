@@ -5357,6 +5357,11 @@ export default function App() {
                   {expertLoading && <article className="premium-chat-turn assistant"><strong>LIFE PULSE</strong><p>Thinking through your follow-up and the context you already shared…</p></article>}
                 </div>
               )}
+              {expertTurns.length > 0 && !premiumActive && (
+                <p className="premium-first-read-note">
+                  This is a first-pass read of the decision you shared and today's available signal—not a proven personal pattern. As you record real days, Life Pulse can compare what repeats and where your choices keep getting stuck.
+                </p>
+              )}
             </section>
 
             {premiumActive && (
