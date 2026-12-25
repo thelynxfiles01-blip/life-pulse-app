@@ -109,6 +109,7 @@ assert.equal(firstSignal.stageLabel, 'Starting stage', 'the first stage is named
 assert.match(firstSignal.stageDescription, /One completed action is now recorded/);
 assert.match(firstSignal.stageDescription, /dot stays at 1\/20 until repeatable practice/);
 assert.doesNotMatch(firstSignal.stageDescription, /No completed learning or applied-skill practice is recorded yet/);
+assert.doesNotMatch(firstSignal.stageDescription, /Blueprint only/);
 
 let ratingState = createFutureSelfState();
 ratingState.profile.attributes.intelligence.idealVision = 'Build deep technical skill and solve useful problems.';
