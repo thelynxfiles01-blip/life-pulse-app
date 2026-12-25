@@ -238,7 +238,7 @@ export default function LandingPage() {
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
             <h1>Do what matters. <span>Feel the progress. Become who you meant to be.</span></h1>
-            <p className="lp-hero-lede">One real move can change how today feels. Every honest result becomes evidence of the skills, discipline and direction you're building. See what's changing—and catch the patterns that could keep another year looking like the last.</p>
+            <p className="lp-hero-lede">You know that feeling when one important thing finally gets done—and the day feels lighter? Life Pulse helps you find that next move, keep the proof of what you actually did, and turn small follow-through into a future you can recognise. No perfect routine. No backlog waiting to punish you.</p>
             <div className="lp-hero-actions">
               <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Make my first move <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
@@ -299,6 +299,20 @@ export default function LandingPage() {
               ['💡', 'Creativity'],
             ].map(([icon, label]) => <span key={label}><i aria-hidden="true">{icon}</i>{label}</span>)}
           </div>
+        </section>
+
+        <section className="lp-section lp-wrap lp-outcome-story" aria-labelledby="lp-outcome-story-title">
+          <div className="lp-section-heading">
+            <div className="lp-eyebrow">FROM A HEAVY MOMENT TO A REAL WIN</div>
+            <h2 id="lp-outcome-story-title">Here is what changes when you make one move.</h2>
+            <p>Not another dashboard to maintain. A small decision that makes the next hour feel different—and a record that helps the next decision get better.</p>
+          </div>
+          <div className="lp-outcome-story-grid">
+            <article><span className="lp-outcome-number">01</span><div><b>Before</b><strong>Everything is competing for your attention.</strong><p>You are carrying too many open loops. It is hard to tell what matters most.</p></div></article>
+            <article><span className="lp-outcome-number">02</span><div><b>Today</b><strong>One move gives you room to breathe.</strong><p>Choose what can wait, protect one meaningful outcome and take a realistic next step.</p></div></article>
+            <article><span className="lp-outcome-number">03</span><div><b>Over time</b><strong>You can see what your actions are building.</strong><p>Honest outcomes become evidence. Repeated patterns become easier to recognise. You decide what to change next.</p></div></article>
+          </div>
+          <p className="lp-outcome-footnote">A plan is an intention. A completed or missed outcome is evidence. Life Pulse keeps those separate.</p>
         </section>
 
         <section id="quick-reset" className="lp-reset-section lp-wrap">
@@ -422,8 +436,8 @@ export default function LandingPage() {
         <section className="lp-section lp-wrap lp-future-self-intro" aria-labelledby="lp-future-self-title">
           <div className="lp-section-heading">
             <div className="lp-eyebrow">YOUR REAL-LIFE CHARACTER · BUILT THROUGH PRACTICE</div>
-            <h2 id="lp-future-self-title">You've upgraded fictional characters. What could deliberate practice build in you?</h2>
-            <p>Describe the ideal version of yourself across all five attributes. Choose three to train first. Life Pulse reads each mission, matches it to a life lane and adjusts the current dots from the outcomes you record.</p>
+            <h2 id="lp-future-self-title">What would the version of you that you respect most actually look like?</h2>
+            <p>Picture the everyday proof: how you carry yourself, what you know how to do, how you earn and manage money, how you connect with people, and whether you keep the promises you make to yourself. Start with that picture. You do not need to become all of it at once.</p>
           </div>
           <div className="lp-future-self-attribute-grid">
             <article><span>✨</span><strong>Appearance</strong><p>Care, presentation and physical confidence.</p></article>
@@ -432,12 +446,23 @@ export default function LandingPage() {
             <article><span>🗣️</span><strong>Social Ability</strong><p>Communication and meaningful connection.</p></article>
             <article><span>⚡</span><strong>Discipline</strong><p>Keeping commitments and returning to what matters.</p></article>
           </div>
-          <div className="lp-future-self-proof">
-            <div><b>01 · DESIGN</b><span>Describe your ideal across all five attributes. Your target is yours to choose.</span></div>
-            <div><b>02 · TRAIN</b><span>Write a real mission. Pulse reads its wording and lane, then follows the outcome.</span></div>
-            <div><b>03 · REPLAY</b><span>See the current dots move forward or backward, with a reason and the actual records behind them.</span></div>
+          <div className="lp-future-self-example">
+            <div className="lp-future-self-example-heading"><span>AN EXAMPLE · DISCIPLINE</span><b>From intention to visible proof</b></div>
+            <div className="lp-future-self-example-flow">
+              <article><small>YOUR IDEAL</small><strong>"I keep the important promises I make to myself, even when the day gets inconvenient."</strong></article>
+              <span aria-hidden="true">→</span>
+              <article><small>ONE REAL ACTION</small><strong>"Put my phone away and study for 25 minutes."</strong></article>
+              <span aria-hidden="true">→</span>
+              <article><small>WHAT HAPPENED</small><strong>Mark it honestly as done or missed. A saved plan alone does not count as progress.</strong></article>
+            </div>
+            <p>The current dot changes only when there is recorded evidence. It can move forward or backward; it is not a judgement of your worth or a measurement of your attractiveness, intelligence or wealth.</p>
           </div>
-          <p className="lp-future-self-honesty">Your ideal descriptions define the destination. Current development dots are calculated by Life Pulse from recorded task outcomes, repeated practice and lane evidence. The system can move forward or backward; the destination slider cannot fake current progress.</p>
+          <div className="lp-future-self-proof">
+            <div><b>FIRST · PICTURE IT</b><span>Describe what you want each of the five areas to look like in real life. Examples help you find your own words.</span></div>
+            <div><b>THEN · FOCUS</b><span>Choose three areas to practise first. You can change those priorities as life changes.</span></div>
+            <div><b>FINALLY · SEE IT</b><span>Record what happened. Your current progress is calculated from outcomes, not from the ideal you selected.</span></div>
+          </div>
+          <p className="lp-future-self-honesty">You are choosing a direction—not claiming you have already arrived. Life Pulse helps you notice whether your actions are moving you closer, using the evidence you record.</p>
           <a className="lp-btn lp-btn-primary lp-future-self-cta" href="/app?tab=journey">Design my Future Self <ArrowRight size={18}/></a>
         </section>
 
@@ -446,6 +471,23 @@ export default function LandingPage() {
             <div className="lp-eyebrow">FREE TO START · PREMIUM FOR THE FULL REVIEW</div>
             <h2>Get a second mind on the decision that matters.</h2>
             <p>Bring a real choice: two job offers, a business move, or three priorities competing for your time. Premium compares the trade-offs, shows what each option asks you to give up, recommends what to protect and turns the decision into a seven-day experiment. As your record grows, the review can test more of your own patterns.</p>
+          </div>
+          <div className="lp-premium-example" aria-label="Example of a Premium decision review">
+            <div className="lp-premium-example-top"><span>SEE THE RESULT BEFORE YOU PAY</span><b>ILLUSTRATIVE EXAMPLE</b></div>
+            <h3>Two job offers. One decision that changes your next year.</h3>
+            <div className="lp-premium-options">
+              <article><small>OFFER A</small><strong>Higher salary</strong><p>More money now, but a longer commute and less time to build a side project.</p></article>
+              <article><small>OFFER B</small><strong>Lower salary</strong><p>More room to learn, better hours and more time for family or a second income stream.</p></article>
+            </div>
+            <div className="lp-premium-review">
+              <span>WHAT A USEFUL REVIEW SHOULD GIVE YOU</span>
+              <ul>
+                <li><b>The trade-off:</b> what each option gives you—and what it costs.</li>
+                <li><b>The recommendation:</b> which priorities to protect, based on the facts you provide.</li>
+                <li><b>The experiment:</b> one practical seven-day step to test the decision before overcommitting.</li>
+              </ul>
+            </div>
+            <p>This is an illustration, not a real customer result or a promise that the system can know facts you have not provided. Better inputs produce a more useful review.</p>
           </div>
           <div className="lp-pricing-grid">
             <article className="lp-price-card">
@@ -475,7 +517,7 @@ export default function LandingPage() {
                 <li><CheckCircle2 size={16} /> Editable seven-day Strategy Lab experiment</li>
                 <li><CheckCircle2 size={16} /> Replay and Monthly Direction Review from real records</li>
               </ul>
-              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium · {monthlyPrice}/mo <ArrowRight size={16} /></a>
+              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium <ArrowRight size={16} /></a>
               <small className="lp-price-disclaimer">Recurring subscription. Cancel or manage billing through the secure customer portal. AI requests have usage limits.</small>
             </article>
           </div>
