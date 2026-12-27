@@ -397,7 +397,7 @@ def main():
     future_self_section = APP.find('<section className="glass panel future-self-panel">')
     check(replay_section >= 0 and future_self_section > replay_section
           and "Your first day creates your first story." in APP[replay_section:future_self_section]
-          and '{history.length > 0 && (\\n            <section className="glass panel" id="replay-history">' not in APP,
+          and "history.length > 0 &&" not in APP[max(0, replay_section - 100):replay_section],
           "Replay opens on day one with its real empty-state preview before the optional Future Self setup")
     check('id="today-plan"' in APP and "premium-open-loop" in APP
           and "PREMIUM · THE DEEPER READ" in APP
