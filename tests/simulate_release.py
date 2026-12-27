@@ -394,7 +394,7 @@ def main():
           and "if (tab !== 'today')" in APP and "if (tab !== 'today' || isFirstUse)" not in APP,
           "first-use Today keeps both signature measurement rings visible with honest starting-state copy")
     replay_section = APP.find('<section className="glass panel" id="replay-history">')
-    future_self_section = APP.find('<section className="glass panel future-self-panel">')
+    future_self_section = APP.find('<section className="glass panel future-self-panel"')
     check(replay_section >= 0 and future_self_section > replay_section
           and "Your first day creates your first story." in APP[replay_section:future_self_section]
           and "history.length > 0 &&" not in APP[max(0, replay_section - 100):replay_section],
