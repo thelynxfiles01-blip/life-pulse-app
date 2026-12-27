@@ -1751,7 +1751,7 @@ export default function App() {
   // before the new user has received the first useful reward.
   const isFirstUse = tab === 'today' && !sealedToday && (resetRequested || (!firstUseDismissed && history.length === 0));
   useEffect(() => {
-    if (tab !== 'today' || isFirstUse) {
+    if (tab !== 'today') {
       setCoverageDonutVisible(false);
       return;
     }
@@ -3464,10 +3464,7 @@ export default function App() {
             <div className="eyebrow">LIFE PULSE</div>
             <h1>{isFirstUse ? 'Start from where you are.' : todayTagline(daySeed() + history.length)}</h1>
           </div>
-          {isFirstUse ? (
-            <span className="first-use-top-note">ONE REAL MOVE · NO ACCOUNT NEEDED</span>
-          ) : (
-            <>
+          <>
               <nav className="top-actions" aria-label="Primary navigation">
                 <button
                   className={tab === 'today' ? 'nav-active' : ''}
@@ -3479,7 +3476,7 @@ export default function App() {
                   className={tab === 'journey' ? 'nav-active' : ''}
                   onClick={() => setTab('journey')}
                 >
-                  Journey
+                  Replay
                 </button>
                 <button
                   className={tab === 'premium' ? 'nav-active' : ''}
@@ -3488,6 +3485,9 @@ export default function App() {
                   Premium
                 </button>
               </nav>
+            {isFirstUse ? (
+              <span className="first-use-top-note">ONE REAL MOVE · NO ACCOUNT NEEDED</span>
+            ) : (
               <div className="account-actions" aria-label="Account and memory">
                 {authUser ? (
                   <>
@@ -3515,8 +3515,8 @@ export default function App() {
                   </>
                 )}
               </div>
-            </>
-          )}
+            )}
+          </>
         </header>
 
         {toast && <div className="toast" role="status">{toast}</div>}
@@ -4085,6 +4085,60 @@ export default function App() {
                 </>
               )}
             </section>
+            {isFirstUse && (
+              <section className="glass panel first-use-pulse-panel" aria-labelledby="first-use-pulse-title">
+                <div className="section-head compact">
+                  <div>
+                    <span className="eyebrow">YOUR PULSE · DAY ONE</span>
+                    <h3 id="first-use-pulse-title">See your progress system from the start.</h3>
+                    <p>Both meters are visible from your first session. They reflect recorded outcomes, not app opens or plans you have not completed.</p>
+                  </div>
+                </div>
+                <div ref={coverageDonutRef} className={`score-stack first-use-score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
+                  <div
+                    key={`first-use-score-donut-${visualPulse}`}
+                    className={`donut donut-score ${coverageDonutVisible ? 'donut-in-view' : ''}`}
+                    style={
+                      {
+                        '--progress': `${life.score}%`,
+                        '--progress-angle': `${life.score * 3.6}deg`,
+                        '--cap-opacity': life.score > 0 ? 1 : 0,
+                      } as CSSProperties
+                    }
+                  >
+                    <span className="donut-fluid" aria-hidden="true" />
+                    <div className="donut-core">
+                      <b>{life.score}</b>
+                      <span>Life Score</span>
+                      <small>{lastSeal ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}` : 'Starting baseline'}</small>
+                      <small className="score-meaning">Follow-through, not a grade of you</small>
+                    </div>
+                  </div>
+                  <div
+                    className={`donut coverage-donut balance-donut ${coverageDonutVisible ? 'donut-in-view' : ''}`}
+                    style={
+                      {
+                        '--coverage-angle': `${displayCoverageAngle}deg`,
+                        '--cap-opacity': lifeCoverage.count > 0 ? 1 : 0,
+                      } as CSSProperties
+                    }
+                  >
+                    <span className="donut-fluid" aria-hidden="true" />
+                    <div className="donut-core">
+                      <b>{lifeCoverage.percentage}%</b>
+                      <span>Life Balance</span>
+                      <small>{lifeCoverage.count}/7 lanes · last 7 days</small>
+                      <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
+                    </div>
+                  </div>
+                </div>
+                <div className="first-use-meter-explainers">
+                  <div><b>LIFE SCORE</b><span>A starting measure of recorded follow-through. It moves when you complete or honestly resolve real actions and seal your day.</span></div>
+                  <div><b>LIFE BALANCE</b><span>Weekly coverage across seven life areas. It grows when completed actions touch different areas; you do not need all seven every day.</span></div>
+                </div>
+              </section>
+            )}
+
 
             {!isFirstUse && (
             <>
@@ -4450,12 +4504,12 @@ export default function App() {
           <main className="stack">
             <section className="journey-hero glass">
               <div>
-                <span className="pill">YOUR JOURNEY</span>
-                <h2>{history.length ? "See what Life Pulse is learning." : "Design your Future Self. Let the evidence catch up."}</h2>
+                <span className="pill">YOUR REPLAY</span>
+                <h2>{history.length ? "See what Life Pulse is learning." : "Your first day starts your Replay."}</h2>
                 <p>
                   {history.length
-                    ? "Your character shows the direction. Replay shows the evidence behind each change, and Weekly Strategy turns that evidence into your next move."
-                    : "Set the five standards you want to grow toward. Your current dots are calculated from what you record in Today; history panels appear as real sealed days accumulate."}
+                    ? "Replay shows the evidence behind each change. Future Self is the direction you choose to build toward."
+                    : "Your first sealed day starts the record. Replay shows what actually happened; Future Self below lets you choose where you want those actions to lead."}
                 </p>
               </div>
               {history.length > 0 && (
@@ -4463,6 +4517,122 @@ export default function App() {
                   <div><b>{weeklyAverage}</b><span>7-day average</span></div>
                   <div><b>{life.bestScore}</b><span>best score</span></div>
                   <div><b>{streak}</b><span>current streak</span></div>
+                </div>
+              )}
+            </section>
+
+            <section className="glass panel" id="replay-history">
+              <div className="eyebrow">LIFE REPLAY</div>
+              <div className="section-head">
+                <div>
+                  <h3>Your days become a story, not a spreadsheet.</h3>
+                  <p>
+                    Each sealed day records what you actually completed, what lane
+                    it touched, and whether your Life Score moved.
+                  </p>
+                </div>
+                <button className="secondary" onClick={() => share('pulse')}>
+                  <Share2 size={16} /> Share progress
+                </button>
+              </div>
+
+              <div className="replay-filters" aria-label="Filter Replay">
+                <label>Life lane
+                  <select value={replayLaneFilter} onChange={event => setReplayLaneFilter(event.target.value as Area | 'all')}>
+                    <option value="all">All lanes</option>
+                    {areas.map(item => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </label>
+                <label>Outcome
+                  <select value={replayOutcomeFilter} onChange={event => setReplayOutcomeFilter(event.target.value as ReplayOutcomeFilter)}>
+                    <option value="all">All outcomes</option>
+                    <option value="did">Completed</option>
+                    <option value="missed">Missed</option>
+                  </select>
+                </label>
+                <label>Sealed date
+                  <input type="date" value={replayDateFilter} onChange={event => setReplayDateFilter(event.target.value)} />
+                </label>
+                <label>Time of day
+                  <select value={replayTimeFilter} onChange={event => setReplayTimeFilter(event.target.value as ReplayTimeFilter)}>
+                    <option value="all">Any time</option>
+                    <option value="morning">Morning · 5 AM–noon</option>
+                    <option value="afternoon">Afternoon · noon–5 PM</option>
+                    <option value="evening">Evening · 5–9 PM</option>
+                    <option value="night">Night · 9 PM–5 AM</option>
+                  </select>
+                </label>
+              </div>
+
+              {replayHistory.length ? (
+                <div className="replay-list">
+                  {replayHistory.map(day => (
+                    <article key={day.id} className="replay-card">
+                      <div className="replay-date">
+                        <b>{day.date}</b>
+                        <span>{day.mode}</span>
+                        {typeof day.lifePulseDayNumber === 'number' && <small>Life Pulse day {day.lifePulseDayNumber}</small>}
+                        {day.localTime && <small title={day.timezone || undefined}>Sealed at {day.localTime}{day.timezone ? ` · ${day.timezone}` : ''}</small>}
+                      </div>
+                      <div className="replay-score">
+                        <strong>{day.score}</strong>
+                        <span className={day.scoreDelta >= 0 ? 'up' : 'down'}>
+                          {day.scoreDelta >= 0 ? '+' : ''}
+                          {day.scoreDelta}
+                        </span>
+                      </div>
+                      <div className="replay-detail">
+                        <span>{day.completed}/{day.total} completed</span>
+                        <span>{day.areas.length}/7 lanes</span>
+                        {typeof day.coverage === 'number' && <span>{day.coverage}/7 seven-day coverage</span>}
+                        <span>
+                          Historical Balance {day.balanceDelta >= 0 ? '+' : ''}
+                          {day.balanceDelta}
+                        </span>
+                        {day.challengeCompleted && <span>Challenge win</span>}
+                      </div>
+                      {day.missions?.length ? (
+                        <ul className="replay-missions">
+                          {day.missions
+                            .filter(mission => replayLaneFilter === 'all' || mission.area === replayLaneFilter)
+                            .filter(mission => replayOutcomeFilter === 'all' || mission.outcome === replayOutcomeFilter)
+                            .map(mission => (
+                              <li key={mission.id} className={`replay-mission replay-mission-${mission.outcome}`}>
+                                <span className="replay-mission-lane"><i aria-hidden="true">{laneIcons[mission.area]}</i>{mission.area}</span>
+                                <strong>{mission.text}</strong>
+                                <small>{mission.outcome === 'did' ? 'Completed' : mission.outcome === 'missed' ? 'Missed' : 'Outcome pending'} · {mission.localTime ? `${mission.localTime}${mission.timezone ? ` · ${mission.timezone}` : ''}` : 'Time not recorded'}</small>
+                                {mission.intendedTime && <small>Intended {mission.intendedTime}</small>}
+                              </li>
+                            ))}
+                        </ul>
+                      ) : (
+                        <p className="replay-history-limit">Mission-level details were not retained for this older seal; no timestamps have been reconstructed.</p>
+                      )}
+                      <p>
+                        {day.reflection ||
+                          `Life Pulse logged ${day.completed} meaningful win${day.completed === 1 ? '' : 's'} and carried that signal forward.`}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              ) : history.length ? (
+                <div className="replay-empty">No sealed days match these filters. Change a lane or outcome to see the rest of your record.</div>
+              ) : (
+                <div className="replay-empty">
+                  <div className="replay-preview-hero">
+                    <BarChart3 size={30} />
+                    <strong>Your first day creates your first story.</strong>
+                    <p>
+                      Seal one real day and Replay will start showing movement,
+                      lane coverage and decisions. It is empty because you have not
+                      created evidence yet — not because the feature is missing.
+                    </p>
+                  </div>
+                  <div className="replay-preview-grid">
+                    <div><b>DAY 1</b><strong>Baseline</strong><span>What actually happened.</span></div>
+                    <div><b>DAY 7</b><strong>Rhythm</strong><span>What keeps repeating.</span></div>
+                    <div><b>DAY 30+</b><strong>Patterns</strong><span>What is becoming trustworthy.</span></div>
+                  </div>
                 </div>
               )}
             </section>
@@ -4816,124 +4986,7 @@ export default function App() {
 
             )}
 
-            {history.length > 0 && (
-            <section className="glass panel">
-              <div className="eyebrow">LIFE REPLAY</div>
-              <div className="section-head">
-                <div>
-                  <h3>Your days become a story, not a spreadsheet.</h3>
-                  <p>
-                    Each sealed day records what you actually completed, what lane
-                    it touched, and whether your Life Score moved.
-                  </p>
-                </div>
-                <button className="secondary" onClick={() => share('pulse')}>
-                  <Share2 size={16} /> Share progress
-                </button>
-              </div>
 
-              <div className="replay-filters" aria-label="Filter Replay">
-                <label>Life lane
-                  <select value={replayLaneFilter} onChange={event => setReplayLaneFilter(event.target.value as Area | 'all')}>
-                    <option value="all">All lanes</option>
-                    {areas.map(item => <option key={item} value={item}>{item}</option>)}
-                  </select>
-                </label>
-                <label>Outcome
-                  <select value={replayOutcomeFilter} onChange={event => setReplayOutcomeFilter(event.target.value as ReplayOutcomeFilter)}>
-                    <option value="all">All outcomes</option>
-                    <option value="did">Completed</option>
-                    <option value="missed">Missed</option>
-                  </select>
-                </label>
-                <label>Sealed date
-                  <input type="date" value={replayDateFilter} onChange={event => setReplayDateFilter(event.target.value)} />
-                </label>
-                <label>Time of day
-                  <select value={replayTimeFilter} onChange={event => setReplayTimeFilter(event.target.value as ReplayTimeFilter)}>
-                    <option value="all">Any time</option>
-                    <option value="morning">Morning · 5 AM–noon</option>
-                    <option value="afternoon">Afternoon · noon–5 PM</option>
-                    <option value="evening">Evening · 5–9 PM</option>
-                    <option value="night">Night · 9 PM–5 AM</option>
-                  </select>
-                </label>
-              </div>
-
-              {replayHistory.length ? (
-                <div className="replay-list">
-                  {replayHistory.map(day => (
-                    <article key={day.id} className="replay-card">
-                      <div className="replay-date">
-                        <b>{day.date}</b>
-                        <span>{day.mode}</span>
-                        {typeof day.lifePulseDayNumber === 'number' && <small>Life Pulse day {day.lifePulseDayNumber}</small>}
-                        {day.localTime && <small title={day.timezone || undefined}>Sealed at {day.localTime}{day.timezone ? ` · ${day.timezone}` : ''}</small>}
-                      </div>
-                      <div className="replay-score">
-                        <strong>{day.score}</strong>
-                        <span className={day.scoreDelta >= 0 ? 'up' : 'down'}>
-                          {day.scoreDelta >= 0 ? '+' : ''}
-                          {day.scoreDelta}
-                        </span>
-                      </div>
-                      <div className="replay-detail">
-                        <span>{day.completed}/{day.total} completed</span>
-                        <span>{day.areas.length}/7 lanes</span>
-                        {typeof day.coverage === 'number' && <span>{day.coverage}/7 seven-day coverage</span>}
-                        <span>
-                          Historical Balance {day.balanceDelta >= 0 ? '+' : ''}
-                          {day.balanceDelta}
-                        </span>
-                        {day.challengeCompleted && <span>Challenge win</span>}
-                      </div>
-                      {day.missions?.length ? (
-                        <ul className="replay-missions">
-                          {day.missions
-                            .filter(mission => replayLaneFilter === 'all' || mission.area === replayLaneFilter)
-                            .filter(mission => replayOutcomeFilter === 'all' || mission.outcome === replayOutcomeFilter)
-                            .map(mission => (
-                              <li key={mission.id} className={`replay-mission replay-mission-${mission.outcome}`}>
-                                <span className="replay-mission-lane"><i aria-hidden="true">{laneIcons[mission.area]}</i>{mission.area}</span>
-                                <strong>{mission.text}</strong>
-                                <small>{mission.outcome === 'did' ? 'Completed' : mission.outcome === 'missed' ? 'Missed' : 'Outcome pending'} · {mission.localTime ? `${mission.localTime}${mission.timezone ? ` · ${mission.timezone}` : ''}` : 'Time not recorded'}</small>
-                                {mission.intendedTime && <small>Intended {mission.intendedTime}</small>}
-                              </li>
-                            ))}
-                        </ul>
-                      ) : (
-                        <p className="replay-history-limit">Mission-level details were not retained for this older seal; no timestamps have been reconstructed.</p>
-                      )}
-                      <p>
-                        {day.reflection ||
-                          `Life Pulse logged ${day.completed} meaningful win${day.completed === 1 ? '' : 's'} and carried that signal forward.`}
-                      </p>
-                    </article>
-                  ))}
-                </div>
-              ) : history.length ? (
-                <div className="replay-empty">No sealed days match these filters. Change a lane or outcome to see the rest of your record.</div>
-              ) : (
-                <div className="replay-empty">
-                  <div className="replay-preview-hero">
-                    <BarChart3 size={30} />
-                    <strong>Your first day creates your first story.</strong>
-                    <p>
-                      Seal one real day and Replay will start showing movement,
-                      lane coverage and decisions. It is empty because you have not
-                      created evidence yet — not because the feature is missing.
-                    </p>
-                  </div>
-                  <div className="replay-preview-grid">
-                    <div><b>DAY 1</b><strong>Baseline</strong><span>What actually happened.</span></div>
-                    <div><b>DAY 7</b><strong>Rhythm</strong><span>What keeps repeating.</span></div>
-                    <div><b>DAY 30+</b><strong>Patterns</strong><span>What is becoming trustworthy.</span></div>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            )}
 
             {history.length >= 3 && (
             <section className="glass panel intelligence-panel">

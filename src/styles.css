@@ -3482,3 +3482,54 @@ footer {
   .replay-filters select { width: 100%; }
   .lp-transformation-steps { grid-template-columns: 1fr; }
 }
+
+
+/* Day-one measurement rings: keep the signature Life Pulse visuals visible
+   without exposing the full returning-user dashboard. */
+.first-use-pulse-panel {
+  display: grid;
+  gap: 15px;
+  border-color: rgba(92, 230, 178, .18);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(89, 221, 255, .07), transparent 58%),
+    rgba(7, 17, 27, .82);
+}
+.first-use-pulse-panel .section-head { margin-bottom: 0; }
+.first-use-pulse-panel .section-head p { max-width: 560px; }
+.first-use-score-stack {
+  justify-self: center;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  gap: 16px;
+}
+.first-use-meter-explainers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.first-use-meter-explainers > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid rgba(207, 231, 242, .09);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .025);
+}
+.first-use-meter-explainers b {
+  color: #8ce7c8;
+  font-size: 10px;
+  letter-spacing: .1em;
+}
+.first-use-meter-explainers span {
+  color: #a6bac8;
+  font-size: 11px;
+  line-height: 1.55;
+}
+@media (max-width: 560px) {
+  .first-use-pulse-panel { padding: 16px; }
+  .first-use-meter-explainers { grid-template-columns: 1fr; }
+  .first-use-score-stack { gap: 8px; }
+  .first-use-score-stack .donut { width: min(145px, 43vw); }
+}
