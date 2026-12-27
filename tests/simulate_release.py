@@ -379,8 +379,26 @@ def main():
     reflection_start = APP.find('placeholder="End-of-day reflection (optional)', footer_start)
     check(carryover_start >= 0 and footer_guard > carryover_start and footer_start > footer_guard and reflection_start > footer_start,
           "first-use screen hides the weekly signal footer and reflection until the visitor is ready")
-    check("isFirstUse ? 'Start from where you are.'" in APP and "ONE REAL MOVE · NO ACCOUNT NEEDED" in APP and "{isFirstUse ? (" in APP,
-          "first-use header uses clear language and hides navigation/account prompts until the first move is saved")
+    header_start = APP.find('<header className="top glass">')
+    header_end = APP.find('</header>', header_start)
+    header = APP[header_start:header_end]
+    check("isFirstUse ? 'Start from where you are.'" in APP
+          and "ONE REAL MOVE · NO ACCOUNT NEEDED" in header
+          and 'aria-label="Primary navigation"' in header
+          and "Today" in header and "Replay" in header and "Premium" in header
+          and header.find('<nav className="top-actions"') < header.find('{isFirstUse ? ('),
+          "first-use header keeps Today, Replay and Premium navigation visible while deferring account controls")
+    check("first-use-pulse-panel" in APP and "first-use-score-stack" in APP
+          and "Life Score" in APP[APP.find("first-use-pulse-panel"):APP.find("first-use-pulse-panel") + 5000]
+          and "Life Balance" in APP[APP.find("first-use-pulse-panel"):APP.find("first-use-pulse-panel") + 5000]
+          and "if (tab !== 'today')" in APP and "if (tab !== 'today' || isFirstUse)" not in APP,
+          "first-use Today keeps both signature measurement rings visible with honest starting-state copy")
+    replay_section = APP.find('<section className="glass panel" id="replay-history">')
+    future_self_section = APP.find('<section className="glass panel future-self-panel">')
+    check(replay_section >= 0 and future_self_section > replay_section
+          and "Your first day creates your first story." in APP[replay_section:future_self_section]
+          and '{history.length > 0 && (\\n            <section className="glass panel" id="replay-history">' not in APP,
+          "Replay opens on day one with its real empty-state preview before the optional Future Self setup")
     check('id="today-plan"' in APP and "premium-open-loop" in APP
           and "PREMIUM · THE DEEPER READ" in APP
           and "daily-evidence-disclosure" in APP and "daily-question-disclosure" in APP
