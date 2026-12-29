@@ -22,6 +22,21 @@ async function measure(page, width, label, selectors = []) {
   console.log(width, label, JSON.stringify(dimensions));
   await page.screenshot({ path: snapshots + '/' + width + '-' + label + '.png', fullPage: true, animations: 'disabled' });
 }
+async function assertPulseStarterLayout(page) {
+  const custom = page.getByRole('link', {name:'Make my own reset',exact:true});
+  await custom.scrollIntoViewIfNeeded();
+  const layout=await page.evaluate(() => {
+    const card=document.querySelector('.lp-pulse-moment-card');
+    const copy=card.querySelector('.lp-pulse-starter-copy').getBoundingClientRect();
+    const link=card.querySelector('.lp-pulse-custom');
+    const bounds=link.getBoundingClientRect();
+    const hit=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+    const box=card.getBoundingClientRect();
+    return {copyBottom:copy.bottom,linkTop:bounds.top,linkBottom:bounds.bottom,cardBottom:box.bottom,hit:link.contains(hit),float:Boolean(document.querySelector('.lp-pulse-moment-wrap .lp-preview-floating'))};
+  });
+  assert.ok(layout.linkTop>=layout.copyBottom, 'Starter copy overlaps its alternative action: '+JSON.stringify(layout));
+  assert.ok(layout.linkBottom<=layout.cardBottom && layout.hit && !layout.float, 'Custom reset link is obscured: '+JSON.stringify(layout));
+}
 async function decline(page) {
   const button = page.getByRole('button', { name: 'No thanks', exact: true });
   if (await button.isVisible()) await button.click();
@@ -47,7 +62,9 @@ async function decline(page) {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(base);
       await decline(page);
-      await page.getByRole('link', { name: 'Make my first move', exact: true }).waitFor();
+      const firstEntry = page.getByRole('link', { name: 'Find my first move', exact: true });
+      await firstEntry.waitFor();
+      assert.equal(await firstEntry.getAttribute('href'), '#pulse-moment', 'Hero CTA must lead to the optional moment before reset');
       await measure(page, width, 'landing', ['.lp-hero-actions', '.lp-pulse-moment-card']);
       if (width === 320 || width === 390) {
         await page.goto(base + '/app?tab=journey');
@@ -58,8 +75,11 @@ async function decline(page) {
         await page.goto(base);
       }
       if (width === 390) {
+        await firstEntry.click();
+        await page.waitForURL(/#pulse-moment$/);
         await page.getByRole('button', { name: 'A confidence boost', exact: true }).click();
-        await page.getByRole('link', { name: 'Turn this into my next move', exact: true }).click();
+        assert.match(await page.locator('.lp-pulse-message').innerText(), /real proof you can take another step/);
+        await page.getByRole('link', { name: 'Make my own reset', exact: true }).click();
         await page.getByRole('textbox', { name: 'What matters most to you right now?' }).fill('Draft a project outline');
         await page.getByRole('button', { name: '5 MIN', exact: true }).click();
         await page.getByRole('button', { name: 'Save my next move', exact: true }).click();
@@ -86,6 +106,7 @@ async function decline(page) {
       const outcomeLayout = await page.locator('.tasks .task').evaluate(el => ({ width: el.getBoundingClientRect().width, copy: el.querySelector('.task-copy').getBoundingClientRect().width }));
       assert.ok(outcomeLayout.copy >= outcomeLayout.width - 35, 'Task title is squeezed into a narrow column');
       await page.getByRole('button', { name: 'Seal My Day', exact: true }).click();
+      await page.getByRole('button', {name:'Try a free decision read',exact:true}).waitFor();
       await page.getByRole('button', { name: 'Back to Today', exact: true }).click();
       await page.locator('.daily-return-hero').waitFor();
       assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
@@ -171,6 +192,90 @@ async function decline(page) {
       }
       assert.deepEqual(errors, [], 'Unexpected browser runtime errors');
       await context.close();
+    }
+    // Campaign traffic fixture: six ad promises, plus unknown entry. Isolated browser profiles.
+    const campaignCases = [
+      ['relief', 'Give me a little relief', 'Let your shoulders drop', 'Write one thing that can safely wait'],
+      ['confidence', 'Find my first win', 'real proof you can take another step', 'Take the first five-minute step'],
+      ['fresh-start', 'Give me a fresh start', 'Your next five minutes', 'Pick one realistic action'],
+      ['joy', 'Take my moment', 'one tiny thing', 'Spend five minutes on something you genuinely enjoy'],
+      ['decision', 'Try my decision free'],
+      ['future-self', 'Design my Future Self'],
+      ['unknown', 'Find my first move'],
+      ['relief', 'Give me a little relief', 'Let your shoulders drop', 'Write one thing that can safely wait', 680],
+      ['relief', 'Give me a little relief', 'Let your shoulders drop', 'Write one thing that can safely wait', 1366],
+    ];
+    for (const [entry, label, phrase, expectedMove, width=390] of campaignCases) {
+      const context = await browser.newContext({ viewport:{width,height:width===1366?900:844},deviceScaleFactor:1,isMobile:width<760,hasTouch:width<760,reducedMotion:'reduce' });
+      let expertCalls=0;
+      await context.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === '/api/pricing') return route.fulfill({json:quote});
+        if (url.pathname === '/api/expert/pulse') {
+          expertCalls++;
+          return expertCalls === 1
+            ? route.fulfill({status:503,json:{error:'Simulated unavailable provider'}})
+            : route.fulfill({json:{advice:'Compare the two deadlines and choose a reversible five-minute action.',provider:'fixture',model:'fixture'}});
+        }
+        if (url.pathname.startsWith('/api/')) return route.fulfill({status:503,json:{error:'Isolated campaign fixture'}});
+        return route.continue();
+      });
+      try {
+        const page=await context.newPage();
+        page.setDefaultTimeout(12000);
+        const errors=[];
+        page.on('pageerror',error=>errors.push(error.message));
+        await page.goto(base+'/?entry='+entry);
+        await decline(page);
+        const cta=page.locator('.lp-hero-actions').getByRole('link',{name:label,exact:true});
+        await cta.waitFor();
+        if (phrase) {
+          await cta.click();
+          await page.waitForURL(/#pulse-moment$/);
+          assert.ok((await page.locator('.lp-pulse-message').innerText()).includes(phrase),entry+' campaign did not reveal the promised moment');
+          await assertPulseStarterLayout(page);
+          await measure(page,width,'campaign-'+entry,['.lp-pulse-moment-card','.lp-pulse-starter-copy','.lp-pulse-custom']);
+          await page.getByRole('button',{name:'Try my 5-minute move',exact:true}).click();
+          const draft=page.getByRole('textbox',{name:'Your next real move'});
+          await draft.waitFor();
+          assert.ok((await draft.inputValue()).startsWith(expectedMove),entry+' did not hand off its editable move');
+          assert.equal(await page.locator('.tasks .task').count(),0,'A landing action must not create a task or award points');
+          await page.getByRole('button',{name:'Save my move',exact:true}).click();
+          assert.equal(await page.locator('.tasks .task').count(),1);
+          assert.equal(await page.locator('.first-win-receipt').count(),0,'Saving a draft is not a completed win');
+          await page.goto(base+'/?entry='+entry);
+          await page.locator('.lp-hero-actions').getByRole('link',{name:'Continue my progress',exact:true}).click();
+          await page.getByRole('button',{name:/Mark .* as did it$/}).waitFor();
+        } else if (entry==='decision') {
+          await cta.click();
+          await page.locator('.premium-price-jump').filter({hasText:/6,900/}).waitFor();
+          assert.match(await page.locator('.premium-price-jump').innerText(),/6,900/);
+          const question=page.getByRole('textbox',{name:'What decision are you trying to make?'});
+          await question.fill('Should I study for a test or finish a work proposal first?');
+          await page.getByRole('button',{name:'Get my free decision read',exact:true}).click();
+          await page.getByRole('button',{name:'Retry decision read',exact:true}).waitFor();
+          assert.match(await question.inputValue(),/study for a test/);
+          assert.equal(await page.locator('.decision-next-step').count(),0,'Provider failure cannot trigger a paid upsell');
+          await page.getByRole('button',{name:'Retry decision read',exact:true}).click();
+          await page.getByText('Compare the two deadlines and choose a reversible five-minute action.',{exact:true}).waitFor();
+          assert.equal(expertCalls,2);
+          await page.getByRole('link',{name:'Compare Premium plans',exact:true}).click();
+          await page.getByRole('button',{name:/Start Premium Monthly/}).click();
+          await page.locator('.account-checkout-summary').waitFor();
+          assert.match(await page.locator('.account-checkout-summary').innerText(),/6,900/);
+          // The click merely opens the account step; no signup or charge is made.
+          await page.getByRole('button',{name:'Close account panel',exact:true}).click();
+        } else if (entry==='future-self') {
+          await cta.click();
+          await page.locator('#future-self-title').waitFor();
+          assert.equal(await page.locator('#future-self-module').getAttribute('open'),'');
+        } else {
+          assert.equal(await cta.getAttribute('href'),'#pulse-moment');
+        }
+        assert.deepEqual(errors,[]);
+        console.log('PERSONA PATH PASS',entry);
+      } finally { await context.close(); }
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

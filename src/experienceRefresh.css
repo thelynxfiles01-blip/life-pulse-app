@@ -2111,3 +2111,17 @@ html {
   .app .replay-filters { grid-template-columns: minmax(0,1fr); }
   .app .replay-module > .panel { padding: 10px 0; }
 }
+
+/* Launch entry: useful next move and a transparent path to pricing without another card. */
+.lp-landing .lp-pulse-starter-details { display: grid; grid-column: 1 / -1; width: 100%; min-width: 0; justify-items: center; gap: 4px; margin-top: 8px; }
+.lp-landing .lp-pulse-starter-copy { display: block; max-width: 340px; font-size: 13px; line-height: 1.5; color: #c5e2da; text-align: center; overflow-wrap: anywhere; }
+.lp-landing .lp-pulse-custom { display: flex; align-items: center; gap: 6px; justify-content: center; min-height: 44px; text-align: center; }
+.premium-hero-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.premium-hero-entry .premium-price-jump { display: inline-flex; align-items: center; min-height: 44px; color: #a6e6d5; font-weight: 650; }
+.seal-decision-entry { padding-top: 8px; }
+.seal-decision-entry .secondary { width: 100%; margin-top: 7px; }
+@media (max-width: 620px) {
+  .lp-landing .lp-pulse-starter-details { margin-top: 0; }
+  .premium-hero-entry { display: grid; gap: 8px; }
+  .premium-hero-entry .premium-price-jump { justify-content: center; }
+}

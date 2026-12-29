@@ -35,3 +35,36 @@
 - Public copy must state what the app does not do as well as what it does.
 - Competitor trade-offs should be presented as positioning choices, not false claims about competitors' missing features.
 - Product simulations do not establish product-market fit, actual conversion, or revenue.
+
+## January launch: video-to-paid visitor journeys (modeled, December 29, 2026)
+
+These are distinct, plausible visitor mindsets and pass/fail product hypotheses, not real people's observed reactions or revenue predictions. The advertising videos have not been provided, so message families stand in for the actual creative. Never infer a visitor's emotion from their identity, location, or behavior. Each campaign route is explicitly selected by the advertiser's creative and users can choose another path.
+
+| Visitor from ad / situation | Expected job and likely abandonment point | Implemented response and verification |
+|---|---|---|
+| 1. Viewer who sees a soothing relief clip | Wants the same release immediately, not a long planner explanation | `/?entry=relief`; matching hero and one-tap relief moment; editable 5-minute action. Browser scenario. |
+| 2. Viewer who liked the visible XP/win clip | Wants proof a win is real, not points for tapping | `/?entry=confidence`; direct starter, real outcome earns existing XP; no XP for draft creation. Browser scenario. |
+| 3. Viewer who fell off their routine | Wants a fresh start without backlog or guilt | `/?entry=fresh-start`; matching hero, no fabricated failure; real short action. Browser scenario. |
+| 4. Viewer who liked a joy/feel-good clip | Wants a brief positive pause without a compulsory task | `/?entry=joy`; optional choice-specific moment, editable action only if clicked, free reset remains available. Browser scenario. |
+| 5. A busy prospect with seconds to spare | Abandons 6–8 screens of setup | The hero leads to a moment; direct quick starter uses a same-tab draft. Customized reset remains available. Browser scenario. |
+| 6. A user who already knows the action | Doesn't need scripted prompts | Free Reset and direct app remain available; custom action can be typed. Existing mobile tests. |
+| 7. A visitor drawn by the AI/decision UGC | Wants the exact decision experience on click | `/?entry=decision`; direct Decision Room, no fabricated history, plans anchor, optional preview. Browser scenario. |
+| 8. Visitor attracted by future self / character visual | Doesn't want a task-only screen | `/?entry=future-self`; direct character module, current dots based on real evidence. Browser scenario. |
+| 9. Skeptic who wants to see a price now | Endless marketing copy blocks payment intent | Direct plans link and provider-verified price; both payment periods transparently available. Browser scenario. |
+| 10. First-day visitor excited after an earned win | A sales pitch before recognition or an unsupported warning spoils the win | First seal celebrates evidence, XP, and next-day direction before optional free second opinion; no blanket warning about six unrecorded lanes. Test after sealing. |
+| 11. First-day visitor who records a miss | Will leave if insulted or status erased | Existing honest-miss receipt; no XP removed; first seal offers a smaller future step rather than fake success. Score regression tests. |
+| 12. AI-curious visitor when service fails | Empty/irrelevant answer or paywall erodes trust | Clearly labelled local decision worksheet; draft question remains available for retry, and contextual upgrade prompt appears only for actual AI preview. Browser success/failure fixture. |
+| 13. Privacy-sensitive visitor | Dislikes mandatory signup/measurement | Local use and no-account preview, opt-in analytics, privacy disclosure, no external request until user explicitly submits a decision. Existing tests. |
+| 14. Price-sensitive Nigeria visitor / unsupported country | Currency mismatch at checkout breaks trust | Verified NGN quote in browser fixture; USD fallback only where valid; other country and failure scenarios tested separately in release suite. |
+| 15. User returning from video next day | Wants their win and next action back, not repeat onboarding | Main entry returns to app after first handoff; user sees actual saved task or sealed record; browser scenario and existing next-day tests. |
+| 16. High-intent paid prospect with no account | May abandon if plan, price, or reason for signup is unclear | Selected monthly/annual amount is carried into explicit account step; same product, no charge simulated. Actual Firebase/Dodo readiness and Google sign-in require production verification before paid traffic. |
+| 17. Unrecognized or mistyped campaign URL | Blank/broken landing or wrong emotional label | Allowlisted entry only; unknown goes to normal hero/choice screen. Browser scenario. |
+| 18. Long-term subscriber | Recurring payments follow sustained value, not a one-off celebration | Evidence-backed Replay, weekly strategy, transparent cancellation; renewal and churn must be measured across real cohorts. Existing billing-route tests; actual renewal unverified. |
+
+### Campaign destinations
+
+Use the same verified production domain when ready. Example route paths: `/?entry=relief`, `/?entry=confidence`, `/?entry=fresh-start`, `/?entry=joy`, `/?entry=decision`, `/?entry=future-self`. The routes are experience matching, not individual tracking identifiers. Unknown parameters are ignored. Use only the relevant creative and destination; do not promise emotional outcomes, rankings, or revenue the app cannot substantiate.
+
+### Launch measurement
+
+Separate video views, visits, Pulse interactions, first moves saved, actual first outcomes, sealed days, returning cohorts, successful AI previews, checkout intent, authentication, checkout start, verified paid activation, and renewal. The existing opt-in dashboard supplies product event counts and return cohorts; it does not establish individual campaign attribution. Campaign-level spend/click/paid attribution and approved privacy details should be arranged before scaling ads. Review the biggest drop in each cohort and change only one major variable at a time. Actual emotions and willingness to pay require consenting users and observed behavior; browser scenarios verify the path, not subjective happiness or conversion.
