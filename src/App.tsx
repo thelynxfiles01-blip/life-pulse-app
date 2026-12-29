@@ -403,18 +403,6 @@ const seededPick = <T,>(items: T[], seed: number): T =>
 const daySeed = () =>
   Number(today().replaceAll('-', '')) || new Date().getDate();
 
-const todayTagline = (seed: number) =>
-  seededPick(
-    [
-      'Make one good move. Let the system learn from it.',
-      'Use today as evidence, not another empty checklist.',
-      'Your next move gets smarter when the day gets real.',
-      'Plan what matters. Show up. Let tomorrow adapt.',
-      'Turn what you do today into a better decision tomorrow.',
-    ],
-    seed
-  );
-
 const dailyBrief = (
   history: Day[],
   tasks: Task[],
@@ -514,7 +502,7 @@ const dailyBrief = (
 };
 
 const handoffHeadline = (delta: number, lanes: string[], seed: number) => {
-  if (delta >= 6) {
+  if (delta >= 3) {
     return seededPick(['Protect what worked.', 'Keep the winning shape.', 'Carry the useful pattern forward.'], seed);
   }
   if (delta < 0) {
@@ -1013,7 +1001,7 @@ const tomorrowPlan = (
   if (reflectionSignal(sealedReflection) === 'friction') {
     return 'Tomorrow starts smaller because your reflection flagged friction today. Keep the first win easy to reach, then rebuild from there.';
   }
-  if (scoreDelta >= 6) {
+  if (scoreDelta >= 3) {
     return seededPick(
       lanes.length >= 3
         ? [
@@ -3495,7 +3483,7 @@ export default function App() {
         <header className="top glass">
           <div className="brand">
             <div className="eyebrow">LIFE PULSE</div>
-            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : tab === 'premium' ? 'Life Pulse Premium' : todayTagline(daySeed() + history.length)}</h1>
+            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : tab === 'premium' ? 'Life Pulse Premium' : 'Your Replay'}</h1>
           </div>
           <>
               <nav className="top-actions" aria-label="Primary navigation">
@@ -4573,25 +4561,20 @@ export default function App() {
 
         {tab === 'journey' && (
           <main className="stack">
-            <section className="journey-hero glass replay-lead">
+            {history.length > 0 && <section className="journey-hero glass replay-lead">
               <div>
-                <span className="pill">YOUR REPLAY</span>
-                <h2>{history.length ? history[0].completed > 0 ? `${history[0].completed} real move${history[0].completed === 1 ? '' : 's'}. Proof you're moving.` : history[0].challengeCompleted ? 'One challenge completed.' : 'You recorded what really happened.' : 'Your progress starts with one real day.'}</h2>
-                <p>{history.length ? 'Your latest sealed day is the starting point. Look back, learn, and choose what to do next.' : 'Seal a day to see the evidence of your progress here.'}</p>
+                <h2>{history[0].completed > 0 ? `${history[0].completed} real move${history[0].completed === 1 ? '' : 's'}. Proof you're moving.` : history[0].challengeCompleted ? 'One challenge completed.' : 'You recorded what really happened.'}</h2>
               </div>
-              {history.length > 0 && (
-                <div className="journey-stats">
-                  <div><b>{history[0].score}</b><span>Life Score</span></div>
-                  <div><b>{xp.toLocaleString()}</b><span>earned XP</span></div>
-                  <div><b>{life.totalSeals}</b><span>sealed days</span></div>
-                </div>
-              )}
-            </section>
+              <div className="journey-stats">
+                <div><b>{history[0].score}</b><span>Life Score</span></div>
+                <div><b>{xp.toLocaleString()}</b><span>earned XP</span></div>
+                <div><b>{life.totalSeals}</b><span>sealed days</span></div>
+              </div>
+            </section>}
 
             <section className="glass panel" id="replay-history">
               <div className="section-head">
-                <div><h3>Your recorded days</h3><p>{history.length ? 'Open a day to see the outcomes behind the score.' : 'A record you can trust, not a prediction.'}</p></div>
-                {history.length > 0 && <button className="secondary" onClick={() => share('pulse')}><Share2 size={16} /> Share progress</button>}
+                <div><h3>{history.length ? 'Your recorded days' : 'Your Replay starts here'}</h3></div>
               </div>
               {history.length > 0 && (
                 <details className="replay-filter-disclosure">
@@ -4659,7 +4642,7 @@ export default function App() {
                   <div className="replay-preview-hero"><BarChart3 size={30} /><strong>Your first day creates your first story.</strong><p>Complete one meaningful move, then seal your day. Replay will show what you did and how the evidence changed.</p><button className="primary" onClick={() => setTab('today')}>Make my first move</button></div>
                 </div>
               )}
-              {history.length > 0 && <div className="replay-next-action"><div><strong>Make the record work for you.</strong><p>Choose one useful next move for today.</p></div><button className="secondary" onClick={() => setTab('today')}>Go to Today</button></div>}
+              {history.length > 0 && <div className="replay-next-action"><button className="primary" onClick={() => setTab('today')}>Choose my next move</button><button className="secondary" onClick={() => share('pulse')}><Share2 size={16} /> Share progress</button></div>}
             </section>
 
             <details className="glass replay-module" id="future-self-module" open={futureSelfOpen} onToggle={event => setFutureSelfOpen(event.currentTarget.open)}>
