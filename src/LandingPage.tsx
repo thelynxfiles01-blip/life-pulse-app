@@ -327,15 +327,16 @@ export default function LandingPage() {
                {pulseStarter && !resetCompletedAt ? (
                 <>
                   <button className="lp-btn lp-btn-primary lp-btn-full" type="button" onClick={startPulseMove}>Try my 5-minute move <ArrowRight size={16} /></button>
-                  <small className="lp-pulse-starter-copy">{pulseStarter.move}</small>
-                  <a className="lp-text-link lp-pulse-custom" href="#quick-reset" onClick={takePulseToAction}>Make my own reset <ArrowRight size={14} /></a>
+                  <div className="lp-pulse-starter-details">
+                    <small className="lp-pulse-starter-copy">{pulseStarter.move}</small>
+                    <a className="lp-text-link lp-pulse-custom" href="#quick-reset" onClick={takePulseToAction}>Make my own reset <ArrowRight size={14} /></a>
+                  </div>
                 </>
               ) : (
                 <a className="lp-btn lp-btn-primary lp-btn-full" href={resetCompletedAt ? '/app' : '#quick-reset'} onClick={takePulseToAction}>Turn this into my next move <ArrowRight size={16} /></a>
               )}
               <p className="lp-pulse-honesty">Relief first. Progress when you are ready.</p>
             </div>
-            <div className="lp-preview-floating"><span className="lp-float-signal" /><div><strong>One realistic move now. Better decisions over time.</strong><small>No perfect routine required</small></div></div>
           </div>
         </section>
 

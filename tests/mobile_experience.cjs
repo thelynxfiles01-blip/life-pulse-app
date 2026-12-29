@@ -22,6 +22,21 @@ async function measure(page, width, label, selectors = []) {
   console.log(width, label, JSON.stringify(dimensions));
   await page.screenshot({ path: snapshots + '/' + width + '-' + label + '.png', fullPage: true, animations: 'disabled' });
 }
+async function assertPulseStarterLayout(page) {
+  const custom = page.getByRole('link', {name:'Make my own reset',exact:true});
+  await custom.scrollIntoViewIfNeeded();
+  const layout=await page.evaluate(() => {
+    const card=document.querySelector('.lp-pulse-moment-card');
+    const copy=card.querySelector('.lp-pulse-starter-copy').getBoundingClientRect();
+    const link=card.querySelector('.lp-pulse-custom');
+    const bounds=link.getBoundingClientRect();
+    const hit=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+    const box=card.getBoundingClientRect();
+    return {copyBottom:copy.bottom,linkTop:bounds.top,linkBottom:bounds.bottom,cardBottom:box.bottom,hit:link.contains(hit),float:Boolean(document.querySelector('.lp-pulse-moment-wrap .lp-preview-floating'))};
+  });
+  assert.ok(layout.linkTop>=layout.copyBottom, 'Starter copy overlaps its alternative action: '+JSON.stringify(layout));
+  assert.ok(layout.linkBottom<=layout.cardBottom && layout.hit && !layout.float, 'Custom reset link is obscured: '+JSON.stringify(layout));
+}
 async function decline(page) {
   const button = page.getByRole('button', { name: 'No thanks', exact: true });
   if (await button.isVisible()) await button.click();
@@ -187,9 +202,11 @@ async function decline(page) {
       ['decision', 'Try my decision free'],
       ['future-self', 'Design my Future Self'],
       ['unknown', 'Find my first move'],
+      ['relief', 'Give me a little relief', 'Let your shoulders drop', 'Write one thing that can safely wait', 680],
+      ['relief', 'Give me a little relief', 'Let your shoulders drop', 'Write one thing that can safely wait', 1366],
     ];
-    for (const [entry, label, phrase, expectedMove] of campaignCases) {
-      const context = await browser.newContext({ viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:'reduce' });
+    for (const [entry, label, phrase, expectedMove, width=390] of campaignCases) {
+      const context = await browser.newContext({ viewport:{width,height:width===1366?900:844},deviceScaleFactor:1,isMobile:width<760,hasTouch:width<760,reducedMotion:'reduce' });
       let expertCalls=0;
       await context.route('**/*', async route => {
         const url = new URL(route.request().url());
@@ -217,7 +234,8 @@ async function decline(page) {
           await cta.click();
           await page.waitForURL(/#pulse-moment$/);
           assert.ok((await page.locator('.lp-pulse-message').innerText()).includes(phrase),entry+' campaign did not reveal the promised moment');
-          await measure(page,390,'campaign-'+entry,['.lp-pulse-moment-card','.lp-pulse-starter-copy','.lp-pulse-custom']);
+          await assertPulseStarterLayout(page);
+          await measure(page,width,'campaign-'+entry,['.lp-pulse-moment-card','.lp-pulse-starter-copy','.lp-pulse-custom']);
           await page.getByRole('button',{name:'Try my 5-minute move',exact:true}).click();
           const draft=page.getByRole('textbox',{name:'Your next real move'});
           await draft.waitFor();
