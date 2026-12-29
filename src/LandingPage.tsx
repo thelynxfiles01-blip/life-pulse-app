@@ -122,16 +122,8 @@ export default function LandingPage() {
   const [protectedOutcome, setProtectedOutcome] = useState('');
   const [remainingMinutes, setRemainingMinutes] = useState<5 | 15 | 30>(initialLandingProgress.minutes);
   const [resetCompletedAt, setResetCompletedAt] = useState<string | null>(initialLandingProgress.completedAt);
-  const [pulseIndex, setPulseIndex] = useState(-1);
+  const [pulseRevealed, setPulseRevealed] = useState(false);
   const [pulseNeed, setPulseNeed] = useState<PulseNeed | null>(null);
-  const pulseMessages = [
-    'You are allowed to begin again without explaining the pause.',
-    'One small, honest move can change the shape of the next hour.',
-    'You do not have to solve everything to make today count.',
-    'A difficult moment is information, not your identity.',
-    'You can choose a lighter next step and still move forward.',
-  ];
-  const pulseRevealed = pulseIndex >= 0;
   const pulseNeedMessages: Record<PulseNeed, { message: string; note: string }> = {
     relief: { message: 'You do not have to untangle everything right now. One thing can wait while you catch your breath.', note: 'A little relief, chosen by you. No task or reward attached.' },
     confidence: { message: 'You can take the next step without having the whole answer. Start with the part you can influence.', note: 'A confidence boost shaped by the feeling you chose.' },
@@ -139,10 +131,20 @@ export default function LandingPage() {
     joy: { message: 'This moment can feel good without needing to earn its place. Stay with the spark for a moment.', note: 'A moment of joy, with nothing to prove.' },
   };
   const currentPulseMessage = pulseNeed ? pulseNeedMessages[pulseNeed] : null;
+  const choosePulseNeed = (need: PulseNeed) => {
+    setPulseNeed(need);
+    revealPulse();
+  };
+  const takePulseToAction = () => {
+    if (resetCompletedAt) return;
+    if (pulseRevealed) void trackMetric('pulse_to_action');
+    const nextIntent = pulseNeed === 'relief' ? 'overloaded' : pulseNeed === 'confidence' ? 'stuck' : pulseNeed === 'fresh-start' ? 'off-track' : 'balance';
+    setResetIntent(nextIntent);
+    void trackMetric('quick_reset_selected', { resetIntent: nextIntent });
+  };
   const revealPulse = () => {
     void trackMetric('pulse_revealed');
-    setPulseIndex(current => current + 1);
-    setPulseNeed(null);
+    setPulseRevealed(true);
     try { navigator.vibrate?.(12); } catch { /* Haptics are optional. */ }
   };
   useEffect(() => {
@@ -228,7 +230,7 @@ export default function LandingPage() {
             <a href="#premium">Premium</a>
           </div>
           <a className="lp-nav-cta" href={resetCompletedAt ? '/app' : '#quick-reset'}>
-            {resetCompletedAt ? 'Open my planner' : 'Start free'} <ArrowRight size={15} />
+            {resetCompletedAt ? 'Continue my progress' : 'Start free'} <ArrowRight size={15} />
           </a>
         </nav>
       </header>
@@ -238,9 +240,9 @@ export default function LandingPage() {
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
             <h1>Do what matters. <span>Feel the progress. Become who you meant to be.</span></h1>
-            <p className="lp-hero-lede">You know that feeling when one important thing finally gets done—and the day feels lighter? Life Pulse helps you find that next move, keep the proof of what you actually did, and turn small follow-through into a future you can recognise. See what is changing—and catch the patterns that could keep another year looking like the last. No perfect routine. No backlog waiting to punish you.</p>
+            <p className="lp-hero-lede">Imagine closing one important loop and feeling the weight lift. Life Pulse helps you find the move that matters, see real proof of your progress, and build a future you recognise. Start with your life as it is—not a perfect routine.</p>
             <div className="lp-hero-actions">
-              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>Make my first move <ArrowRight size={17} /></a>
+              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>{resetCompletedAt ? 'Continue my progress' : 'Make my first move'} <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
             </div>
             <div className="lp-trust-row">
@@ -258,29 +260,118 @@ export default function LandingPage() {
                 <div><span className="lp-preview-kicker">A MOMENT JUST FOR YOU · FREE</span><h2>{pulseRevealed ? 'Stay with the lift.' : 'Let the day wait for a moment.'}</h2></div>
                 <span className="lp-preview-icon"><Sparkles size={19} /></span>
               </div>
-              <button className={pulseRevealed ? 'lp-pulse-orb is-revealed' : 'lp-pulse-orb'} type="button" onClick={revealPulse} aria-label="Reveal or replay a Pulse Moment">
+              <button className={pulseRevealed ? 'lp-pulse-orb is-revealed' : 'lp-pulse-orb'} type="button" onClick={revealPulse} aria-label="Reveal an optional Pulse Moment">
                 <span className="lp-pulse-orb-ring" /><span className="lp-pulse-orb-core"><Zap size={30} fill="currentColor" /></span><span className="lp-pulse-orb-spark">✦</span>
               </button>
               <div className="lp-pulse-message" aria-live="polite">
                 <span>{pulseRevealed ? 'YOUR PULSE MOMENT' : 'NO TASKS · NO SIGN-UP · NOTHING TO PROVE'}</span>
-                <strong>{pulseRevealed ? (currentPulseMessage?.message || pulseMessages[pulseIndex % pulseMessages.length]) : 'A little room to breathe before you do anything.'}</strong>
-                <small>{pulseRevealed ? (currentPulseMessage?.note || 'A positive pause. It does not award XP or create a task.') : 'Tap the glow. Let the next step wait.'}</small>
+                <strong>{pulseRevealed ? (currentPulseMessage?.message || 'You do not owe today a perfect performance. You can choose one thing to make lighter.') : 'What would make this moment feel better?'}</strong>
+                <small>{pulseRevealed ? (currentPulseMessage?.note || 'Choose the feeling you need, then take it into a real next step.') : 'Choose what you need. There is nothing to earn here.'}</small>
               </div>
-              {pulseRevealed && (
+              {
                 <div className="lp-pulse-needs" role="group" aria-label="Choose what would help most right now">
                   <span>WHAT WOULD HELP MOST RIGHT NOW?</span>
                   <div>
                     {([['relief', 'A little relief'], ['confidence', 'A confidence boost'], ['fresh-start', 'A fresh start'], ['joy', 'A moment of joy']] as const).map(([need, label]) => (
-                      <button key={need} type="button" className={pulseNeed === need ? 'selected' : ''} aria-pressed={pulseNeed === need} onClick={() => setPulseNeed(need)}>{label}</button>
+                      <button key={need} type="button" className={pulseNeed === need ? 'selected' : ''} aria-pressed={pulseNeed === need} onClick={() => choosePulseNeed(need)}>{label}</button>
                     ))}
                   </div>
                 </div>
-              )}
-              <button className="lp-pulse-replay" type="button" onClick={revealPulse}>{pulseRevealed ? 'One more spark' : 'Release my Pulse Moment'} <Sparkles size={15} /></button>
+              }
+              <a className="lp-btn lp-btn-primary lp-btn-full" href={resetCompletedAt ? '/app' : '#quick-reset'} onClick={takePulseToAction}>Turn this into my next move <ArrowRight size={16} /></a>
               <p className="lp-pulse-honesty">Relief first. Progress when you are ready.</p>
             </div>
             <div className="lp-preview-floating"><span className="lp-float-signal" /><div><strong>One realistic move now. Better decisions over time.</strong><small>No perfect routine required</small></div></div>
           </div>
+        </section>
+
+        <section id="quick-reset" className="lp-reset-section lp-wrap">
+          <div className="lp-section-heading">
+            <div className="lp-eyebrow">FREE · NO ACCOUNT REQUIRED</div>
+            <h2>Make one thing lighter, right now.</h2>
+            <p>Choose what is happening. Name what matters, and walk away with a next move you can actually do.</p>
+          </div>
+          {!resetCompletedAt && <div className="lp-reset-layout">
+            <div className="lp-reset-options" role="group" aria-label="Choose what you need help with">
+              {resetOptions.map(option => {
+                const Icon = option.icon;
+                return (
+                  <button key={option.id} type="button" className={`lp-reset-choice ${resetIntent === option.id ? 'selected' : ''}`} aria-pressed={resetIntent === option.id}
+                    onClick={() => { setResetIntent(option.id); setNextMove(''); setProtectedOutcome(''); void trackMetric('quick_reset_selected', { resetIntent: option.id }); if (pulseRevealed) void trackMetric('pulse_to_action'); }}>
+                    <span className="lp-reset-choice-icon"><Icon size={32} strokeWidth={1.8} /></span>
+                    <span className="lp-reset-choice-copy"><strong>{option.title}</strong><small>{option.detail}</small></span>
+                    <span className="lp-reset-choice-mark"><CheckCircle2 size={19} /></span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="lp-reset-result" aria-live="polite">
+              {selectedAdvice ? (
+                <>
+                  <div className="lp-reset-result-kicker"><Sparkles size={18} /> YOUR RESET</div>
+                  <h3>{selectedAdvice.title}</h3>
+                  <label className="lp-reset-task-label" htmlFor="lp-reset-protect">What matters most to you right now?</label>
+                  <input id="lp-reset-protect" className="lp-reset-task-input" type="text" maxLength={160} value={protectedOutcome} onChange={event => setProtectedOutcome(event.target.value)} placeholder="E.g. finish my proposal, make that call…" />
+                  <div className="lp-reset-visual-plan" aria-label="Your three-part reset">
+                    <article className="park">
+                      <span className="lp-reset-visual-icon"><RotateCcw size={28} /></span>
+                      <span className="lp-reset-visual-label">PARK</span>
+                      <strong>{parkForNow}</strong>
+                    </article>
+                    <article className="protect">
+                      <span className="lp-reset-visual-icon"><ShieldCheck size={28} /></span>
+                      <span className="lp-reset-visual-label">PROTECT</span>
+                      <strong>{protectNow}</strong>
+                    </article>
+                    <article className="move">
+                      <span className="lp-reset-visual-icon"><Target size={28} /></span>
+                      <span className="lp-reset-visual-label">DO NEXT</span>
+                      <strong>{nextMove.trim() || suggestedNextMove}</strong>
+                    </article>
+                  </div>
+                  <div className="lp-reset-time-choice" role="group" aria-label="Choose how much time you have">
+                    <span>YOUR TIME</span>
+                    {[5, 15, 30].map(minutes => (
+                      <button key={minutes} type="button" className={remainingMinutes === minutes ? 'selected' : ''} aria-pressed={remainingMinutes === minutes} onClick={() => setRemainingMinutes(minutes as 5 | 15 | 30)}>
+                        <strong>{minutes}</strong><small>MIN</small>
+                      </button>
+                    ))}
+                  </div>
+                  <details className="lp-reset-customize">
+                    <summary>Make it more personal <span>OPTIONAL</span></summary>
+                    <label className="lp-reset-task-label" htmlFor="lp-reset-next-move">Change the next move</label>
+                    <input id="lp-reset-next-move" className="lp-reset-task-input" type="text" maxLength={160} value={nextMove}
+                      onChange={event => setNextMove(event.target.value)} placeholder="Optional: write it your way…" />
+                  </details>
+                  <button className="lp-btn lp-btn-primary lp-btn-full" type="button" onClick={continueToPlanner}>Save my next move <ArrowRight size={18} /></button>
+                  <small className="lp-reset-footnote">No account needed. Nothing is marked done until you do it.</small>
+                </>
+              ) : (
+                <>
+                  <div className="lp-reset-result-kicker"><Sparkles size={18} /> THREE SIMPLE STEPS</div>
+                  <h3>Pause. Protect. Move.</h3>
+                  <div className="lp-reset-preview-visuals" aria-label="Pause, protect, and take one move">
+                    <article><span><RotateCcw size={30} /></span><strong>PAUSE</strong></article>
+                    <article><span><ShieldCheck size={30} /></span><strong>PROTECT</strong></article>
+                    <article><span><Target size={30} /></span><strong>MOVE</strong></article>
+                  </div>
+                  <a className="lp-text-link" href="/app?mode=reset">Skip the reset <ArrowRight size={16} /></a>
+                </>
+              )}
+            </div>
+          </div>}
+          {resetCompletedAt && (
+            <div className="lp-reset-returning-card" role="status">
+              <div className="lp-reset-result-kicker"><CheckCircle2 size={16} /> YOUR FIRST RECOVERY IS COMPLETE</div>
+              <h3>Your recovery is ready in the planner.</h3>
+              <p>Pick up from today. You do not need to repeat the introduction or recreate yesterday’s decision.</p>
+              <div className="lp-reset-returning-actions">
+                <a className="lp-btn lp-btn-primary" href="/app">Open my planner <ArrowRight size={16} /></a>
+                <button className="lp-btn lp-btn-secondary" type="button" onClick={startFreshReset}>Start another reset <RotateCcw size={15} /></button>
+                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review · {monthlyPrice}/mo</a>
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="lp-lane-ribbon lp-wrap" aria-label="Seven life lanes">
@@ -313,96 +404,6 @@ export default function LandingPage() {
             <article><span className="lp-outcome-number">03</span><div><b>Over time</b><strong>You can see what your actions are building.</strong><p>Honest outcomes become evidence. Repeated patterns become easier to recognise. You decide what to change next.</p></div></article>
           </div>
           <p className="lp-outcome-footnote">A plan is an intention. A completed or missed outcome is evidence. Life Pulse keeps those separate.</p>
-        </section>
-
-        <section id="quick-reset" className="lp-reset-section lp-wrap">
-          <div className="lp-section-heading">
-            <div className="lp-eyebrow">FREE · NO ACCOUNT REQUIRED</div>
-            <h2>What needs your attention?</h2>
-            <p>Pick the closest picture. We will make the next step clearer.</p>
-          </div>
-          {!resetCompletedAt && <div className="lp-reset-layout">
-            <div className="lp-reset-options" role="group" aria-label="Choose what you need help with">
-              {resetOptions.map(option => {
-                const Icon = option.icon;
-                return (
-                  <button key={option.id} type="button" className={`lp-reset-choice ${resetIntent === option.id ? 'selected' : ''}`} aria-pressed={resetIntent === option.id}
-                    onClick={() => { setResetIntent(option.id); setNextMove(''); setProtectedOutcome(''); void trackMetric('quick_reset_selected', { resetIntent: option.id }); }}>
-                    <span className="lp-reset-choice-icon"><Icon size={32} strokeWidth={1.8} /></span>
-                    <span className="lp-reset-choice-copy"><strong>{option.title}</strong><small>{option.detail}</small></span>
-                    <span className="lp-reset-choice-mark"><CheckCircle2 size={19} /></span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="lp-reset-result" aria-live="polite">
-              {selectedAdvice ? (
-                <>
-                  <div className="lp-reset-result-kicker"><Sparkles size={18} /> YOUR RESET</div>
-                  <h3>{selectedAdvice.title}</h3>
-                  <div className="lp-reset-visual-plan" aria-label="Your three-part reset">
-                    <article className="park">
-                      <span className="lp-reset-visual-icon"><RotateCcw size={28} /></span>
-                      <span className="lp-reset-visual-label">PARK</span>
-                      <strong>{parkForNow}</strong>
-                    </article>
-                    <article className="protect">
-                      <span className="lp-reset-visual-icon"><ShieldCheck size={28} /></span>
-                      <span className="lp-reset-visual-label">PROTECT</span>
-                      <strong>{protectNow}</strong>
-                    </article>
-                    <article className="move">
-                      <span className="lp-reset-visual-icon"><Target size={28} /></span>
-                      <span className="lp-reset-visual-label">DO NEXT</span>
-                      <strong>{nextMove.trim() || suggestedNextMove}</strong>
-                    </article>
-                  </div>
-                  <div className="lp-reset-time-choice" role="group" aria-label="Choose how much time you have">
-                    <span>YOUR TIME</span>
-                    {[5, 15, 30].map(minutes => (
-                      <button key={minutes} type="button" className={remainingMinutes === minutes ? 'selected' : ''} aria-pressed={remainingMinutes === minutes} onClick={() => setRemainingMinutes(minutes as 5 | 15 | 30)}>
-                        <strong>{minutes}</strong><small>MIN</small>
-                      </button>
-                    ))}
-                  </div>
-                  <details className="lp-reset-customize">
-                    <summary>Make it more personal <span>OPTIONAL</span></summary>
-                    <label className="lp-reset-task-label" htmlFor="lp-reset-protect">What must not slip?</label>
-                    <input id="lp-reset-protect" className="lp-reset-task-input" type="text" maxLength={160} value={protectedOutcome}
-                      onChange={event => setProtectedOutcome(event.target.value)} placeholder="One person, promise or outcome…" />
-                    <label className="lp-reset-task-label" htmlFor="lp-reset-next-move">Change the next move</label>
-                    <input id="lp-reset-next-move" className="lp-reset-task-input" type="text" maxLength={160} value={nextMove}
-                      onChange={event => setNextMove(event.target.value)} placeholder="Optional: write it your way…" />
-                  </details>
-                  <button className="lp-btn lp-btn-primary lp-btn-full" type="button" onClick={continueToPlanner}>Take this move to my planner <ArrowRight size={18} /></button>
-                  <small className="lp-reset-footnote">No account needed. Nothing is marked done until you do it.</small>
-                </>
-              ) : (
-                <>
-                  <div className="lp-reset-result-kicker"><Sparkles size={18} /> THREE SIMPLE STEPS</div>
-                  <h3>Pause. Protect. Move.</h3>
-                  <div className="lp-reset-preview-visuals" aria-label="Pause, protect, and take one move">
-                    <article><span><RotateCcw size={30} /></span><strong>PAUSE</strong></article>
-                    <article><span><ShieldCheck size={30} /></span><strong>PROTECT</strong></article>
-                    <article><span><Target size={30} /></span><strong>MOVE</strong></article>
-                  </div>
-                  <a className="lp-text-link" href="/app?mode=reset">Skip the reset <ArrowRight size={16} /></a>
-                </>
-              )}
-            </div>
-          </div>}
-          {resetCompletedAt && (
-            <div className="lp-reset-returning-card" role="status">
-              <div className="lp-reset-result-kicker"><CheckCircle2 size={16} /> YOUR FIRST RECOVERY IS COMPLETE</div>
-              <h3>Your recovery is ready in the planner.</h3>
-              <p>Pick up from today. You do not need to repeat the introduction or recreate yesterday’s decision.</p>
-              <div className="lp-reset-returning-actions">
-                <a className="lp-btn lp-btn-primary" href="/app">Open my planner <ArrowRight size={16} /></a>
-                <button className="lp-btn lp-btn-secondary" type="button" onClick={startFreshReset}>Start another reset <RotateCcw size={15} /></button>
-                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review · {monthlyPrice}/mo</a>
-              </div>
-            </div>
-          )}
         </section>
 
         <details className="lp-section lp-wrap lp-how-it-works" id="how-it-works">
@@ -526,7 +527,7 @@ export default function LandingPage() {
 
         <section className="lp-faq-section">
           <div className="lp-wrap lp-faq-layout">
-            <div className="lp-faq-intro"><div className="lp-eyebrow">BE CLEAR BEFORE YOU COMMIT</div><h2>Four useful answers.</h2><p>No inflated promises. See what the product does before you decide.</p></div>
+            <div className="lp-faq-intro"><div className="lp-eyebrow">BE CLEAR BEFORE YOU COMMIT</div><h2>Five useful answers.</h2><p>No inflated promises. See what the product does before you decide.</p></div>
             <div className="lp-faq-list">{faqs.map(item => <details key={item.question}><summary>{item.question}<span>+</span></summary><p>{item.answer}</p></details>)}</div>
           </div>
         </section>

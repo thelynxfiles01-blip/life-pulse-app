@@ -1627,7 +1627,7 @@ export default function App() {
   }, [authUser, premiumLevel]);
 
   useEffect(() => {
-    if (tab !== 'today') return;
+    if (tab !== 'today' || history.length === 0) return;
     let alive = true;
     void api.get('/api/pulse/feed')
       .then(response => {
@@ -1656,7 +1656,7 @@ export default function App() {
         });
       });
     return () => { alive = false; };
-  }, [tab]);
+  }, [tab, history.length]);
 
   const refreshAIUsage = async () => {
     if (!authUser) return;
@@ -1746,10 +1746,9 @@ export default function App() {
   const timezoneSealBlocked = Boolean(
     authUser && serverSealStatus?.date === today() && serverSealStatus.timezoneChangeBlocked
   );
-  // Keep the first-use shell until a real outcome is recorded, not merely until
-  // an intention is typed or saved. This prevents the full dashboard appearing
-  // before the new user has received the first useful reward.
-  const isFirstUse = tab === 'today' && !sealedToday && (resetRequested || (!firstUseDismissed && history.length === 0));
+  // Keep the compact first-day view through the real reward and first seal.
+  // A return after an unsealed earlier day still gets the regular planner.
+  const isFirstUse = tab === 'today' && !sealedToday && (resetRequested || (!firstUseDismissed && history.length === 0) || (history.length === 0 && tasks.some(task => task.localDate === clockSnapshot.date)));
   useEffect(() => {
     if (tab !== 'today') {
       setCoverageDonutVisible(false);
@@ -1937,6 +1936,8 @@ export default function App() {
       return;
     }
     void trackMetric('move_saved');
+    if (!tasks.length && !history.length) void trackMetric('first_move_saved');
+    if (dailyMomentIndex >= 0) void trackMetric('pulse_to_action');
     const newTaskId = uid();
     const taskClassification = classifyFutureSelfTask(text, area);
     setTasks(current => [
@@ -2049,6 +2050,7 @@ export default function App() {
       write(KEY + '-firstUseDismissed', true);
     }
     void trackMetric(outcome === 'did' ? 'move_completed' : 'move_missed');
+    if (outcome === 'did' && !todayCompleted && !history.some(day => day.completed > 0)) void trackMetric('first_move_completed');
     const outcomeAt = new Date();
     const outcomeClock = getLocalClockSnapshot(outcomeAt, localTimezone);
     setTasks(current =>
@@ -2286,7 +2288,8 @@ export default function App() {
       }, requestToken);
       if (requestEpoch !== privateStateEpochRef.current) return;
       const providerAdvice = response.data?.advice;
-      void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
+      if (typeof providerAdvice === 'string' && providerAdvice.trim()) void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
+      else if (!premiumActive) void trackMetric('decision_preview_unavailable');
       const finalAdvice = typeof providerAdvice === 'string' && providerAdvice.trim() ? providerAdvice.trim() : localExpertAnswer(asked);
       setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: finalAdvice }].slice(-12));
       setExpertDraft('');
@@ -2295,6 +2298,7 @@ export default function App() {
       setToast(premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
     } catch (cause) {
       if (requestEpoch !== privateStateEpochRef.current) return;
+      if (!premiumActive) void trackMetric('decision_preview_unavailable');
       const fallback = asked.toLowerCase().includes('pattern')
         ? premiumActive
           ? history.length >= 3
@@ -3121,13 +3125,13 @@ export default function App() {
     if (checkout) await executeCheckout(checkout);
   };
 
-  const executeCheckout = async (plan: 'monthly' | 'annual') => {
+  const executeCheckout = async (plan: 'monthly' | 'annual', profile: UserProfile | null = authUser) => {
     if (checkoutRequestInFlightRef.current) return;
     checkoutRequestInFlightRef.current = true;
     setCheckoutPlan(plan);
     try {
-      if (!authUser) throw new Error('Sign in before starting Premium checkout.');
-      const token = await authTokenFor(authUser);
+      if (!profile) throw new Error('Sign in before starting Premium checkout.');
+      const token = await authTokenFor(profile);
       const visitorId = getAnalyticsVisitorId();
       const response = await api.post('/api/dodo/checkout', { plan, ...(visitorId ? { visitorId } : {}) }, token);
       const checkoutUrl = response.data?.checkoutUrl;
@@ -3136,9 +3140,11 @@ export default function App() {
         window.location.assign(checkoutUrl);
         return;
       }
+      void trackMetric('checkout_failed', { plan });
       setToast(response.data?.error || 'Premium checkout is not configured yet.');
     } catch (error) {
       const message = (error as { message?: string })?.message;
+      void trackMetric('checkout_failed', { plan });
       setToast(message || 'Premium checkout needs Dodo configuration before it can go live.');
     } finally {
       checkoutRequestInFlightRef.current = false;
@@ -3168,7 +3174,8 @@ export default function App() {
   };
 
   const startCheckout = async (plan: 'monthly' | 'annual') => {
-    if (checkoutPlan) return;
+    if (checkoutPlan || checkoutRequestInFlightRef.current) return;
+    void trackMetric('checkout_intent', { plan });
     const planPricingReady = plan === 'monthly' ? monthlyPricingReady : annualPricingReady;
     if (!planPricingReady) {
       setToast(premiumPricing.status === 'error' || premiumPricing.status === 'ready' ? 'Dodo has not returned a matching local price for this plan. Checkout remains disabled to avoid showing you a different amount.' : 'Checking the price for your region first. Please try again in a moment.');
@@ -3177,11 +3184,26 @@ export default function App() {
     if (!authUser) {
       setPendingCheckoutPlan(plan);
       setAccountIntent('checkout');
-      setAccountMode('signin');
+      setAccountMode(accountEmail ? 'signin' : 'signup');
       setAccountOpen(true);
       return;
     }
-    await executeCheckout(plan);
+    if (syncStatus !== 'synced') {
+      setPendingCheckoutPlan(plan);
+      setAccountIntent('checkout');
+      setAccountFlowStatus('connecting');
+      const synced = await syncAccountMemory(authUser);
+      if (!synced) {
+        setAccountFlowStatus('sync-needed');
+        setAccountFlowMessage('Your progress is safe locally. Retry sync to continue checkout.');
+        setAccountOpen(true);
+        return;
+      }
+      setPendingCheckoutPlan(null);
+      setAccountIntent(null);
+      setAccountFlowStatus('synced');
+    }
+    await executeCheckout(plan, authUser);
   };
 
   const submitAccount = async (event: FormEvent<HTMLFormElement>) => {
@@ -3200,6 +3222,7 @@ export default function App() {
       const user = accountMode === 'signup'
         ? await createAccount(accountEmail, accountPassword)
         : await signInWithEmail(accountEmail, accountPassword);
+      void trackMetric('account_authenticated');
       setAccountPassword('');
       setAccountFlowStatus('authenticated');
       setAccountFlowMessage('FIREBASE AUTHENTICATED');
@@ -3232,7 +3255,8 @@ export default function App() {
       setPendingCheckoutPlan(null);
       setAccountIntent(null);
       if (checkout) {
-        await executeCheckout(checkout);
+        // The auth subscription may not have rendered yet; use the verified profile from this sign-in.
+        await executeCheckout(checkout, user);
       } else if (intent === 'sync' && synced) {
         setToast('Signed in and your local/cloud progress is merged.');
       }
@@ -3486,7 +3510,7 @@ export default function App() {
                 </button>
               </nav>
             {isFirstUse ? (
-              <span className="first-use-top-note">ONE REAL MOVE · NO ACCOUNT NEEDED</span>
+              <span className="first-use-top-note">{authUser ? <button className="account-button" onClick={() => setTab('premium')}>Account & billing</button> : <>ONE REAL MOVE · NO ACCOUNT NEEDED <button className="account-button" onClick={() => void signInAndSync()} disabled={authLoading}>Sign in & sync</button></>}</span>
             ) : (
               <div className="account-actions" aria-label="Account and memory">
                 {authUser ? (
@@ -3534,13 +3558,18 @@ export default function App() {
             <DailyCheckInHub
               pulseMessage={activeDailyPulseMessage || 'You can pause here. Today does not have to become a project.'}
               pulseRevealed={dailyMomentIndex >= 0}
-              isFirstUse={isFirstUse}
+              isFirstUse={isFirstUse && !tasks.length}
               currentDate={clockSnapshot.date}
               dayNumber={lifePulseDayNumber}
               onLift={revealDailyMoment}
+              onChooseMove={(move, lane) => {
+                if (!draft.trim()) { setDraft(move); setArea(lane); }
+                document.getElementById('mission-first-input')?.focus();
+              }}
             />
-            {!isFirstUse && sharedPulseFeed && (
-              <section className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
+            {!isFirstUse && history.length > 0 && sharedPulseFeed && (
+              <details className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
+                <summary>Optional inspiration for today</summary>
                 <div className="section-head compact">
                   <div>
                     <div className="eyebrow">SHARED PULSE FEED</div>
@@ -3557,6 +3586,12 @@ export default function App() {
                     </article>
                   ))}
                 </div>
+              </details>
+            )}
+            {!isFirstUse && history.length > 0 && (
+              <section className="return-brief glass panel" aria-label="Continue from your real progress">
+                <div><span className="micro">YOUR PROGRESS CARRIES FORWARD</span><h3>{sealedToday ? 'Your record is saved.' : 'Pick up from the evidence you earned.'}</h3><p>{history[0].completed} of {history[0].total} moves completed on {history[0].date}. {history[0].areas.length} life lanes recorded. {sealedToday ? 'Return when a new day begins.' : 'Choose one useful next action from where you are now.'}</p></div>
+                <button className="secondary" onClick={() => sealedToday ? setTab('journey') : document.getElementById('mission-first-input')?.focus()}>{sealedToday ? 'Review my progress' : 'Choose my next move'}</button>
               </section>
             )}
             {!isFirstUse && (
@@ -3761,7 +3796,7 @@ export default function App() {
               <div className="section-head">
                 <div>
                   <div className="eyebrow">TODAY'S PLAN</div>
-                  <h3>{isFirstUse ? (tasks.length > 0 ? 'Your first move is saved.' : (resetRequested && resetIntent ? (recoveryBrief ? 'Your recovery move is ready.' : 'Your reset is ready.') : 'Start with one real move.')) : 'Put your real life in here.'}</h3>
+                  <h3>{isFirstUse ? (tasks.length > 0 ? (todayCompleted > 0 ? 'Your progress is real.' : 'Your first move is saved.') : (resetRequested && resetIntent ? (recoveryBrief ? 'Your recovery move is ready.' : 'Your reset is ready.') : 'Start with one real move.')) : 'Put your real life in here.'}</h3>
                   <p className={isFirstUse ? 'first-use-plan-copy' : undefined}>
                     {isFirstUse
                       ? tasks.length > 0
@@ -3803,6 +3838,16 @@ export default function App() {
                 )}
               </div>
 
+              {isFirstUse && todayCompleted > 0 && (
+                <section className="first-win-receipt" aria-label="Your first progress receipt" aria-live="polite">
+                  <div className="first-win-icon"><Trophy size={27} /></div>
+                  <div><span className="micro">PROOF, NOT A PROMISE</span><h3>{todayCompleted === 1 ? 'You showed up for yourself.' : `${todayCompleted} real wins today.`}</h3>
+                    <p>“{tasks.filter(isDidTask)[todayCompleted - 1]?.text}” is recorded. You earned {tasks.filter(task => isDidTask(task) && xpLedger.rewardedTaskIds.includes(task.id)).length * XP_PER_COMPLETED_MOVE} XP from today's completed missions and built practice in {todayLanes.join(', ') || 'your chosen lane'}.</p>
+                    <strong>{pendingOutcomes ? 'Resolve the remaining moves honestly when you are ready.' : 'When your day is truly done, seal it. Tomorrow starts with this evidence—not from scratch.'}</strong>
+                  </div>
+                </section>
+              )}
+              {isFirstUse && todayMissed > 0 && !todayCompleted && <p className="first-win-neutral" role="status">You recorded what actually happened. That is useful evidence. Make the next move smaller if it helps; no XP was removed.</p>}
               <div className="xp-onramp" aria-label="Your XP and level progress">
                 <div className="xp-onramp-top">
                   <span>LEVEL {level}</span>
@@ -3810,7 +3855,7 @@ export default function App() {
                 </div>
                 <div className="xp-onramp-track"><i style={{ width: `${levelProgress}%` }} /></div>
                 <div className="xp-onramp-bottom">
-                  <span>{xp === 0 ? 'Your first completed mission earns +15 XP.' : 'Every completed mission adds +15 XP.'}</span>
+                  <span>{xp === 0 ? 'Your first completed mission earns +15 XP and the First Move milestone.' : 'Every completed mission adds +15 XP.'}</span>
                   <details>
                     <summary>How XP grows</summary>
                     <p>Completed mission: +{XP_PER_COMPLETED_MOVE} XP. Verified challenge: +{XP_PER_CHALLENGE_COMPLETION} XP. Sealing a real day: +{XP_PER_SEALED_DAY} XP. Every {XP_PER_LEVEL} XP unlocks another level. Honest misses never remove XP.</p>
@@ -3818,7 +3863,7 @@ export default function App() {
                 </div>
               </div>
 
-              {pendingOutcomes > 0 && !sealedToday && (
+              {!isFirstUse && pendingOutcomes > 0 && !sealedToday && (
                 <div className="honest-close-reminder">
                   <div>
                     <span className="micro">HONEST CLOSE</span>
@@ -3831,7 +3876,7 @@ export default function App() {
                 </div>
               )}
 
-              <div className="daily-plan-guidance" role="note">
+              {!isFirstUse && <div className="daily-plan-guidance" role="note">
                 <span className="micro">
                   {clockSnapshot.period === 'Morning'
                     ? 'MORNING DIRECTION'
@@ -3881,14 +3926,14 @@ export default function App() {
                     )}
                   </div>
                 )}
-              </div>
+              </div>}
               {composerNudge && <div className="composer-nudge" role="status">{composerNudge}</div>}
 
-              <details className="mission-time-option">
+              {!sealedToday && <details className="mission-time-option">
                 <summary>{intendedTime ? `Intended time set · ${intendedTime}` : 'Add an intended time (optional)'}</summary>
                 <label htmlFor="mission-intended-time">A time you choose, not a calendar booking</label>
                 <input id="mission-intended-time" type="time" value={intendedTime} onChange={event => setIntendedTime(event.target.value)} />
-              </details>
+              </details>}
 
               <div className={`add-row ${futureSelf.profile.setupComplete ? "future-self-add-row" : ""}`}>
                 <div className="mission-input-shell">
@@ -3909,6 +3954,8 @@ export default function App() {
                     onKeyDown={event => {
                       if (event.key === 'Enter') add();
                     }}
+                    id="mission-first-input"
+                    aria-label="Your next real move"
                     className="mission-draft-input"
                     placeholder="What is one real thing you want to move forward today?"
                   />
@@ -3943,7 +3990,7 @@ export default function App() {
                 )}
                 <button key={addAnimationKey} className={`primary mission-add-button ${missionAddGlowLevel ? 'mission-add-button-lit' : ''}`} style={{ boxShadow: `0 0 ${18 + missionAddGlowLevel * 4}px rgba(89, 221, 255, ${0.12 + missionAddGlowLevel * 0.055}), 0 0 ${12 + missionAddGlowLevel * 2}px rgba(92, 230, 178, ${0.12 + missionAddGlowLevel * 0.025})` }} onClick={add}>
                   <Plus size={18} />
-                  {isFirstUse ? 'Use this move' : 'Add Mission'}
+                  {isFirstUse ? 'Save my move' : 'Add Mission'}
                 </button>
               </div>
 
@@ -4026,7 +4073,7 @@ export default function App() {
                 {!tasks.length && (
                   <div className="empty-state">
                     <Target size={24} />
-                    <strong>{sealedToday ? 'Today is sealed.' : isFirstUse ? 'Start with one real move.' : 'Nothing is scheduled yet.'}</strong>
+                    <strong>{sealedToday ? 'Today is sealed.' : isFirstUse ? 'Your first win begins here.' : 'Nothing is scheduled yet.'}</strong>
                     <span>{sealedToday ? 'Your result is already part of Life Pulse memory.' : isFirstUse ? 'A complete schedule is not required. Add only what matters now.' : 'Add the moves you actually plan to make today.'}</span>
                   </div>
                 )}
@@ -5251,10 +5298,9 @@ export default function App() {
                 {!premiumActive && (
                   <button
                     className="primary premium-hero-cta"
-                    disabled={!monthlyPricingReady || checkoutPlan === 'monthly'}
-                    onClick={() => void startCheckout('monthly')}
+                    onClick={() => document.getElementById('life-pulse-decision-room-input')?.focus()}
                   >
-                    {checkoutPlan === 'monthly' ? 'Opening secure checkout…' : `Unlock Deep Expert · ${monthlyPrice}/month`}
+                    Try my decision free
                   </button>
                 )}
                 {history.length > 0 ? (
@@ -5291,8 +5337,8 @@ export default function App() {
                   <article><span>OFFER B</span><strong>More room to grow</strong><p>Lower starting pay, but better hours and more time to build a valuable skill.</p></article>
                 </div>
                 <div className="premium-example-result">
-                  <strong>What Deep Expert is meant to help you see</strong>
-                  <p>Which priorities each offer protects, what each one costs, what important facts are still missing, and one seven-day test before you commit.</p>
+                  <strong>Example of a useful decision review</strong>
+                  <p>If your essential expenses are covered by B, its saved commute time could support the skill you want to build. If B cannot cover essentials, A may be safer. Before deciding, compare take-home pay after commute costs, actual hours, and the value of a specific skill-building block. Ask both employers about flexibility; test the proposed weekly routine for seven days if possible.</p>
                 </div>
                 <small>The right recommendation depends on your actual salary, costs, obligations and priorities. The example demonstrates the kind of reasoning—not a pre-decided answer.</small>
               </section>
@@ -5337,47 +5383,7 @@ export default function App() {
               </section>
             )}
 
-            {!premiumActive && (
-              <section id="premium-plans" className="premium-plans premium-plans-modern">
-                <article className="glass plan-card featured premium-plan-card">
-                  <span className="plan-label">MONTHLY · {monthlyPrice}</span>
-                  <h3>Make your next difficult decision with a second mind.</h3>
-                  <strong>{monthlyPrice}<span>/mo</span></strong>
-                  <p className="premium-plan-intro">Compare real options, trade-offs and opportunity costs before you choose a direction.</p>
-                  {premiumPricing.countryCode && !premiumPricing.monthly.localized && (
-                    <small className="premium-region-price-note">Dodo currently quotes this monthly plan in USD for your country.</small>
-                  )}
-                  <div className="plan-points">
-                    <span><span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span></span>
-                    <span><span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span></span>
-                    <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
-                  </div>
-                  <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
-                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
-                  </button>
-                </article>
-
-                <article className="glass plan-card premium-plan-card">
-                  <span className="plan-label">ANNUAL</span>
-                  <h3>Keep your deeper decision layer through the year.</h3>
-                  <strong>{annualPrice}<span>/year</span></strong>
-                  <p className="premium-plan-intro">Keep the full reasoning, experiments and longer-term comparisons available as your real history grows.</p>
-                  {premiumPricing.countryCode && !premiumPricing.annual.localized && (
-                    <small className="premium-region-price-note">Dodo currently quotes this annual plan in USD for your country.</small>
-                  )}
-                  <div className="plan-points">
-                    <span><span><b>Monthly Direction Review</b> shows what changed and what deserves attention.</span></span>
-                    <span><span><b>Pattern Replay</b> compares recurring friction and life lanes.</span></span>
-                    <span><span><b>Deep Expert</b> uses up to 30 recent sealed days when available.</span></span>
-                  </div>
-                  <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
-                    {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
-                  </button>
-                </article>
-              </section>
-            )}
-
-            <section className="glass panel premium-decision-room" aria-label="Life Pulse Decision Room">
+            <section id="decision-room" className="glass panel premium-decision-room" aria-label="Life Pulse Decision Room">
               <div className="section-head">
                 <div>
                   <div className="eyebrow">DECISION ROOM · TRY IT BEFORE YOU PAY</div>
@@ -5416,6 +5422,48 @@ export default function App() {
                 </p>
               )}
             </section>
+
+            {!premiumActive && (
+              <section id="premium-plans" className="premium-plans premium-plans-modern">
+                <article className="glass plan-card featured premium-plan-card">
+                  <span className="plan-label">MONTHLY</span>
+                  <h3>Premium, billed monthly</h3>
+                  <strong>{monthlyPrice}<span>/mo</span></strong>
+                  <p className="premium-plan-intro">Same full Premium access. Renews monthly unless cancelled.</p>
+                  {premiumPricing.countryCode && !premiumPricing.monthly.localized && (
+                    <small className="premium-region-price-note">Dodo currently quotes this monthly plan in USD for your country.</small>
+                  )}
+                  <div className="plan-points">
+                    <span><span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span></span>
+                    <span><span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span></span>
+                    <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
+                    <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
+                  </div>
+                  <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
+                  </button>
+                </article>
+
+                <article className="glass plan-card premium-plan-card">
+                  <span className="plan-label">ANNUAL</span>
+                  <h3>Premium, billed annually</h3>
+                  <strong>{annualPrice}<span>/year</span></strong>
+                  <p className="premium-plan-intro">Same full Premium access. Renews annually unless cancelled.</p>{annualPricingReady && monthlyPricingReady && premiumPricing.annual.currency === premiumPricing.monthly.currency && premiumPricing.annual.amount < premiumPricing.monthly.amount * 12 && <small className="premium-savings">Save {Math.floor((1 - premiumPricing.annual.amount / (premiumPricing.monthly.amount * 12)) * 100)}% compared with 12 monthly payments.</small>}
+                  {premiumPricing.countryCode && !premiumPricing.annual.localized && (
+                    <small className="premium-region-price-note">Dodo currently quotes this annual plan in USD for your country.</small>
+                  )}
+                  <div className="plan-points">
+                    <span><span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span></span>
+                    <span><span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span></span>
+                    <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
+                    <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
+                  </div>
+                  <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                    {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
+                  </button>
+                </article>
+              </section>
+            )}
 
             {premiumActive && (
               <section className="glass panel premium-unlocked">
@@ -5465,6 +5513,7 @@ export default function App() {
               <div className="eyebrow">LIFE PULSE ACCOUNT</div>
               <h2 id="account-title">{accountUserSignedInNeedsSync ? 'Finish cloud sync' : accountMode === 'signup' ? 'Create your account' : accountMode === 'reset' ? 'Reset your password' : 'Welcome back'}</h2>
               <p>{accountUserSignedInNeedsSync ? 'Firebase authentication is confirmed. Retry cloud sync before signing out so your latest account memory is saved.' : accountMode === 'signup' ? 'Your tasks stay local unless you choose to sync. An account lets you bring your sealed history to another device.' : accountMode === 'reset' ? 'We’ll send a secure password reset link to your email address.' : 'Sign in to sync your history, keep Premium tied to your account, and restore your progress on another device.'}</p>
+              {accountIntent === 'checkout' && pendingCheckoutPlan && <p className="account-checkout-summary"><strong>Selected: Premium {pendingCheckoutPlan === 'monthly' ? 'Monthly' : 'Annual'}</strong> · {pendingCheckoutPlan === 'monthly' ? `${monthlyPrice}/month` : `${annualPrice}/year`}. Your account links the subscription to your progress. Payment is completed securely by Dodo after sign-in and cloud sync.</p>}
               {!isFirebaseConfigured && <div className="account-config-warning">Account management needs Firebase web configuration in your Cloudflare build variables. Local Life Pulse remains usable until that is added.</div>}
               {accountUserSignedInNeedsSync ? (
                 <div className="account-sync-needed" role="status" aria-live="polite">

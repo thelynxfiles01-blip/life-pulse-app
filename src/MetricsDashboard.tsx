@@ -6,10 +6,12 @@ type MetricReport = {
   funnel: {
     newVisitors: number; sessions: number; landingViews: number; pulseReveals: number;
     dailyCheckIns: number; pulseToAction: number; resetSelections: number; resetCompletions: number;
-    plannerViews: number; firstMovesSaved: number; movesCompleted: number; daySeals: number;
+    plannerViews: number; firstMovesSaved: number; firstMovesCompleted: number; movesCompleted: number; daySeals: number;
+    checkoutIntents: number; checkoutFailures: number; accountsAuthenticated: number; decisionPreviewUnavailable: number;
     journeyViews: number; premiumViews: number; decisionPreviews: number; deepExpertUses: number;
     monthlyCheckoutStarts: number; annualCheckoutStarts: number; premiumVisitors: number;
     monthlyCheckoutVisitors: number; annualCheckoutVisitors: number; livePaidVisitors: number;
+    dayOnePaidVisitors: number; dayOnePaidRate: number | null;
   };
   payments: {
     liveMonthlyActivations: number; liveAnnualActivations: number;
@@ -51,7 +53,8 @@ export default function MetricsDashboard() {
     ['Day 1 return', rate(report.retention.day1.rate), `${report.retention.day1.returned} of ${report.retention.day1.eligible} eligible visitors`],
     ['Day 7 return', rate(report.retention.day7.rate), `${report.retention.day7.returned} of ${report.retention.day7.eligible} eligible visitors`],
     ['Premium viewers', report.funnel.premiumVisitors],
-    ['Live paid visitors', report.funnel.livePaidVisitors],
+    ['Live paid visitors', report.funnel.livePaidVisitors, 'First recorded paid date; earlier records may predate the first-date fix'],
+    ['Same-day paid conversion', rate(report.funnel.dayOnePaidRate ?? null), `${report.funnel.dayOnePaidVisitors ?? 0} of ${report.funnel.newVisitors} opted-in visitors · UTC calendar day`],
   ] : [];
 
   return (
@@ -84,10 +87,10 @@ export default function MetricsDashboard() {
               ['Pulse → action', report.funnel.pulseToAction], ['Reset selections', report.funnel.resetSelections],
               ['Reset completions', report.funnel.resetCompletions], ['Planner views', report.funnel.plannerViews],
               ['Daily check-ins', report.funnel.dailyCheckIns], ['First moves saved', report.funnel.firstMovesSaved],
-              ['Moves completed', report.funnel.movesCompleted], ['Days sealed', report.funnel.daySeals],
+              ['First moves completed', report.funnel.firstMovesCompleted], ['Moves completed', report.funnel.movesCompleted], ['Days sealed', report.funnel.daySeals],
               ['Journey views', report.funnel.journeyViews], ['Premium views', report.funnel.premiumViews],
-              ['Free decision reads', report.funnel.decisionPreviews], ['Deep Expert uses', report.funnel.deepExpertUses],
-              ['Monthly checkout starts', report.funnel.monthlyCheckoutStarts], ['Annual checkout starts', report.funnel.annualCheckoutStarts],
+              ['Free decision reads', report.funnel.decisionPreviews], ['Free reads unavailable', report.funnel.decisionPreviewUnavailable], ['Deep Expert uses', report.funnel.deepExpertUses],
+              ['Checkout intents', report.funnel.checkoutIntents], ['Authenticated accounts (events)', report.funnel.accountsAuthenticated], ['Checkout failures', report.funnel.checkoutFailures], ['Monthly checkout starts', report.funnel.monthlyCheckoutStarts], ['Annual checkout starts', report.funnel.annualCheckoutStarts],
               ['Monthly checkout visitors', report.funnel.monthlyCheckoutVisitors], ['Annual checkout visitors', report.funnel.annualCheckoutVisitors],
             ] as Array<[string, number]>).map(([label, value]) => <article className="lp-metric-card" key={label}><span>{label}</span><strong>{value}</strong></article>)}
           </div>

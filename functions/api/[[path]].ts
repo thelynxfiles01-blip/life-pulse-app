@@ -356,7 +356,7 @@ const browserMetricEvents = new Set([
   'quick_reset_selected', 'quick_reset_completed', 'planner_opened', 'planner_viewed',
   'move_saved', 'first_move_saved', 'move_completed', 'move_missed', 'day_sealed',
   'journey_viewed', 'premium_viewed', 'checkout_started', 'daily_checkin_saved',
-  'decision_preview_used', 'deep_expert_used',
+  'decision_preview_used', 'deep_expert_used', 'first_move_completed', 'checkout_intent', 'checkout_failed', 'account_authenticated', 'decision_preview_unavailable',
 ]);
 
 function utcDayDifference(newer: string, older: string) {
@@ -387,9 +387,9 @@ async function recordVerifiedBillingMetric(env: Env, metadata: Record<string, un
   const visitorId = typeof metadata.visitor_id === 'string' && metricUuidPattern.test(metadata.visitor_id)
     ? metadata.visitor_id : null;
   if (!visitorId || mode !== 'live' || !['subscription.active', 'subscription.renewed', 'subscription.unpaused'].includes(eventType)) return;
-  await env.DB.prepare(`UPDATE analytics_visitors SET live_paid_date=?,
-    live_monthly_paid_date=CASE WHEN ?='monthly' THEN ? ELSE live_monthly_paid_date END,
-    live_annual_paid_date=CASE WHEN ?='annual' THEN ? ELSE live_annual_paid_date END
+  await env.DB.prepare(`UPDATE analytics_visitors SET live_paid_date=COALESCE(live_paid_date, ?),
+    live_monthly_paid_date=CASE WHEN ?='monthly' THEN COALESCE(live_monthly_paid_date, ?) ELSE live_monthly_paid_date END,
+    live_annual_paid_date=CASE WHEN ?='annual' THEN COALESCE(live_annual_paid_date, ?) ELSE live_annual_paid_date END
     WHERE visitor_id=?`).bind(dayKey(), plan, dayKey(), plan, dayKey(), visitorId).run();
 }
 async function sha256Hex(value: string): Promise<string> {
@@ -609,7 +609,7 @@ async function generateAI(env: Env, system: string, prompt: string, maxTokens: n
   if (!gonkaKey) throw new Error('Groq is temporarily unavailable and GonkaRouter fallback is not configured.');
   return callOpenAICompatible('GonkaRouter', 'https://api.gonkarouter.io/v1/chat/completions', gonkaKey, env.GONKAROUTER_MODEL || 'MiniMaxAI/MiniMax-M2.7', system, prompt, maxTokens, env);
 }
-async function trackAI(env: Env, subject: string, dailyLimit: number, dailyTokenLimit: number, system: string, prompt: string, maxTokens: number) {
+async function trackAI(env: Env, subject: string, dailyLimit: number, dailyTokenLimit: number, system: string, prompt: string, maxTokens: number, premiumAccess = false) {
   const date = dayKey();
   const month = monthKey();
   // Two characters per token is intentionally conservative for budget/quota reservations.
@@ -625,8 +625,13 @@ async function trackAI(env: Env, subject: string, dailyLimit: number, dailyToken
   // primary may already have incurred usage before the fallback is attempted.
   const reserve = (env.GROQ_API_KEY?.trim() ? estimateAttemptCost(env, { ...estimatedTokens, provider: 'Groq', model: env.GROQ_MODEL?.trim() || 'openai/gpt-oss-20b' }) : 0) +
     (env.GONKAROUTER_API_KEY?.trim() ? estimateAttemptCost(env, { ...estimatedTokens, provider: 'GonkaRouter', model: env.GONKAROUTER_MODEL?.trim() || 'MiniMaxAI/MiniMax-M2.7' }) : 0);
-  const budget = toNum(env.AI_MONTHLY_BUDGET_USD, 1);
-  const monthlyRequestLimit = toNum(env.AI_MONTHLY_REQUEST_LIMIT, 5000);
+  // Reserve half of the existing global monetary cap for active paid accounts.
+  // This does not raise the owner's configured spending ceiling. Free/shared reads
+  // fall back to local guidance before consuming the entire paid-service allowance.
+  const globalBudget = toNum(env.AI_MONTHLY_BUDGET_USD, 1);
+  const budget = premiumAccess ? globalBudget : globalBudget * 0.5;
+  const globalRequestLimit = toNum(env.AI_MONTHLY_REQUEST_LIMIT, 5000);
+  const monthlyRequestLimit = premiumAccess || globalRequestLimit < 2 ? globalRequestLimit : Math.floor(globalRequestLimit * 0.5);
   if (monthlyRequestLimit < 1) throw new Error('Monthly AI request limit is disabled.');
   // Guard before the first monthly row is inserted: SQLite's ON CONFLICT WHERE
   // condition does not restrict a brand-new INSERT when the month has no row yet.
@@ -788,8 +793,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const isNewVisitor = !previous;
       const isNewSession = !previous || previous.last_session_id !== sessionId;
       const ageDays = utcDayDifference(date, firstSeenDate);
-      const returnedD1 = Number(previous?.returned_d1 || 0) || (isNewSession && ageDays === 1 ? 1 : 0);
-      const returnedD7 = Number(previous?.returned_d7 || 0) || (isNewSession && ageDays === 7 ? 1 : 0);
+      const returnedD1 = Number(previous?.returned_d1 || 0) || (ageDays === 1 ? 1 : 0);
+      const returnedD7 = Number(previous?.returned_d7 || 0) || (ageDays === 7 ? 1 : 0);
       const visitorUpsert = env.DB.prepare(`INSERT INTO analytics_visitors(
         visitor_id, first_seen_date, last_seen_date, last_session_id, total_sessions, returned_d1, returned_d7,
         premium_viewed_date, monthly_checkout_date, annual_checkout_date
@@ -860,7 +865,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const today = dayKey();
     const windowStart = new Date(Date.parse(`${today}T00:00:00.000Z`) - 29 * 86400000).toISOString().slice(0, 10);
     const [dailyRead, visitorCount, newVisitorCount, sessionsCount, premiumVisitors, monthlyVisitors, annualVisitors,
-      livePaidVisitors, d1, d7] = await Promise.all([
+      livePaidVisitors, dayOnePaidVisitors, d1, d7] = await Promise.all([
       env.DB.prepare('SELECT date, event, count FROM analytics_daily WHERE date BETWEEN ? AND ? ORDER BY date ASC')
         .bind(windowStart, today).all<{ date: string; event: string; count: number }>(),
       env.DB.prepare('SELECT COUNT(*) AS total FROM analytics_visitors').first<{ total: number }>(),
@@ -875,6 +880,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       env.DB.prepare('SELECT COUNT(*) AS total FROM analytics_visitors WHERE annual_checkout_date BETWEEN ? AND ?')
         .bind(windowStart, today).first<{ total: number }>(),
       env.DB.prepare('SELECT COUNT(*) AS total FROM analytics_visitors WHERE live_paid_date BETWEEN ? AND ?')
+        .bind(windowStart, today).first<{ total: number }>(),
+      env.DB.prepare('SELECT COUNT(*) AS total FROM analytics_visitors WHERE first_seen_date BETWEEN ? AND ? AND live_paid_date=first_seen_date')
         .bind(windowStart, today).first<{ total: number }>(),
       env.DB.prepare(`SELECT COUNT(*) AS eligible, COALESCE(SUM(returned_d1), 0) AS returned FROM analytics_visitors
         WHERE first_seen_date BETWEEN ? AND ? AND first_seen_date <= date(?, '-1 day')`)
@@ -913,11 +920,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
         winCheckIns: count('daily_checkin_win'), resetCheckIns: count('daily_checkin_reset'), planCheckIns: count('daily_checkin_plan'),
         pulseToAction: count('pulse_to_action'), resetSelections: count('quick_reset_selected'), resetCompletions: count('quick_reset_completed'),
         plannerViews: count('planner_viewed'), movesSaved: count('move_saved'), firstMovesSaved: count('first_move_saved'),
-        movesCompleted: count('move_completed'), daySeals: count('day_sealed'), journeyViews: count('journey_viewed'),
+        movesCompleted: count('move_completed'), firstMovesCompleted: count('first_move_completed'), checkoutIntents: count('checkout_intent'), checkoutFailures: count('checkout_failed'), accountsAuthenticated: count('account_authenticated'), decisionPreviewUnavailable: count('decision_preview_unavailable'), daySeals: count('day_sealed'), journeyViews: count('journey_viewed'),
         premiumViews: count('premium_viewed'), decisionPreviews: count('decision_preview_used'), deepExpertUses: count('deep_expert_used'),
         premiumVisitors: Number(premiumVisitors?.total || 0), monthlyCheckoutStarts: count('checkout_started_monthly'),
         annualCheckoutStarts: count('checkout_started_annual'), monthlyCheckoutVisitors: Number(monthlyVisitors?.total || 0),
-        annualCheckoutVisitors: Number(annualVisitors?.total || 0), livePaidVisitors: Number(livePaidVisitors?.total || 0),
+        annualCheckoutVisitors: Number(annualVisitors?.total || 0), livePaidVisitors: Number(livePaidVisitors?.total || 0), dayOnePaidVisitors: Number(dayOnePaidVisitors?.total || 0), dayOnePaidRate: retentionRate(Number(dayOnePaidVisitors?.total || 0), Number(newVisitorCount?.total || 0)),
       },
       payments: {
         liveMonthlyActivations: count('subscription_active_live_monthly'), liveAnnualActivations: count('subscription_active_live_annual'),
@@ -1649,7 +1656,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const limit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_REQUESTS, 12) : toNum(env.AI_USER_DAILY_FREE_REQUESTS, 3)) : toNum(env.AI_GUEST_DAILY_REQUESTS, 2);
     const tokenLimit = user ? (premiumActive ? toNum(env.AI_USER_DAILY_PREMIUM_TOKENS, 15000) : toNum(env.AI_USER_DAILY_FREE_TOKENS, 5000)) : toNum(env.AI_GUEST_DAILY_TOKENS, 2500);
     try {
-      const result = await trackAI(env, subject, limit, tokenLimit, system, prompt, maxTokens);
+      const result = await trackAI(env, subject, limit, tokenLimit, system, prompt, maxTokens, premiumActive);
       return json({ advice: result.text, provider: result.provider, model: result.model, depth: deep ? 'deep' : 'standard', usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens, remainingToday: result.remainingToday } });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'AI recommendation temporarily unavailable.';

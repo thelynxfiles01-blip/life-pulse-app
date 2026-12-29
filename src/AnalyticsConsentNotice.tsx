@@ -9,7 +9,17 @@ export default function AnalyticsConsentNotice() {
   const [choice, setChoice] = useState(getAnalyticsConsent);
   const [open, setOpen] = useState(choice === 'unknown');
 
-  useEffect(() => { if (choice === 'accepted') trackSessionStartedOnce(); }, [choice]);
+  useEffect(() => {
+    if (choice !== 'accepted') return;
+    const recordVisibleSession = () => { if (document.visibilityState === 'visible') trackSessionStartedOnce(); };
+    recordVisibleSession();
+    document.addEventListener('visibilitychange', recordVisibleSession);
+    window.addEventListener('focus', recordVisibleSession);
+    return () => {
+      document.removeEventListener('visibilitychange', recordVisibleSession);
+      window.removeEventListener('focus', recordVisibleSession);
+    };
+  }, [choice]);
 
   const allow = () => {
     saveAnalyticsConsent('accepted');

@@ -82,7 +82,8 @@ class MockD1 {
     }
     if (/SELECT COUNT\(\*\) AS total FROM analytics_visitors/.test(sql)) {
       let total = this.analyticsVisitors.size;
-      if (/first_seen_date BETWEEN/.test(sql)) total = [...this.analyticsVisitors.values()].filter(row => row.first_seen_date >= a[0] && row.first_seen_date <= a[1]).length;
+      if (/live_paid_date=first_seen_date/.test(sql)) total = [...this.analyticsVisitors.values()].filter(row => row.first_seen_date >= a[0] && row.first_seen_date <= a[1] && row.live_paid_date === row.first_seen_date).length;
+      else if (/first_seen_date BETWEEN/.test(sql)) total = [...this.analyticsVisitors.values()].filter(row => row.first_seen_date >= a[0] && row.first_seen_date <= a[1]).length;
       else if (/premium_viewed_date BETWEEN/.test(sql)) total = [...this.analyticsVisitors.values()].filter(row => row.premium_viewed_date >= a[0] && row.premium_viewed_date <= a[1]).length;
       else if (/monthly_checkout_date BETWEEN/.test(sql)) total = [...this.analyticsVisitors.values()].filter(row => row.monthly_checkout_date >= a[0] && row.monthly_checkout_date <= a[1]).length;
       else if (/annual_checkout_date BETWEEN/.test(sql)) total = [...this.analyticsVisitors.values()].filter(row => row.annual_checkout_date >= a[0] && row.annual_checkout_date <= a[1]).length;
@@ -548,6 +549,8 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('analytics allow-list records only an approved event and ignores private task text', r.status === 200 && DB.analyticsDaily.get(`${new Date().toISOString().slice(0, 10)}|landing_view`)?.count === 1 && !JSON.stringify(DB.analyticsVisitors.get(analyticsVisitor)).includes('private note'));
   r = await invoke(metricReq('landing_view', 'd1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c'));
   check('replayed analytics event ID is deduplicated and does not inflate funnel totals', r.status === 200 && (await r.json()).duplicate === true && DB.analyticsDaily.get(`${new Date().toISOString().slice(0, 10)}|landing_view`)?.count === 1);
+  r = await invoke(metricReq('first_move_completed', 'f1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c'));
+  check('first real completed move is measurable without sending mission content', r.status === 200);
   r = await invoke(metricReq('capture_password', 'e1b2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c'));
   check('unapproved analytics event names are rejected', r.status === 400);
   r = await invoke(request('/api/metrics/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body({ adminKey: 'x' }) }));
@@ -561,6 +564,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/metrics/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body({ adminKey: env.LIFE_PULSE_METRICS_ADMIN_KEY }) }));
   const metricsReport = await r.json();
   check('authorized founder metrics report returns the actual simulated funnel without exposing account identifiers', r.status === 200 && metricsReport.report?.funnel?.landingViews === 1 && !JSON.stringify(metricsReport).includes('sim-user'));
+  check('first completion and same-day payment counts remain distinct', metricsReport.report?.funnel?.firstMovesCompleted === 1 && metricsReport.report?.funnel?.dayOnePaidVisitors === 0);
   r = await invoke(request('/api/metrics/opt-out', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body({ visitorId: analyticsVisitor }) }));
   check('measurement opt-out deletes the pseudonymous visitor row while keeping already aggregated daily totals', r.status === 200 && !DB.analyticsVisitors.has(analyticsVisitor) && DB.analyticsDaily.get(`${new Date().toISOString().slice(0, 10)}|landing_view`)?.count === 1);
   r = await invoke(request('/api/metrics/opt-out', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body({ visitorId: 'not-a-uuid' }) }));
@@ -868,6 +872,19 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const callsBeforePremiumLimit = providerCalls.length;
   r = await premiumLimitInvoke(deepRequest());
   check('Premium daily AI cap blocks excess Deep Expert calls server-side', r.status === 429 && providerCalls.length === callsBeforePremiumLimit);
+
+  const reserveDB = new MockD1();
+  reserveDB.entitlements.set('sim-user-1', { user_id: 'sim-user-1', level: 'premium', active: 1, plan: 'monthly', subscription_id: 'sub-reserve', customer_id: 'cus-reserve', updated_at: new Date().toISOString(), last_event_at: new Date().toISOString() });
+  const reserveEnv = { ...env, DB: reserveDB, AI_MONTHLY_BUDGET_USD: '1', AI_MONTHLY_REQUEST_LIMIT: '4' };
+  const reserveInvoke = req => onRequest({ request: req, env: reserveEnv, params: {}, waitUntil() {}, passThroughOnException() {} });
+  for (let i = 0; i < 2; i++) {
+    r = await reserveInvoke(request('/api/expert/pulse', { method: 'POST', headers: { ...guestHeaders, 'CF-Connecting-IP': '203.0.113.50' }, body: body({ question: 'Free preview' }) }));
+    check('free previews work before the paid reserve threshold', r.status === 200);
+  }
+  r = await reserveInvoke(request('/api/expert/pulse', { method: 'POST', headers: { ...guestHeaders, 'CF-Connecting-IP': '203.0.113.51' }, body: body({ question: 'Another guest' }) }));
+  check('guest requests cannot consume the paid half of the global request cap', r.status === 429);
+  r = await reserveInvoke(deepRequest());
+  check('authenticated Premium can still use reserved global capacity', r.status === 200);
 
   const feedCallsBefore = providerCalls.length;
   r = await invoke(request('/api/pulse/feed'));
