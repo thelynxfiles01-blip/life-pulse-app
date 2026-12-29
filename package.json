@@ -18,7 +18,8 @@
     "test:intelligence": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/pulseEngine.ts src/futureSelf.ts src/coreSync.ts src/balanceEvidence.ts src/localTime.ts src/lifeCoverage.ts src/weeklyPlan.ts src/weeklyStrategy.ts src/personality.ts && node tests/pulseEngine.test.mjs && node tests/futureSelf.test.mjs && node tests/coreSync.test.mjs && node tests/intelligence.test.mjs && node tests/lifeCoverage.test.mjs && node tests/weeklyPlan.test.mjs",
     "test:auth": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/lib/authErrors.ts && node tests/authErrors.test.mjs",
     "test:life-history": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/continuity.ts src/lifeHistory.ts && node tests/lifeHistory.test.mjs",
-    "test:unit": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/continuity.ts src/lifeHistory.ts && node tests/continuity.test.mjs && node tests/lifeHistory.test.mjs && npm run test:handoff",
+    "test:unit": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/continuity.ts src/lifeHistory.ts && node tests/continuity.test.mjs && node tests/lifeHistory.test.mjs && npm run test:handoff && npm run test:pulse",
+    "test:pulse": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/pulseEngine.ts && node tests/pulseEngine.test.mjs",
     "test:syntax": "node tests/check_ts_syntax.cjs",
     "test:handoff": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/quickResetHandoff.ts && node tests/quickResetHandoff.test.mjs"
   },
