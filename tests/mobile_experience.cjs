@@ -286,5 +286,42 @@ async function decline(page) {
         console.log('PERSONA PATH PASS',entry);
       } finally { await context.close(); }
     }
+    // Check actual monthly/annual button labels (not a checkout screenshot or just API data)
+    // for every localized market and for the US/unsupported currency fallback.
+    const regionalButtonCases = [
+      ['NG','en-NG',690000,'NGN',5190000], ['IN','en-IN',44900,'INR',339900],
+      ['BD','en-BD',59900,'BDT',449900], ['PK','en-PK',120000,'PKR',900000],
+      ['KE','en-KE',69900,'KES',519900], ['GH','en-GH',5990,'GHS',44900],
+      ['PH','en-PH',32900,'PHP',249900], ['ID','en-ID',8900000,'IDR',66900000],
+      ['ZA','en-ZA',8900,'ZAR',66900], ['BR','pt-BR',2790,'BRL',20900],
+      ['EG','en-EG',24900,'EGP',189900], ['US','en-US',799,'USD',5999], ['unsupported','en-US',799,'USD',5999],
+    ];
+    for (const [market,locale,monthlyAmount,currency,annualAmount] of regionalButtonCases) {
+      const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+      let expertCalls=0;
+      try {
+        await context.route('**/*', async route=>{
+          const url=new URL(route.request().url());
+          if(url.origin!==base) return route.abort();
+          if(url.pathname==='/api/pricing') return route.fulfill({json:{countryCode:currency==='USD'?null:market,monthly:{amount:monthlyAmount,currency,localized:currency!=='USD'},annual:{amount:annualAmount,currency,localized:currency!=='USD'}}});
+          if(url.pathname.startsWith('/api/expert/')) expertCalls++;
+          if(url.pathname.startsWith('/api/')) return route.fulfill({status:503,json:{error:'Isolated regional fixture'}});
+          return route.continue();
+        });
+        const page=await context.newPage();
+        await page.goto(base+'/app?tab=premium'); await decline(page);
+        const format=amount=>new Intl.NumberFormat(locale,{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(amount/100);
+        const normalize=text=>text.replace(/\s+/g,' ').trim();
+        const monthly=page.getByRole('button',{name:normalize('Start Premium Monthly · '+format(monthlyAmount)+'/mo'),exact:true});
+        const annual=page.getByRole('button',{name:normalize('Start Premium Annual · '+format(annualAmount)+'/year'),exact:true});
+        await monthly.waitFor(); await annual.waitFor();
+        assert.equal(await monthly.isEnabled(),true,market+' monthly pricing');
+        assert.equal(await annual.isEnabled(),true,market+' annual pricing');
+        await page.getByRole('textbox',{name:'What decision are you trying to make?'}).fill('I have 90 minutes tonight. The proposal needs 60 minutes and test revision needs 45 minutes. What should I do?');
+        await page.getByText(/Built-in time check:.*105 minutes.*15-minute shortfall/).waitFor();
+        assert.equal(expertCalls,0,'A local time check must not call an external AI');
+        console.log('PREMIUM BUTTONS PASS',market,normalize(await monthly.innerText()),normalize(await annual.innerText()));
+      } finally {await context.close();}
+    }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

@@ -49,6 +49,9 @@ new Function('exports', 'module', 'require', coreSyncCompiled)(coreSyncModule.ex
   if (request === './futureSelf' || request === './futureSelf.js') return futureSelfModule.exports;
   throw new Error(`Unexpected core-sync import in route simulation: ${request}`);
 });
+const decisionBudgetPath = path.join(root, 'src', 'decisionTimeBudget.ts');
+const decisionBudgetModule = { exports: {} };
+new Function('exports', 'module', ts.transpileModule(fs.readFileSync(decisionBudgetPath, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText)(decisionBudgetModule.exports, decisionBudgetModule);
 const compiled = ts.transpileModule(source, {
   fileName: sourcePath,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -60,6 +63,7 @@ const moduleObj = { exports: {} };
 new Function('exports', 'module', 'require', compiled.outputText)(moduleObj.exports, moduleObj, request => {
   if (request === '../../src/personality') return personalityModule.exports;
   if (request === '../../src/coreSync') return coreSyncModule.exports;
+  if (request === '../../src/decisionTimeBudget') return decisionBudgetModule.exports;
   throw new Error(`Unexpected module import in route simulation: ${request}`);
 });
 const onRequest = moduleObj.exports.onRequest;
@@ -905,7 +909,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   // Modeled persona cases capture what is actually sent to the configured model.
   // Provider output is mocked, so these checks do not assert real-world advice quality.
   const personaCases = [
-    ['student-freelancer', '90 minutes, proposal needs 60 minutes tonight and exam revision needs 45. What should I do?', ['90 minutes','60 minutes','45']],
+    ['student-freelancer', 'I have 90 minutes tonight. The proposal needs 60 minutes and exam revision needs 45 minutes. What should I do?', ['90 minutes','60 minutes','45']],
     ['busy parent', 'I have 40 minutes before pickup and two work priorities. The urgent report takes 30 minutes.', ['40 minutes','pickup','30 minutes']],
     ['career choice', 'Offer A is 35 hours/week; B is 45 hours/week with a shorter commute. Which fits my learning goal?', ['35 hours','45 hours','learning goal']],
     ['new subscriber', 'I have no history. I need a first step to stop postponing an application.', ['no history','application']],
@@ -922,6 +926,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
     r = await personaInvoke(request('/api/expert/deep',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({question,recentDays})}));
     const req = providerRequests.at(-1);
     const system = req.messages[0].content, userPrompt = req.messages[1].content;
+    if (name === 'student-freelancer') check('Deep Expert receives deterministic 105 minute total and 15-minute shortfall', userPrompt.includes('105 minutes') && userPrompt.includes('15-minute shortfall'));
     check('Deep Expert persona: '+name+' has concrete facts, recommendation, alternatives and checkpoint contract',r.status===200 && facts.every(f=>userPrompt.includes(f)) && ['MY READ','TRADE-OFF','NEXT MOVE','CHECKPOINT','WHAT WOULD CHANGE IT'].every(key=>system.includes(key)) && (recentDays.length ? userPrompt.includes('2026-12-28') && userPrompt.includes('Review chapter 4') : userPrompt.includes('none; this is day-one context')));
   }
   const cappedDB = new MockD1();
