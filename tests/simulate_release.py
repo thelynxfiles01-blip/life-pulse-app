@@ -186,7 +186,7 @@ def main():
           and "const nextCoverage = calculateLifeCoverage(history, clockSnapshot.date, lanes)" in APP
           and "const nextBalance = nextCoverage.percentage" in APP and "coverage: nextCoverage.count" in APP
           and "lifeCoverage.percentage" in APP
-          and "not measured yet; no sealed-day evidence" in API,
+          and "not measured yet; insufficient sealed-day evidence" in API,
           "Life Balance begins at zero and is now the seven-day distinct-lane measure; strategy confidence still requires three sealed days")
     check("data.subscription_ids" in API and "data.is_multi_subscription === true" in API and "paymentSubscriptionIds.length > 1" in API and "new Set(allPaymentReferences).size > 1" in API,
           "Dodo top-level Payment subscription IDs fail closed for multiple or conflicting references")
@@ -535,7 +535,7 @@ def main():
     check("askExpert(expertDraft, true)" in APP and "askExpert(decisionRoomDraft)" in APP
           and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : ''" in APP,
           "Expert forms pass question text explicitly without event-shaped handler arguments")
-    check("typeof providerAdvice === 'string' && providerAdvice.trim()" in APP,
+    check("typeof providerAdvice !== 'string' || !providerAdvice.trim()" in APP,
           "non-string AI advice is handled without a trim runtime exception")
     check((ROOT / "docs/COMPETITOR_AUDIT.md").exists() and (ROOT / "tests/20_SKEPTICAL_VIEWER_SIMULATIONS.md").exists(),
           "competitor trade-offs and 20 skeptical persona hypotheses are included in the release package")
