@@ -1953,3 +1953,37 @@ html {
   .app .daily-return-hero .donut-core small, .app .first-use-score-stack .donut-core small { font-size: 8.5px; }
   .app .premium-plans-modern .premium-plan-card { padding: 18px 15px; }
 }
+
+/* Narrow-phone journey: keep the emotional choice and the actual action close. */
+@media (max-width: 760px) {
+  .app .daily-hub-compact .daily-hub-date { margin-bottom: 8px; }
+  .app .daily-hub-compact .daily-hub-pulse { padding: 7px 5px; gap: 9px; }
+  .app .daily-hub-compact .daily-hub-pulse h2 { margin: 6px 0 5px; font-size: 17px; }
+  .app .today-first-use .first-use-plan-panel .section-head { margin-bottom: 8px; }
+  .app .today-first-use .first-use-plan-panel .add-row { margin-top: 8px; }
+  .app .today-first-use .xp-onramp { margin: 14px 0 6px; }
+  .lp-landing .lp-hero { padding-top: 22px; gap: 22px; }
+  .lp-landing .lp-hero-copy .lp-trust-row { margin-top: 14px; }
+  .lp-landing .lp-hero-copy .lp-trust-row > span:nth-child(n+2) { display: none; }
+  .lp-landing .lp-pulse-moment-card {
+    display: grid; grid-template-columns: minmax(0, 1fr) 78px;
+    align-items: center; gap: 13px 12px; min-height: 0; text-align: left; padding: 17px;
+  }
+  .lp-landing .lp-pulse-moment-card .lp-preview-top { grid-column: 1; grid-row: 1; display: block; }
+  .lp-landing .lp-pulse-moment-card .lp-preview-top h2 { font-size: 20px; line-height: 1.2; margin-top: 5px; }
+  .lp-landing .lp-pulse-moment-card .lp-preview-icon { display: none; }
+  .lp-landing .lp-pulse-moment-card .lp-preview-kicker { font-size: 10px; letter-spacing: .07em; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb { grid-row: 1; grid-column: 2; width: 70px; height: 70px; margin: 0; justify-self: center; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-ring { inset: -7px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-core { width: 42px; height: 42px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-core svg { width: 22px; height: 22px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-spark { top: 2px; right: 5px; font-size: 15px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message { grid-column: 1 / -1; max-width: none; min-height: 0; gap: 5px; text-align: left; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message span { font-size: 10px; letter-spacing: .055em; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message strong { font-size: 17px; line-height: 1.3; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message small { font-size: 12px; line-height: 1.45; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-needs { grid-column: 1 / -1; margin: 0; max-width: none; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-needs > span { display: none; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-needs button { font-size: 12px; min-height: 46px; }
+  .lp-landing .lp-pulse-moment-card .lp-btn { grid-column: 1 / -1; margin: 0; min-height: 48px; text-align: center; }
+}
