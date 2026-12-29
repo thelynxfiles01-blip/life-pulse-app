@@ -441,7 +441,7 @@ def main():
           and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING
           and "quote.currency === 'USD'" in PRICING
           and "Dodo currently quotes this monthly plan in USD" in APP
-          and "any plan shown in USD is billed in USD" in LANDING,
+          and "Dodo returned a USD quote" in LANDING and "unavailablePremiumQuote" in API and "quote.available !== false" in PRICING,
           "regional pricing uses Dodo previews, keeps legitimate USD fallback purchasable and identifies its currency")
     check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
           and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
