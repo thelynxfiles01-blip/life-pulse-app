@@ -2893,7 +2893,7 @@ footer {
 @media (max-width: 560px) { .first-use-premium-link { display: flex; width: 100%; margin-top: 12px; } }
 
 /* Keep anchor-linked conversion sections visible beneath the sticky navigation. */
-#quick-reset, #how-it-works, #your-week, #premium { scroll-margin-top: 94px; }
+#pulse-moment, #quick-reset, #how-it-works, #your-week, #premium { scroll-margin-top: 94px; }
 
 
 /* Concrete Quick Reset and transparent example reports mirrored from the latest hosted preview. */
