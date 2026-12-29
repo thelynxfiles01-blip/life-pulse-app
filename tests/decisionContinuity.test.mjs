@@ -14,4 +14,6 @@ clearCheckoutDecision(store); assert.equal(restoreCheckoutDecision('a',store,now
 assert.equal(decisionNextMove('MY READ: choose carefully\n**NEXT MOVE:** Spend 35 minutes on the proposal.\nCHECKPOINT: Draft ready.'),'Spend 35 minutes on the proposal.');
 assert.equal(decisionNextMove('No explicit action in this answer.'),null);
 assert.equal(decisionNextMove('NEXT MOVE:'),null);
+assert.equal(decisionNextMove('MY READ\nNEXT MOVE\n\nReserve 75 minutes.\nCHECKPOINT\nReview.'),'Reserve 75 minutes.');
+assert.equal(decisionNextMove('NEXT MOVE:\n\nCHECKPOINT: Review.'),null);
 console.log('Decision draft privacy, expiry, one-time restore and explicit action extraction passed.');
