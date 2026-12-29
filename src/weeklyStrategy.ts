@@ -32,7 +32,7 @@ const areas: WeeklyArea[] = [
 ];
 const weight = { low: 1, medium: 2, high: 3 };
 
-export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[], history: WeeklyDay[]): WeeklyStrategyResult {
+export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[], history: WeeklyDay[], preferred?: WeeklyStrategyIntent): WeeklyStrategyResult {
   const taskById = new Map<string, WeeklyTask>();
   tasks.forEach(task => taskById.set(task.id, task));
   carryover.forEach(task => {
@@ -65,11 +65,11 @@ export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[]
   const hasOutcomeEvidence = outcomeDays.length >= 3;
   const completedMoves = allTasks.filter(task => task.outcome === 'did').length;
   const missedMoves = allTasks.filter(task => task.outcome === 'missed').length;
-  const strategy: WeeklyStrategyIntent = hasLaneEvidence && missingAreas.length >= 3
+  const strategy: WeeklyStrategyIntent = preferred || (hasLaneEvidence && missingAreas.length >= 3
     ? 'Rebalance'
     : average !== null && evidence >= 3 && average >= 75 && load <= 18
       ? 'Accelerate'
-      : 'Stabilize';
+      : 'Stabilize');
 
   if (!pending.length) {
     return {
@@ -88,22 +88,24 @@ export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[]
   const laneMax = Math.max(...Object.values(laneCounts));
   const scoreTask = (task: WeeklyTask) => {
     const coverageGap = hasLaneEvidence ? laneMax - laneCounts[task.area] : 0;
-    return weight[task.priority] * 3 +
-      (hasLaneEvidence ? coverageGap * 2 + (laneCounts[task.area] === 0 ? 2 : 0) : 0) +
-      (carryoverIds.has(task.id) ? 1 : 0);
+    const laneWeight = !hasLaneEvidence || preferred === 'Stabilize' ? 0 : preferred === 'Accelerate'
+      ? laneCounts[task.area] * 2
+      : coverageGap * 2 + (laneCounts[task.area] === 0 ? 2 : 0);
+    return weight[task.priority] * 3 + laneWeight + (carryoverIds.has(task.id) ? 1 : 0);
   };
+  const selectionLimit = overloaded || preferred === 'Stabilize' ? 1 : 3;
   const sorted = pending.slice().sort((a, b) => scoreTask(b) - scoreTask(a) || weight[b.priority] - weight[a.priority]);
   const selected: WeeklyTask[] = [];
   const selectedAreas = new Set<WeeklyArea>();
   for (const task of sorted) {
-    if (selected.length >= (overloaded ? 1 : 3)) break;
+    if (selected.length >= selectionLimit) break;
     if (!selectedAreas.has(task.area) || selected.length === 0) {
       selected.push(task);
       selectedAreas.add(task.area);
     }
   }
   for (const task of sorted) {
-    if (selected.length >= (overloaded ? 1 : 3)) break;
+    if (selected.length >= selectionLimit) break;
     if (!selected.some(item => item.id === task.id)) selected.push(task);
   }
 
@@ -120,7 +122,7 @@ export function buildWeeklyStrategy(tasks: WeeklyTask[], carryover: WeeklyTask[]
       : completedMoves + missedMoves > 0
         ? ` Your task record includes ${completedMoves} completed and ${missedMoves} missed outcome${completedMoves + missedMoves === 1 ? '' : 's'}; no broader completion trend is inferred.`
         : '';
-    return `ACTION: ${task.text}. WHY NOW: ${why}${evidenceOutcome}${overloaded ? ' Your open load is high, so this is the only commitment selected.' : ''}${adjustment} AREA/GOAL: ${task.area}, from your recorded task. DONE: mark this task “Did it” after doing it, then seal that day. WHEN: choose a genuinely available slot this week; calendar availability and task duration are not connected to Life Pulse yet.`;
+    return `ACTION: ${task.text}. WHY NOW: ${why}${evidenceOutcome}${overloaded ? ' Your open load is high, so this is the only commitment selected.' : preferred === 'Stabilize' ? ' Stabilize protects one reliable commitment instead of adding stretch.' : ''}${adjustment} AREA/GOAL: ${task.area}, from your recorded task. DONE: mark this task “Did it” after doing it, then seal that day. WHEN: choose a genuinely available slot this week; calendar availability and task duration are not connected to Life Pulse yet.`;
   });
 
   return {
