@@ -2575,7 +2575,7 @@ export default function App() {
       lanes,
       tomorrow: tomorrowPlan(tasks, nextHistory, scoreDelta, lanes, tasks.length, reflection),
       xpEarned: dayXpEarned,
-      coverage: lifeCoverage.count,
+      coverage: nextCoverage.count,
       firstSeal: history.length === 0 && life.totalSeals === 0,
       localTime: day.localTime || clockSnapshot.time,
       timezone: day.timezone || localTimezone,
