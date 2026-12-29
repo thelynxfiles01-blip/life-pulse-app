@@ -89,28 +89,75 @@ export function calculatePulseImpact(
   challengeCompleted: boolean,
   history: PulseDay[],
 ): number {
-  const did = tasks.filter(task => task.outcome === 'did');
-  const missed = tasks.filter(task => task.outcome === 'missed');
-  if (!did.length && !missed.length && !challengeCompleted) return 0;
+  // Only explicit outcomes are evidence. Deduplicate repeated IDs without
+  // collapsing distinct tasks with the same wording.
+  const seen = new Set<string>();
+  const recorded = tasks.filter(task => {
+    if (task.outcome !== 'did' && task.outcome !== 'missed') return false;
+    if (task.id && seen.has(task.id)) return false;
+    if (task.id) seen.add(task.id);
+    return true;
+  });
+  const did = recorded.filter(task => task.outcome === 'did');
+  const missed = recorded.filter(task => task.outcome === 'missed');
+  if (!recorded.length && !challengeCompleted) return 0;
 
-  const totalWeight = tasks.reduce((sum, task) => sum + priorityWeight[task.priority || 'medium'], 0);
-  const didWeight = did.reduce((sum, task) => sum + priorityWeight[task.priority || 'medium'], 0);
-  const completionRatio = totalWeight ? didWeight / totalWeight : 0;
-  const lanes = new Set(did.map(task => task.area)).size;
+  const weight = (task: PulseMission) => priorityWeight[task.priority || 'medium'] || 2;
+  const didWeight = did.reduce((sum, task) => sum + weight(task), 0);
+  const missedWeight = missed.reduce((sum, task) => sum + weight(task), 0);
+  const completionRatio = didWeight + missedWeight ? didWeight / (didWeight + missedWeight) : 0;
+  const recent = [...new Map(history.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day.date))
+    .map(day => [day.date, day])).values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+  const sustained = recent.length === 3 && recent.every(day =>
+    day.total >= 2 && day.completed >= 2 && day.completed / day.total >= 0.8);
 
-  let gain = did.length ? 1 + Math.round(completionRatio * 4) : 0;
-  if (lanes >= 3) gain += 1;
-  if (completionRatio >= 0.8) gain += 1;
-  if (challengeCompleted) gain += did.length ? 1 : 2;
+  // A single success is one point. A wider, high-follow-through record may
+  // earn two; only sustained evidence unlocks three. Task volume cannot
+  // buy extra points. Misses cost their explicitly selected priority.
+  let gain = did.length || challengeCompleted ? 1 : 0;
+  if (did.length >= 2 && didWeight >= 3 && completionRatio >= 0.8) gain = 2;
+  if (gain === 2 && sustained && missed.length === 0) gain = 3;
+  const penalty = Math.min(6, missedWeight);
+  return clamp(gain - penalty, -6, 3);
+}
 
-  const missedWeight = missed.reduce((sum, task) => sum + priorityWeight[task.priority || 'medium'], 0);
-  let penalty = missed.length ? 1 + Math.min(7, Math.round(missedWeight * 1.35)) : 0;
-  if (missed.some(task => task.priority === 'high')) penalty += 2;
+export function applyPulseImpact(score: number, impact: number) {
+  const nextScore = clamp(score + impact, 0, 100);
+  return { nextScore, scoreDelta: nextScore - score };
+}
 
-  const recent = history.slice(0, 3);
-  if (recent.length === 3 && recent.every(day => Number(day.scoreDelta || 0) <= -3)) penalty += 2;
+export type ReplayFilters = {
+  lane: string;
+  outcome: 'all' | 'did' | 'missed';
+  date: string;
+  time: 'all' | 'morning' | 'afternoon' | 'evening' | 'night';
+};
 
-  return clamp(gain - penalty, -12, 7);
+export function matchesReplayMission(mission: Pick<PulseMission, 'area' | 'outcome'>, filters: ReplayFilters) {
+  return (filters.lane === 'all' || mission.area === filters.lane)
+    && (filters.outcome === 'all' || mission.outcome === filters.outcome);
+}
+
+export function matchesReplayDay(day: PulseDay & { localTime?: string }, filters: ReplayFilters) {
+  if (filters.date && day.date !== filters.date) return false;
+  if (filters.time !== 'all') {
+    if (!day.localTime || !/^([01]\d|2[0-3]):[0-5]\d/.test(day.localTime)) return false;
+    const hour = Number(day.localTime.slice(0, 2));
+    const period = hour >= 5 && hour < 12 ? 'morning'
+      : hour >= 12 && hour < 17 ? 'afternoon'
+      : hour >= 17 && hour < 21 ? 'evening' : 'night';
+    if (filters.time !== period) return false;
+  }
+  if (filters.lane === 'all' && filters.outcome === 'all') return true;
+  if (day.missions?.length) {
+    if (day.missions.some(mission => matchesReplayMission(mission, filters))) return true;
+    // A lane may have been covered by a completed challenge, not a mission.
+    return filters.outcome === 'all' && Boolean(day.areas?.includes(filters.lane));
+  }
+  // Aggregate legacy entries cannot establish a specific lane + outcome.
+  if (filters.lane !== 'all' && filters.outcome !== 'all') return false;
+  if (filters.lane !== 'all') return Boolean(day.areas?.includes(filters.lane));
+  return filters.outcome === 'did' ? day.completed > 0 : (day.missed ?? day.total - day.completed) > 0;
 }
 
 function rate(days: PulseDay[]): number | null {
@@ -227,7 +274,7 @@ export function explainLifeScore(scoreValue: number, latestDay?: PulseDay | null
   return {
     label,
     headline,
-    meaning: `${score}/100 is a follow-through index built from sealed task outcomes. ${movementLine} It is not a score of your worth, intelligence or future.`,
+    meaning: `${score}/100 is a follow-through index built from sealed task outcomes. ${movementLine} New seals gain at most 3 points or lose at most 6 for recorded misses. Missing days and pending moves do not lower it. It is not a score of your worth, intelligence or future.`,
   };
 }
 
