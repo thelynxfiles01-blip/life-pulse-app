@@ -1987,3 +1987,47 @@ html {
   .lp-landing .lp-pulse-moment-card .lp-pulse-needs button { font-size: 12px; min-height: 46px; }
   .lp-landing .lp-pulse-moment-card .lp-btn { grid-column: 1 / -1; margin: 0; min-height: 48px; text-align: center; }
 }
+
+/* Actual small-screen screenshot fixes: maintain circular meters with only
+   the essential read inside, and preserve the entire currency period label. */
+.app .premium-metrics {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  margin-top: 16px;
+}
+.app .premium-metrics > div {
+  min-width: 0; padding: 10px 8px; border-radius: 12px; border: 1px solid rgba(147, 220, 203, .17);
+  background: rgba(81, 192, 167, .055); display: grid; gap: 3px; text-align: center;
+}
+.app .premium-metrics > div strong { font-size: clamp(14px, 3vw, 20px); color: #e2fbf0; line-height: 1.2; overflow-wrap: anywhere; }
+.app .premium-metrics > div span { font-size: 11px; line-height: 1.35; color: #a6c0c6; overflow-wrap: anywhere; }
+.app .premium-status-card { padding: 13px 15px; border: 1px solid rgba(148, 222, 204, .16); border-radius: 14px; background: rgba(92, 230, 178, .035); }
+.app .premium-status-card strong { display: block; margin: 4px 0; font-size: 15px; }
+.app .premium-status-card p { font-size: 13px; line-height: 1.45; }
+.app .premium-plan-card > .plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px; min-width: 0; }
+.app .premium-plan-card > .plan-price > .plan-price-amount { font: inherit; color: inherit; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.app .premium-plan-card > .plan-price > .plan-price-period { margin: 0; flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+@media (max-width: 760px) {
+  .app .daily-return-hero .score-stack .donut, .app .first-use-score-stack .donut {
+    aspect-ratio: 1 / 1; height: auto; min-height: 0; padding: 12px; align-self: center;
+  }
+  .app .daily-return-hero .score-stack .donut-core, .app .first-use-score-stack .donut-core {
+    width: 100%; min-width: 0; gap: 3px; align-content: center;
+  }
+  .app .daily-return-hero .score-stack .donut-core b, .app .first-use-score-stack .donut-core b {
+    font-size: clamp(25px, 8.5vw, 34px); line-height: 1.02; white-space: nowrap;
+  }
+  .app .daily-return-hero .score-stack .donut-core span, .app .first-use-score-stack .donut-core span {
+    font-size: 10px !important; letter-spacing: .075em; line-height: 1.25;
+  }
+  .app .daily-return-hero .score-stack .donut-core small, .app .first-use-score-stack .donut-core small {
+    font-size: 10px; line-height: 1.25; margin: 1px 0 0; max-width: 100%; font-weight: 750;
+  }
+  .app .daily-return-hero .score-stack .score-meaning, .app .first-use-score-stack .score-meaning,
+  .app .daily-return-hero .score-stack .donut-evidence-days, .app .first-use-score-stack .donut-evidence-days { display: none; }
+  .app .premium-plan-card > .plan-price { font-size: clamp(28px, 8.5vw, 38px); }
+  .app .premium-plan-card > .plan-price > .plan-price-period { font-size: 14px; }
+  .app .mission-time-option { padding: 0 12px; margin-top: 10px; }
+  .app .mission-time-option[open] { padding-bottom: 12px; }
+  .app .daily-deep-details { padding-block: 6px; }
+  .app .daily-hub-compact .daily-hub-pulse p { font-size: 13px !important; line-height: 1.45; }
+}
