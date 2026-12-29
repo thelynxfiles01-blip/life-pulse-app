@@ -1807,3 +1807,253 @@ html {
   .compact-reset-receipt { padding: 12px 14px; }
   .first-win-voice-control select { max-width: 100%; }
 }
+
+/* Mobile experience: the first glance is one useful message, earned evidence
+   and one clear action. Deeper explanation remains available on demand. */
+.app .daily-return-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 330px);
+  gap: 16px 24px;
+  align-items: center;
+}
+.app .daily-return-hero .stage-line { gap: 6px; }
+.app .daily-return-hero .hero-copy { min-width: 0; }
+.app .daily-return-hero .hero-copy h2 { font-size: clamp(25px, 4vw, 39px); line-height: 1.13; letter-spacing: -.035em; margin: 11px 0 8px; overflow-wrap: anywhere; }
+.app .daily-return-hero .return-brief { display: block; font-size: 14px; color: #b7ced2; line-height: 1.55; }
+.app .return-status-line {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.app .return-status-line > span {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px;
+  min-width: 0; padding: 10px 12px;
+  border: 1px solid rgba(148, 222, 204, .17); border-radius: 14px;
+  background: rgba(74, 196, 172, .05);
+}
+.app .return-status-line svg { color: #85e7cb; flex-shrink: 0; }
+.app .return-status-line b { color: #e8faf5; font-size: 14px; overflow-wrap: anywhere; }
+.app .return-status-line small { color: #a8bfc4; font-size: 11px; margin-left: auto; }
+.app .daily-return-hero .hero-decision { grid-column: 1 / -1; margin: 0; }
+.app .daily-return-hero .hero-decision strong { font-size: clamp(19px, 3vw, 25px); line-height: 1.22; }
+.app .daily-return-hero .hero-decision p { font-size: 14px; }
+.app .daily-deep-details > summary,
+.app .first-use-meter-detail > summary,
+.app .daily-plan-guidance > summary,
+.app .premium-example-preview > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center;
+  justify-content: space-between; gap: 10px; min-height: 44px;
+  color: #bce4dc; font-size: 14px; font-weight: 750; line-height: 1.45;
+}
+.app .daily-deep-details > summary::-webkit-details-marker,
+.app .first-use-meter-detail > summary::-webkit-details-marker,
+.app .daily-plan-guidance > summary::-webkit-details-marker,
+.app .premium-example-preview > summary::-webkit-details-marker { display: none; }
+.app .daily-deep-details > summary::after,
+.app .first-use-meter-detail > summary::after,
+.app .daily-plan-guidance > summary::after,
+.app .premium-example-preview > summary::after { content: '+'; color: #8fead0; font-size: 22px; flex-shrink: 0; }
+.app .daily-deep-details[open] > summary::after,
+.app .first-use-meter-detail[open] > summary::after,
+.app .daily-plan-guidance[open] > summary::after,
+.app .premium-example-preview[open] > summary::after { content: '−'; }
+.app .daily-deep-details > summary:focus-visible,
+.app .first-use-meter-detail > summary:focus-visible,
+.app .daily-plan-guidance > summary:focus-visible,
+.app .premium-example-preview > summary:focus-visible { outline: 2px solid #8fead0; outline-offset: 3px; border-radius: 5px; }
+.app .daily-deep-details > summary small { font-size: 11px; color: #a5c0c2; margin-left: auto; text-align: right; }
+.app .daily-deep-content, .app .premium-example-content { display: grid; gap: 12px; padding-top: 12px; min-width: 0; }
+.app .daily-deep-content > p { font-size: 14px; line-height: 1.55; }
+.app .daily-deep-content .metric-meaning-grid, .app .daily-deep-content .metric-ledger-row, .app .daily-deep-content .pulse-engine-coach { margin-top: 0; }
+.app .daily-deep-content .daily-protection-voice { color: #d9e8e5; font-weight: 650; }
+.app .daily-plan-guidance { display: block; padding: 3px 12px; margin: 12px 0; }
+.app .daily-plan-guidance[open] { padding-bottom: 14px; }
+.app .daily-plan-guidance[open] > strong, .app .daily-plan-guidance[open] > p, .app .daily-plan-guidance[open] > small, .app .daily-plan-guidance[open] > span { display: block; margin: 6px 0; }
+.app .premium-example-preview { display: block; }
+.app .premium-example-content { font-size: 13px; }
+.app .premium-example-content > small { color: #a7bdc7; line-height: 1.55; }
+.app .premium-plan-card .plan-points > span > span::before { content: none; }
+.app .mission-time-option > summary { min-height: 44px; display: flex; align-items: center; }
+.app .daily-hub-compact .daily-hub-intro { margin-bottom: 10px; }
+.app .first-use-meter-detail { margin-top: 12px; }
+.app .first-use-meter-detail .first-use-meter-explainers { margin-top: 8px; }
+
+@media (max-width: 760px) {
+  .app .container { padding: 12px max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left)); }
+  .app .top { padding: 14px 15px; gap: 11px; border-radius: 22px; }
+  .app .top h1 { font-size: 21px; line-height: 1.16; margin-top: 4px; }
+  .app .top-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .app .top-actions button { min-width: 0; min-height: 44px; padding: 8px 6px; font-size: 13px; }
+  .app .top .first-use-top-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; max-width: none; text-align: left; font-size: 10px; letter-spacing: .025em; }
+  .app .top .first-use-top-note .account-button { width: auto; flex: 0 0 auto; margin: 0; min-height: 44px; padding-inline: 10px; }
+  .app .top .account-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .app .top .account-button { min-height: 44px; }
+  .app .top .account-status { align-self: center; font-size: 10px; overflow-wrap: anywhere; }
+  .app .stack, .app .grid2 { gap: 18px; }
+  .app .stack { margin-top: 18px; }
+  .app .panel, .app .hero, .app .journey-hero, .app .premium-hero { padding: 17px; border-radius: 23px; }
+  .app .daily-return-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .app .daily-return-hero .hero-copy h2 { font-size: clamp(24px, 6.5vw, 30px); }
+  .app .daily-return-hero .daily-intelligence-heading { margin-top: 10px; }
+  .app .daily-return-hero .daily-voice-control select, .app .first-win-voice-control select { min-height: 44px; }
+  .app .daily-return-hero .score-stack, .app .first-use-score-stack { justify-self: center; width: 100%; max-width: 340px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: center; }
+  .app .daily-return-hero .score-stack .donut, .app .first-use-score-stack .donut {
+    width: 100%; max-width: 150px; min-width: 0; margin-inline: auto;
+    --donut-cap-offset: calc(min(150px, (100vw - 74px) / 2) / 2 - 6.5px);
+  }
+  .app .daily-return-hero .donut-core, .app .first-use-score-stack .donut-core { min-width: 0; }
+  .app .daily-return-hero .donut-core small, .app .first-use-score-stack .donut-core small { font-size: 9px; line-height: 1.25; overflow-wrap: anywhere; }
+  .app .return-status-line > span { padding: 10px; gap: 5px; }
+  .app .return-status-line small { flex-basis: 100%; margin-left: 0; }
+  .app .daily-return-hero .hero-decision { padding: 14px; gap: 12px; }
+  .app .daily-return-hero .hero-decision > button { min-height: 48px; }
+  .app .plan-panel .section-head { gap: 10px; margin-bottom: 12px; }
+  .app .plan-panel .section-head h3 { font-size: 23px; line-height: 1.2; }
+  .app .plan-panel .section-head p { font-size: 14px; line-height: 1.5; }
+  .app .xp-onramp { margin: 10px 0 12px; }
+  .app .xp-onramp-bottom { line-height: 1.4; }
+  .app .add-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .app .add-row .mission-input-shell, .app .add-row .mission-add-button, .app .add-row .future-self-auto-read { grid-column: 1 / -1; }
+  .app .first-use-plan-panel .add-row .mission-input-shell, .app .first-use-plan-panel .add-row .mission-add-button { grid-column: 1 / -1; }
+  .app .add-row input, .app .add-row select, .app .add-row button { min-height: 48px; min-width: 0; max-width: 100%; }
+  .app .add-row input, .app .premium-decision-form textarea { font-size: 16px; }
+  .app .first-use-plan-panel .add-row select { grid-column: 1 / -1; }
+  .app .daily-hub-compact { padding: 16px; }
+  .app .daily-hub-compact .daily-hub-date, .app .daily-hub-compact .daily-hub-kicker { font-size: 10px; letter-spacing: .045em; }
+  .app .daily-hub-compact .daily-hub-intro { margin: 8px 0 12px; }
+  .app .daily-hub-compact .daily-hub-intro p, .app .daily-hub-compact .daily-hub-pulse p { font-size: 13px; line-height: 1.5; }
+  .app .daily-hub-compact .daily-hub-pulse h2 { font-size: 17px; line-height: 1.3; }
+  .app .first-need-options { gap: 9px; margin-top: 12px; }
+  .app .first-need-options button { min-height: 46px; font-size: 13px; }
+  .app .first-win-receipt { margin: 10px 0 16px; padding: 15px; }
+  .app .first-win-receipt p { font-size: 14px; line-height: 1.5; }
+  .app .premium-page .premium-hero h2 { font-size: clamp(28px, 7vw, 34px); line-height: 1.12; }
+  .app .premium-page .premium-hero-cta { width: 100%; min-height: 48px; }
+  .app .premium-plans-modern { gap: 22px; }
+  .app .premium-plans-modern .premium-plan-card { padding: 22px 18px; gap: 13px; }
+  .app .premium-plan-card .plan-points { gap: 12px; font-size: 14px; }
+  .app .premium-plan-card > button { min-height: 52px; overflow-wrap: break-word; }
+  .lp-landing .lp-hero { padding-block: 28px 32px; gap: 26px; }
+  .lp-landing .lp-hero h1 { font-size: clamp(32px, 9.2vw, 48px); line-height: 1.1; }
+  .lp-landing .lp-hero-lede { font-size: 16px; line-height: 1.55; }
+  .lp-landing .lp-hero-actions { gap: 10px; margin-top: 20px; }
+  .lp-landing .lp-hero-actions .lp-btn { min-height: 48px; }
+  .lp-landing .lp-trust-row { gap: 9px 12px; font-size: 12px; }
+  .lp-landing .lp-quiet-note, .lp-landing .lp-preview-floating, .lp-landing .lp-pulse-honesty { display: none; }
+  .lp-landing .lp-preview-card { padding: 17px; border-radius: 22px; }
+  .lp-landing .lp-reset-choice { min-height: 56px; }
+  .lp-landing .lp-reset-task-input { font-size: 16px; }
+}
+@media (max-width: 360px) {
+  .app .top { padding: 13px; }
+  .app .top h1 { font-size: 20px; }
+  .app .panel, .app .hero, .app .journey-hero, .app .premium-hero { padding: 15px; }
+  .app .return-status-line b { font-size: 13px; }
+  .app .daily-return-hero .stage-line .local-clock { flex-basis: 100%; }
+  .app .daily-return-hero .donut-core small, .app .first-use-score-stack .donut-core small { font-size: 8.5px; }
+  .app .premium-plans-modern .premium-plan-card { padding: 18px 15px; }
+}
+
+/* Narrow-phone journey: keep the emotional choice and the actual action close. */
+@media (max-width: 760px) {
+  .app .daily-hub-compact .daily-hub-date { margin-bottom: 8px; }
+  .app .daily-hub-compact .daily-hub-pulse { padding: 7px 5px; gap: 9px; }
+  .app .daily-hub-compact .daily-hub-pulse h2 { margin: 6px 0 5px; font-size: 17px; }
+  .app .today-first-use .first-use-plan-panel .section-head { margin-bottom: 8px; }
+  .app .today-first-use .first-use-plan-panel .add-row { margin-top: 8px; }
+  .app .today-first-use .xp-onramp { margin: 14px 0 6px; }
+  .lp-landing .lp-hero { padding-top: 22px; gap: 22px; }
+  .lp-landing .lp-hero-copy .lp-trust-row { margin-top: 14px; }
+  .lp-landing .lp-hero-copy .lp-trust-row > span:nth-child(n+2) { display: none; }
+  .lp-landing .lp-pulse-moment-card {
+    display: grid; grid-template-columns: minmax(0, 1fr) 78px;
+    align-items: center; gap: 13px 12px; min-height: 0; text-align: left; padding: 17px;
+  }
+  .lp-landing .lp-pulse-moment-card .lp-preview-top { grid-column: 1; grid-row: 1; display: block; }
+  .lp-landing .lp-pulse-moment-card .lp-preview-top h2 { font-size: 20px; line-height: 1.2; margin-top: 5px; }
+  .lp-landing .lp-pulse-moment-card .lp-preview-icon { display: none; }
+  .lp-landing .lp-pulse-moment-card .lp-preview-kicker { font-size: 10px; letter-spacing: .07em; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb { grid-row: 1; grid-column: 2; width: 70px; height: 70px; margin: 0; justify-self: center; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-ring { inset: -7px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-core { width: 42px; height: 42px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-core svg { width: 22px; height: 22px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-orb-spark { top: 2px; right: 5px; font-size: 15px; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message { grid-column: 1 / -1; max-width: none; min-height: 0; gap: 5px; text-align: left; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message span { font-size: 10px; letter-spacing: .055em; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message strong { font-size: 17px; line-height: 1.3; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-message small { font-size: 12px; line-height: 1.45; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-needs { grid-column: 1 / -1; margin: 0; max-width: none; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-needs > span { display: none; }
+  .lp-landing .lp-pulse-moment-card .lp-pulse-needs button { font-size: 12px; min-height: 46px; }
+  .lp-landing .lp-pulse-moment-card .lp-btn { grid-column: 1 / -1; margin: 0; min-height: 48px; text-align: center; }
+}
+
+/* Actual small-screen screenshot fixes: maintain circular meters with only
+   the essential read inside, and preserve the entire currency period label. */
+.app .premium-metrics {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  margin-top: 16px;
+}
+.app .premium-metrics > div {
+  min-width: 0; padding: 10px 8px; border-radius: 12px; border: 1px solid rgba(147, 220, 203, .17);
+  background: rgba(81, 192, 167, .055); display: grid; gap: 3px; text-align: center;
+}
+.app .premium-metrics > div strong { font-size: clamp(14px, 3vw, 20px); color: #e2fbf0; line-height: 1.2; overflow-wrap: anywhere; }
+.app .premium-metrics > div span { font-size: 11px; line-height: 1.35; color: #a6c0c6; overflow-wrap: anywhere; }
+.app .premium-status-card { padding: 13px 15px; border: 1px solid rgba(148, 222, 204, .16); border-radius: 14px; background: rgba(92, 230, 178, .035); }
+.app .premium-status-card strong { display: block; margin: 4px 0; font-size: 15px; }
+.app .premium-status-card p { font-size: 13px; line-height: 1.45; }
+.app .premium-plan-card > .plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px; min-width: 0; }
+.app .premium-plan-card > .plan-price > .plan-price-amount { font: inherit; color: inherit; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.app .premium-plan-card > .plan-price > .plan-price-period { margin: 0; flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+@media (max-width: 760px) {
+  .app .daily-return-hero .score-stack .donut, .app .first-use-score-stack .donut {
+    aspect-ratio: 1 / 1; height: auto; min-height: 0; padding: 12px; align-self: center;
+  }
+  .app .daily-return-hero .score-stack .donut-core, .app .first-use-score-stack .donut-core {
+    width: 100%; min-width: 0; gap: 3px; align-content: center;
+  }
+  .app .daily-return-hero .score-stack .donut-core b, .app .first-use-score-stack .donut-core b {
+    font-size: clamp(25px, 8.5vw, 34px); line-height: 1.02; white-space: nowrap;
+  }
+  .app .daily-return-hero .score-stack .donut-core span, .app .first-use-score-stack .donut-core span {
+    font-size: 10px !important; letter-spacing: .075em; line-height: 1.25;
+  }
+  .app .daily-return-hero .score-stack .donut-core small, .app .first-use-score-stack .donut-core small {
+    font-size: 10px; line-height: 1.25; margin: 1px 0 0; max-width: 100%; font-weight: 750;
+  }
+  .app .daily-return-hero .score-stack .score-meaning, .app .first-use-score-stack .score-meaning,
+  .app .daily-return-hero .score-stack .donut-evidence-days, .app .first-use-score-stack .donut-evidence-days { display: none; }
+  .app .premium-plan-card > .plan-price { font-size: clamp(28px, 8.5vw, 38px); }
+  .app .premium-plan-card > .plan-price > .plan-price-period { font-size: 14px; }
+  .app .mission-time-option { padding: 0 12px; margin-top: 10px; }
+  .app .mission-time-option[open] { padding-bottom: 12px; }
+  .app .daily-deep-details { padding-block: 6px; }
+  .app .daily-hub-compact .daily-hub-pulse p { font-size: 13px !important; line-height: 1.45; }
+}
+
+/* Compact outcome cards and a receipt that reads naturally on a narrow phone. */
+.app .plan-panel > .seal-action { margin: 10px 0 12px; }
+.app .first-win-voice-control select { background: #0c1c2a; color: #e0f6ee; border: 1px solid rgba(148, 222, 204, .25); }
+.app .reward-flash { transform: translateX(-50%); }
+@media (max-width: 760px) {
+  .app .plan-panel > .seal-action { width: 100%; min-height: 48px; }
+  .app .first-win-receipt { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 10px; align-items: start; }
+  .app .first-win-receipt > div:last-child { display: contents; }
+  .app .first-win-receipt .first-win-icon { grid-column: 1; grid-row: 1 / 3; }
+  .app .first-win-receipt > div:last-child > .micro, .app .first-win-receipt > div:last-child > h3 { grid-column: 2; margin: 0; }
+  .app .first-win-receipt > div:last-child > p, .app .first-win-receipt > div:last-child > strong, .app .first-win-receipt > div:last-child > label { grid-column: 1 / -1; margin: 3px 0 0; }
+  .app .first-win-receipt > div:last-child > label { justify-content: space-between; }
+  .app .tasks .task { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; padding: 14px; }
+  .app .tasks .task-copy { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+  .app .tasks .task-copy strong { overflow-wrap: anywhere; font-size: 15px; line-height: 1.45; }
+  .app .tasks .task-copy span, .app .tasks .task-time-evidence { overflow-wrap: anywhere; }
+  .app .tasks .outcome-button { grid-row: 2; width: 100%; min-width: 0; min-height: 48px; display: flex; flex-direction: row; gap: 7px; justify-content: center; border-radius: 12px; }
+  .app .tasks .outcome-missed { grid-column: 1; }
+  .app .tasks .outcome-did { grid-column: 2; }
+  .app .tasks .task.done .outcome-button:disabled, .app .tasks .task.missed .outcome-button:disabled { display: none; }
+  .app .tasks .task.done .task-copy strong::after { content: none; }
+  .app .tasks .task.done .task-copy strong { color: #c4f0e1; text-decoration: none; }
+  .app .tasks .task-copy-footer .delete-button { min-width: 44px; min-height: 44px; }
+  .app .reward-flash { left: 50%; right: auto; max-width: calc(100vw - 24px); }
+}

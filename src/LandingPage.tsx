@@ -239,8 +239,8 @@ export default function LandingPage() {
         <section className="lp-hero lp-wrap">
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
-            <h1>Do what matters. <span>Feel the progress. Become who you meant to be.</span></h1>
-            <p className="lp-hero-lede">Imagine closing one important loop and feeling the weight lift. Life Pulse helps you find the move that matters, see real proof of your progress, and build a future you recognise. Start with your life as it is—not a perfect routine.</p>
+            <h1>Do what matters. <span>Feel the progress.</span></h1>
+            <p className="lp-hero-lede">Imagine closing one important loop and feeling the weight lift. Build a future you recognise, one real move at a time.</p>
             <div className="lp-hero-actions">
               <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>{resetCompletedAt ? 'Continue my progress' : 'Make my first move'} <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
@@ -266,7 +266,7 @@ export default function LandingPage() {
               <div className="lp-pulse-message" aria-live="polite">
                 <span>{pulseRevealed ? 'YOUR PULSE MOMENT' : 'NO TASKS · NO SIGN-UP · NOTHING TO PROVE'}</span>
                 <strong>{pulseRevealed ? (currentPulseMessage?.message || 'You do not owe today a perfect performance. You can choose one thing to make lighter.') : 'What would make this moment feel better?'}</strong>
-                <small>{pulseRevealed ? (currentPulseMessage?.note || 'Choose the feeling you need, then take it into a real next step.') : 'Choose what you need. There is nothing to earn here.'}</small>
+                <small>{pulseRevealed ? (currentPulseMessage?.note || 'Choose the feeling you need, then take it into a real next step.') : 'A moment for you, not another task.'}</small>
               </div>
               {
                 <div className="lp-pulse-needs" role="group" aria-label="Choose what would help most right now">

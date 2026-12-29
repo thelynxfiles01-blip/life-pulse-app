@@ -1833,17 +1833,15 @@ export default function App() {
   );
   const scoreTrendPath = scoreTrendPoints.map(point => `${point.x},${point.y}`).join(' ');
   const balanceTrendPath = balanceTrendPoints.map(point => `${point.x},${point.y}`).join(' ');
-  const dailyZinger = resetRecordedLine || (sealedRecordForToday
-    ? `${sealedRecordForToday.completed} of ${sealedRecordForToday.total} moves recorded. Tomorrow builds on that real result.`
-    : carryoverTasks.length
-    ? `“${carryoverTasks[carryoverTasks.length - 1].text}” has appeared in an earlier plan. Make its first step smaller—or decide it no longer matters.`
-    : todayMissed
-      ? `The plan changed shape: ${todayMissed} move${todayMissed === 1 ? '' : 's'} recorded as missed. Choose a more workable next step.`
-      : todayCompleted
-        ? `${todayCompleted} action${todayCompleted === 1 ? '' : 's'} moved from intention to recorded follow-through today.`
-        : lifeCoverage.evidenceDays >= 3
-          ? `${lifeCoverage.count} of seven lanes have a completed action in the last seven local days. That's coverage evidence, not a verdict on your life.`
-          : 'The pattern is still forming. One honest action gives tomorrow something real to learn from.');
+  // Open with a genuine lift. Misses, repeated carryover and uncertain patterns
+  // belong in the evidence read, not in the greeting.
+  const dailyZinger = (displayedTodayCompleted > 0 && displayedTodayMissed === 0 ? resetRecordedLine : '') || (
+    displayedTodayCompleted > 0
+      ? `${displayedTodayCompleted} real win${displayedTodayCompleted === 1 ? '' : 's'}. You made something happen.`
+      : (history[0]?.completed || 0) > 0
+        ? `You have ${history[0].completed} completed move${history[0].completed === 1 ? '' : 's'} behind you. That progress is yours.`
+        : 'You can begin again from exactly where you are.'
+  );
   const dailyReceipt = history.length || todayCompleted || todayMissed
     ? `${lifeCoverage.count}/7 distinct lanes with completed actions across the last seven local dates; ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in that window. Today: ${displayedTodayCompleted} completed, ${displayedTodayMissed} missed, ${sealedToday ? 0 : pendingOutcomes} still open.`
     : 'No completed mission or sealed day is recorded yet. Life Pulse will not infer a personal pattern before there is evidence.';
@@ -3506,7 +3504,7 @@ export default function App() {
         <header className="top glass">
           <div className="brand">
             <div className="eyebrow">LIFE PULSE</div>
-            <h1>{isFirstUse ? 'Start from where you are.' : todayTagline(daySeed() + history.length)}</h1>
+            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : tab === 'premium' ? 'Life Pulse Premium' : todayTagline(daySeed() + history.length)}</h1>
           </div>
           <>
               <nav className="top-actions" aria-label="Primary navigation">
@@ -3574,7 +3572,7 @@ export default function App() {
         <SealCelebration active={sealCelebration} />
 
           {tab === 'today' && (
-          <main className="stack">
+          <main className={`stack today-stack ${isFirstUse ? 'today-first-use' : 'today-returning'}`}>
             <DailyCheckInHub
               pulseMessage={activeDailyPulseMessage || 'You can pause here. Today does not have to become a project.'}
               pulseRevealed={dailyMomentIndex >= 0}
@@ -3587,40 +3585,13 @@ export default function App() {
                 document.getElementById('mission-first-input')?.focus();
               }}
             />
-            {!isFirstUse && history.length > 0 && sharedPulseFeed && (
-              <details className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
-                <summary>Optional inspiration for today</summary>
-                <div className="section-head compact">
-                  <div>
-                    <div className="eyebrow">SHARED PULSE FEED</div>
-                    <h3>A fresh signal for today</h3>
-                    <p>{sharedPulseFeed.generated ? 'One shared feed, generated and cached for everyone today.' : 'Local prompts are available while shared generation is unavailable.'}</p>
-                  </div>
-                  <small>{sharedPulseFeed.generated ? `Generated · ${sharedPulseFeed.source}` : 'Local fallback'}</small>
-                </div>
-                <div className="shared-pulse-feed-grid">
-                  {sharedPulseFeed.cards.map(card => (
-                    <article key={card.title}>
-                      <strong>{card.title}</strong>
-                      <p>{card.text}</p>
-                    </article>
-                  ))}
-                </div>
-              </details>
-            )}
-            {!isFirstUse && history.length > 0 && (
-              <section className="return-brief glass panel" aria-label="Continue from your real progress">
-                <div><span className="micro">YOUR PROGRESS CARRIES FORWARD</span><h3>{sealedToday ? 'Your record is saved.' : 'Pick up from the evidence you earned.'}</h3><p>{history[0].completed} of {history[0].total} moves completed on {history[0].date}. {history[0].areas.length} life lane{history[0].areas.length === 1 ? '' : 's'} recorded. {sealedToday ? 'Return when a new day begins.' : 'Choose one useful next action from where you are now.'}</p></div>
-                <button className="secondary" onClick={() => sealedToday ? setTab('journey') : document.getElementById('mission-first-input')?.focus()}>{sealedToday ? 'Review my progress' : 'Choose my next move'}</button>
-              </section>
-            )}
             {!isFirstUse && (
-            <section className="hero glass">
-              <div className="hero-copy">
+            <section className="hero glass daily-return-hero" aria-label="Your daily progress and next move">
+              <div className="hero-copy daily-pleasure">
                 <div className="stage-line">
                   <span className="pill">{stage.label}</span>
                   <span className="mode-chip">{mode}</span>
-                  <span className="mode-chip">{dailyRoutinePrompt}</span>
+                  
                   <span className="local-clock" title={localTimezone}>
                     {clockNow.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: localTimezone })}
                     {' · '}
@@ -3630,7 +3601,7 @@ export default function App() {
                   </span>
                 </div>
                 <div className="daily-intelligence-heading">
-                  <span className="micro daily-intelligence-kicker">DAILY INTELLIGENCE · FROM YOUR RECORD</span>
+                  <span className="micro daily-intelligence-kicker">YOUR LIFE PULSE</span>
                   <label className="daily-voice-control">
                     <span>VOICE</span>
                     <select aria-label="Life Pulse personality" value={roastMode} onChange={event => setRoastMode(normalizeRoastMode(event.target.value))}>
@@ -3641,34 +3612,7 @@ export default function App() {
                   </label>
                 </div>
                 <h2>{dailyZinger}</h2>
-                <p>{daily.detail}</p>
-                <details className="daily-evidence-disclosure">
-                  <summary><span>See the evidence</span><small>{lifeCoverage.count}/7 lanes · {lifeCoverage.evidenceDays} sealed days</small></summary>
-                  <p>{dailyReceipt}</p>
-                </details>
-                <div className="hero-decision">
-                  <div>
-                    <span className="micro">THE MOVE</span>
-                    <strong>{decision.title}</strong>
-                    <p>{decision.why}</p>
-                  </div>
-                  <button className="primary pulse-cta" onClick={actOnRecommendation}>
-                    <Rocket size={18} />
-                    Do this next
-                  </button>
-                </div>
-                <details className="daily-question-disclosure">
-                  <summary>What is still uncertain?</summary>
-                  <p>{dailyOpenLoop}</p>
-                  {!premiumActive && (
-                    <div className="premium-open-loop">
-                      <strong>PREMIUM · THE DEEPER READ</strong>
-                      <p>Deep Expert compares real options and opportunity costs. Pattern Replay tests what keeps repeating as your record grows.</p>
-                      <button className="secondary" onClick={() => setTab('premium')}>See Premium</button>
-                    </div>
-                  )}
-                </details>
-                <div className="signal-line">{feedbackText}</div>
+                <p className="return-brief" aria-label="Continue from your real progress">{sealedToday ? (sealedRecordForToday ? `${sealedRecordForToday.completed}/${sealedRecordForToday.total} moves completed · ${displayedTodayLanes.length}/7 lanes recorded. Your day is saved.` : 'Your day is saved.') : history.length > 0 ? 'Your record comes with you. Choose one useful move for today.' : 'One honest action gives your next day something to build on.'}</p>
               </div>
 
               <div ref={coverageDonutRef} className={`score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
@@ -3712,48 +3656,26 @@ export default function App() {
                   <div className="donut-core">
                     <b>{lifeCoverage.percentage}%</b>
                     <span>Life Balance</span>
-                    <small>{lifeCoverage.count}/7 lanes · last 7 days</small>
-                    <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
+                    <small>{lifeCoverage.count}/7 lanes</small>
+                    <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
                   </div>
                 </div>
               </div>
-              <div className="metric-meaning-grid">
-                <article className="metric-meaning-card score-meaning-card">
-                  <div className="metric-meaning-kicker"><span>WHAT LIFE SCORE MEANS</span><b>{lifeScoreReading.label}</b></div>
-                  <strong>{lifeScoreReading.headline}</strong>
-                  <p>{lifeScoreReading.meaning}</p>
-                  <div className="metric-trend-row"><span>SEALED SCORE TRACE · LAST 14 DAYS</span><span>{scoreTrendPoints.length ? `${scoreTrendPoints.length} points` : 'Awaiting first seal'}</span></div>
-                  {scoreTrendPoints.length >= 2 ? (
-                    <svg className="metric-trend-chart" viewBox="0 0 240 42" role="img" aria-label="Dotted line chart of Life Score across recent sealed days">
-                      <polyline points={scoreTrendPath} fill="none" stroke="#59ddff" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" strokeLinejoin="round" />
-                      {scoreTrendPoints.map((point, index) => <circle key={`score-point-${index}`} cx={point.x} cy={point.y} r="2.3" fill="#9beeff" />)}
-                    </svg>
-                  ) : <small className="metric-trend-empty">The trend line appears after at least two sealed days.</small>}
-                </article>
-                <article className="metric-meaning-card balance-meaning-card">
-                  <div className="metric-meaning-kicker"><span>WHAT LIFE BALANCE MEANS</span><b>{lifeBalanceReading.label}</b></div>
-                  <strong>{lifeBalanceReading.headline}</strong>
-                  <p>{lifeBalanceReading.meaning}</p>
-                  <div className="metric-trend-row"><span>7-DAY LANE TRACE · LAST 14 SEALS</span><span>{balanceTrendPoints.length ? `${balanceTrendPoints.length} points` : 'Starting at zero'}</span></div>
-                  {balanceTrendPoints.length >= 2 ? (
-                    <svg className="metric-trend-chart" viewBox="0 0 240 42" role="img" aria-label="Dotted line chart of seven-day Life Balance coverage">
-                      <polyline points={balanceTrendPath} fill="none" stroke="#5ce6b2" strokeWidth="2.5" strokeDasharray="3 5" strokeLinecap="round" strokeLinejoin="round" />
-                      {balanceTrendPoints.map((point, index) => <circle key={`balance-point-${index}`} cx={point.x} cy={point.y} r="2.3" fill="#a5f2d8" />)}
-                    </svg>
-                  ) : <small className="metric-trend-empty">The first Balance point appears when a day is sealed.</small>}
-                </article>
+              <div className="return-status-line" aria-label="Your earned progress">
+                <span><Trophy size={16} aria-hidden="true" /><b>{xp.toLocaleString()} XP</b><small>Level {level}</small></span>
+                <span><Flame size={16} aria-hidden="true" /><b>{streak} day{streak === 1 ? '' : 's'}</b><small>Sealed streak</small></span>
               </div>
-              <div className="metric-ledger-row">
-                <article><div><span>XP · VERIFIED PRACTICE</span><strong>{xp.toLocaleString()}</strong></div><b>{xpReading.label}</b><p>{xpReading.meaning}</p></article>
-                <article><div><span>STREAK · SEALED DAYS</span><strong>{streak}</strong></div><b>{streakReading.headline}</b><p>{streakReading.meaning}</p></article>
-              </div>
-              <div className={`pulse-engine-coach pulse-engine-${pulseCoach.tone}`}>
-                <div className="pulse-engine-coach-top"><span>LOCAL PULSE ENGINE · {pulseLearning.confidence.toUpperCase()} CONFIDENCE</span><b>LEARNING FROM REAL OUTCOMES</b></div>
-                <strong>{pulseCoach.headline}</strong>
-                <p>{pulseCoach.detail}</p>
-                {todayIntentSummary.length > 0 && <small>Task wording signals: {todayIntentSummary.join(' · ')}. The life lane you selected remains authoritative.</small>}
-                {pulseLearning.trendPoints !== null && <small>Recent completion rate is {Math.abs(pulseLearning.trendPoints)} points {pulseLearning.trendPoints >= 0 ? 'above' : 'below'} the previous sealed window.</small>}
-              </div>
+                <div className="hero-decision">
+                  <div>
+                    <span className="micro">THE MOVE</span>
+                    <strong>{sealedToday ? 'Carry your progress forward.' : decision.title}</strong>
+                    <p>{sealedToday ? 'Your next local day starts with this record.' : decision.why}</p>
+                  </div>
+                  <button className="primary pulse-cta" onClick={() => sealedToday ? setTab('journey') : actOnRecommendation()}>
+                    <Rocket size={18} />
+                    {sealedToday ? 'Review my progress' : 'Do this next'}
+                  </button>
+                </div>
             </section>
             )}
 
@@ -3781,7 +3703,7 @@ export default function App() {
               </details>
             )}
 
-            {!isFirstUse && (closeWindow || sealedToday) && (
+            {!isFirstUse && closeWindow && !sealedToday && (
               <section className={`day-close-strip glass ${sealedToday ? 'sealed' : pendingOutcomes ? 'needs-outcome' : ''}`}>
                 <div>
                   <span className="micro">{sealedToday ? 'DAY SEALED' : 'DAY CLOSE'}</span>
@@ -3811,41 +3733,23 @@ export default function App() {
               </section>
             )}
 
-            <section id="today-plan" className={`glass panel plan-panel ${isFirstUse ? 'first-use-plan-panel' : ''}`}>
+            {!sealedToday && <section id="today-plan" className={`glass panel plan-panel ${isFirstUse ? 'first-use-plan-panel' : ''}`}>
               <div className="section-head">
                 <div>
                   <div className="eyebrow">TODAY'S PLAN</div>
-                  <h3>{isFirstUse ? (tasks.length > 0 ? (todayCompleted > 0 ? 'Your progress is real.' : 'Your first move is saved.') : (resetRequested && resetIntent ? (recoveryBrief ? 'Your recovery move is ready.' : 'Your reset is ready.') : 'Start with one real move.')) : 'Put your real life in here.'}</h3>
+                  <h3>{isFirstUse ? (tasks.length > 0 ? (todayCompleted > 0 ? 'Your progress is real.' : 'Your first move is saved.') : (resetRequested && resetIntent ? (recoveryBrief ? 'Your recovery move is ready.' : 'Your reset is ready.') : 'Start with one real move.')) : 'What matters today?'}</h3>
                   <p className={isFirstUse ? 'first-use-plan-copy' : undefined}>
                     {isFirstUse
                       ? tasks.length > 0
-                        ? 'The plan is a promise to your future self; the evidence comes from what you actually do. When you return, record the outcome honestly.'
+                        ? 'Record what really happens when you return.'
                         : resetRequested && resetIntent
-                          ? recoveryBrief ? 'Your recovery decision is above and its next action is ready below. Save the move if it fits, then go try it.' : 'Your selected reset is ready below. Edit the suggested move if needed, add it when it is real, and then go try it.'
-                          : 'Choose one, two or three meaningful actions if that is what today needs. You do not need seven missions. The system learns from what you actually complete and seal.'
-                      : 'Your plan is a promise to your future self. The evidence comes from what you actually do; keep the important few visible without turning the whole day into a checklist.'}
+                          ? recoveryBrief ? 'Your next action is ready. Save it if it fits, then try it.' : 'Make the suggested move yours, then try it.'
+                          : 'Complete one real move to earn +15 XP.'
+                      : 'Keep the important few visible.'}
                   </p>
                 </div>
-                {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
-                  <button className="primary" onClick={() => void sealDay()} disabled={sealedToday || timezoneSealBlocked || sealBusy || (!tasks.length && !challengeDone)}>
-                    <CheckCircle2 size={18} />
-                    {sealBusy
-                      ? 'Saving seal…'
-                      : sealedToday
-                      ? 'Day Already Sealed'
-                      : timezoneSealBlocked
-                        ? 'Seal Temporarily Locked'
-                      : pendingOutcomes > 0
-                        ? 'Finish the check-in'
-                        : challengeDone && !tasks.length
-                          ? 'Seal Verified Day'
-                          : tasks.length
-                            ? 'Seal My Day'
-                            : 'Add a Move to Seal'}
-                  </button>
-                )}
                 {sealedToday && (
-                  <p className="sealed-day-note">Today's progress is sealed. Come back tomorrow to set up your new day.</p>
+                  <p className="sealed-day-note">Saved for your next day. Review it in Replay.</p>
                 )}
                 {timezoneSealBlocked && (
                   <p className="seal-timezone-note" role="status">
@@ -3862,14 +3766,108 @@ export default function App() {
                   <div className="first-win-icon"><Trophy size={27} /></div>
                   <div><span className="micro">PROOF, NOT A PROMISE</span><h3>{todayCompleted === 1 ? 'You showed up for yourself.' : `${todayCompleted} real wins today.`}</h3>
                     <p><b>Recorded:</b> {tasks.filter(isDidTask)[todayCompleted - 1]?.text}</p>
-                    <p>You earned {tasks.filter(task => isDidTask(task) && xpLedger.rewardedTaskIds.includes(task.id)).length * XP_PER_COMPLETED_MOVE} XP from today's completed missions and built practice in {todayLanes.join(', ') || 'your chosen lane'}.</p>
+                    <p><b>+{tasks.filter(task => isDidTask(task) && xpLedger.rewardedTaskIds.includes(task.id)).length * XP_PER_COMPLETED_MOVE} XP</b> · {todayLanes.join(', ') || 'your chosen lane'} practice.</p>
                     {resetRecordedLine && <p className="first-win-voice">{resetRecordedLine}</p>}
-                    <strong>{pendingOutcomes ? 'Resolve the remaining moves honestly when you are ready.' : 'When your day is truly done, seal it. Tomorrow starts with this evidence—not from scratch.'}</strong>
+                    <strong>{pendingOutcomes ? 'Resolve the remaining moves honestly when you are ready.' : 'Seal when you’re done. Tomorrow builds on this win.'}</strong>
                     <label className="first-win-voice-control"><span>Life Pulse voice</span><select aria-label="Life Pulse personality" value={roastMode} onChange={event => setRoastMode(normalizeRoastMode(event.target.value))}><option value="off">Calm</option><option value="playful">Playful</option><option value="sharp">Sharp</option></select></label>
                   </div>
                 </section>
               )}
               {isFirstUse && todayMissed > 0 && !todayCompleted && <p className="first-win-neutral" role="status">You recorded what actually happened. That is useful evidence. Make the next move smaller if it helps; no XP was removed.</p>}
+                {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
+                  <button className="primary seal-action" onClick={() => void sealDay()} disabled={sealedToday || timezoneSealBlocked || sealBusy || (!tasks.length && !challengeDone)}>
+                    <CheckCircle2 size={18} />
+                    {sealBusy
+                      ? 'Saving seal…'
+                      : sealedToday
+                      ? 'Day Already Sealed'
+                      : timezoneSealBlocked
+                        ? 'Seal Temporarily Locked'
+                      : pendingOutcomes > 0
+                        ? 'Finish the check-in'
+                        : challengeDone && !tasks.length
+                          ? 'Seal Verified Day'
+                          : tasks.length
+                            ? 'Seal My Day'
+                            : 'Add a Move to Seal'}
+                  </button>
+                )}
+
+
+              {!isFirstUse && pendingOutcomes > 0 && !sealedToday && (
+                <div className="honest-close-reminder">
+                  <div>
+                    <span className="micro">HONEST CLOSE</span>
+                    <strong>{pendingOutcomes} move{pendingOutcomes === 1 ? '' : 's'} still need an outcome.</strong>
+                    <p>Did it or didn’t do it. Both answers improve the Engine; only pretending leaves the picture blurry.</p>
+                  </div>
+                  <button className="secondary" onClick={() => document.querySelector('.tasks')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+                    Resolve outcomes
+                  </button>
+                </div>
+              )}
+
+              {composerNudge && !sealedToday && <div className="composer-nudge" role="status">{composerNudge}</div>}
+
+              {!sealedToday && <div className={`add-row ${futureSelf.profile.setupComplete ? "future-self-add-row" : ""}`}>
+                <div className="mission-input-shell">
+                  <input
+                    value={draft}
+                    onChange={event => {
+                      const next = event.currentTarget.value;
+                      setDraft(next);
+                      if (next.length >= draft.length && next.length > 0) {
+                        const id = ++typingSparkCounterRef.current;
+                        const caret = event.currentTarget.selectionStart ?? next.length;
+                        const glyphs = ['✨', '⚡', '💎', '🌱', '✦'];
+                        const left = Math.max(4, Math.min(92, 4 + (caret / Math.max(1, next.length)) * 88));
+                        setTypingSparks(current => [...current.slice(-5), { id, glyph: glyphs[id % glyphs.length], character: [...next][Math.max(0, caret - 1)] || '✦', left }]);
+                        window.setTimeout(() => setTypingSparks(current => current.filter(item => item.id !== id)), 820);
+                      }
+                    }}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') add();
+                    }}
+                    id="mission-first-input"
+                    disabled={sealedToday}
+                    aria-label="Your next real move"
+                    className="mission-draft-input"
+                    placeholder="My next real move…"
+                  />
+                  <span className="typing-spark-layer" aria-hidden="true">
+                    {typingSparks.map(spark => <span className="typing-spark" key={spark.id} style={{ left: `${spark.left}%` }}><b>{spark.character}</b><i>{spark.glyph}</i></span>)}
+                  </span>
+                </div>
+                <select
+                  value={area}
+                  onChange={event => setArea(event.target.value as Area)}
+                  aria-label="Life area"
+                >
+                  {areas.map(item => (
+                    <option key={item}>{item}</option>
+                  ))}
+                </select>
+                {futureSelf.profile.setupComplete && draft.trim() && (() => {
+                  const reading = classifyFutureSelfTask(draft, area);
+                  const label = CHARACTER_ATTRIBUTES.find(item => item.id === reading.attribute)?.label || 'Discipline';
+                  return <div className="future-self-auto-read" aria-live="polite"><span>AUTO-READ</span><strong>{label}</strong><small>{reading.confidence === 'lane-only' ? 'Based on selected life lane' : 'Based on task wording'}</small></div>;
+                })()}
+                {!isFirstUse && (
+                  <select
+                    value={priority}
+                    onChange={event => setPriority(event.target.value as Priority)}
+                    aria-label="Priority"
+                  >
+                    <option value="low">Flexible</option>
+                    <option value="medium">Important</option>
+                    <option value="high">Critical</option>
+                  </select>
+                )}
+                <button key={addAnimationKey} disabled={sealedToday} className={`primary mission-add-button ${missionAddGlowLevel ? 'mission-add-button-lit' : ''}`} style={{ boxShadow: `0 0 ${18 + missionAddGlowLevel * 4}px rgba(89, 221, 255, ${0.12 + missionAddGlowLevel * 0.055}), 0 0 ${12 + missionAddGlowLevel * 2}px rgba(92, 230, 178, ${0.12 + missionAddGlowLevel * 0.025})` }} onClick={add}>
+                  <Plus size={18} />
+                  {isFirstUse ? 'Save my move' : 'Add Mission'}
+                </button>
+              </div>}
               <div className="xp-onramp" aria-label="Your XP and level progress">
                 <div className="xp-onramp-top">
                   <span>LEVEL {level}</span>
@@ -3885,20 +3883,13 @@ export default function App() {
                 </div>
               </div>
 
-              {!isFirstUse && pendingOutcomes > 0 && !sealedToday && (
-                <div className="honest-close-reminder">
-                  <div>
-                    <span className="micro">HONEST CLOSE</span>
-                    <strong>{pendingOutcomes} move{pendingOutcomes === 1 ? '' : 's'} still need an outcome.</strong>
-                    <p>Did it or didn’t do it. Both answers improve the Engine; only pretending leaves the picture blurry.</p>
-                  </div>
-                  <button className="secondary" onClick={() => document.querySelector('.tasks')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
-                    Resolve outcomes
-                  </button>
-                </div>
-              )}
+              {!sealedToday && <details className="mission-time-option">
+                <summary>{intendedTime ? `Intended time set · ${intendedTime}` : 'Add an intended time (optional)'}</summary>
+                <label htmlFor="mission-intended-time">A time you choose, not a calendar booking</label>
+                <input id="mission-intended-time" type="time" value={intendedTime} onChange={event => setIntendedTime(event.target.value)} />
+              </details>}
 
-              {!isFirstUse && <div className="daily-plan-guidance" role="note">
+              {!isFirstUse && !sealedToday && <details className="daily-plan-guidance"><summary>Ideas for today &amp; Future Self</summary>
                 <span className="micro">
                   {clockSnapshot.period === 'Morning'
                     ? 'MORNING DIRECTION'
@@ -3948,74 +3939,8 @@ export default function App() {
                     )}
                   </div>
                 )}
-              </div>}
-              {composerNudge && <div className="composer-nudge" role="status">{composerNudge}</div>}
-
-              {!sealedToday && <details className="mission-time-option">
-                <summary>{intendedTime ? `Intended time set · ${intendedTime}` : 'Add an intended time (optional)'}</summary>
-                <label htmlFor="mission-intended-time">A time you choose, not a calendar booking</label>
-                <input id="mission-intended-time" type="time" value={intendedTime} onChange={event => setIntendedTime(event.target.value)} />
               </details>}
 
-              <div className={`add-row ${futureSelf.profile.setupComplete ? "future-self-add-row" : ""}`}>
-                <div className="mission-input-shell">
-                  <input
-                    value={draft}
-                    onChange={event => {
-                      const next = event.currentTarget.value;
-                      setDraft(next);
-                      if (next.length >= draft.length && next.length > 0) {
-                        const id = ++typingSparkCounterRef.current;
-                        const caret = event.currentTarget.selectionStart ?? next.length;
-                        const glyphs = ['✨', '⚡', '💎', '🌱', '✦'];
-                        const left = Math.max(4, Math.min(92, 4 + (caret / Math.max(1, next.length)) * 88));
-                        setTypingSparks(current => [...current.slice(-5), { id, glyph: glyphs[id % glyphs.length], character: [...next][Math.max(0, caret - 1)] || '✦', left }]);
-                        window.setTimeout(() => setTypingSparks(current => current.filter(item => item.id !== id)), 820);
-                      }
-                    }}
-                    onKeyDown={event => {
-                      if (event.key === 'Enter') add();
-                    }}
-                    id="mission-first-input"
-                    disabled={sealedToday}
-                    aria-label="Your next real move"
-                    className="mission-draft-input"
-                    placeholder="What is one real thing you want to move forward today?"
-                  />
-                  <span className="typing-spark-layer" aria-hidden="true">
-                    {typingSparks.map(spark => <span className="typing-spark" key={spark.id} style={{ left: `${spark.left}%` }}><b>{spark.character}</b><i>{spark.glyph}</i></span>)}
-                  </span>
-                </div>
-                <select
-                  value={area}
-                  onChange={event => setArea(event.target.value as Area)}
-                  aria-label="Life area"
-                >
-                  {areas.map(item => (
-                    <option key={item}>{item}</option>
-                  ))}
-                </select>
-                {futureSelf.profile.setupComplete && draft.trim() && (() => {
-                  const reading = classifyFutureSelfTask(draft, area);
-                  const label = CHARACTER_ATTRIBUTES.find(item => item.id === reading.attribute)?.label || 'Discipline';
-                  return <div className="future-self-auto-read" aria-live="polite"><span>AUTO-READ</span><strong>{label}</strong><small>{reading.confidence === 'lane-only' ? 'Based on selected life lane' : 'Based on task wording'}</small></div>;
-                })()}
-                {!isFirstUse && (
-                  <select
-                    value={priority}
-                    onChange={event => setPriority(event.target.value as Priority)}
-                    aria-label="Priority"
-                  >
-                    <option value="low">Flexible</option>
-                    <option value="medium">Important</option>
-                    <option value="high">Critical</option>
-                  </select>
-                )}
-                <button key={addAnimationKey} disabled={sealedToday} className={`primary mission-add-button ${missionAddGlowLevel ? 'mission-add-button-lit' : ''}`} style={{ boxShadow: `0 0 ${18 + missionAddGlowLevel * 4}px rgba(89, 221, 255, ${0.12 + missionAddGlowLevel * 0.055}), 0 0 ${12 + missionAddGlowLevel * 2}px rgba(92, 230, 178, ${0.12 + missionAddGlowLevel * 0.025})` }} onClick={add}>
-                  <Plus size={18} />
-                  {isFirstUse ? 'Save my move' : 'Add Mission'}
-                </button>
-              </div>
 
               {optimizationNote && (
                   <div className="optimization-note ai-reveal">
@@ -4067,8 +3992,8 @@ export default function App() {
                           {isPendingTask(task)
                             ? 'Outcome required before close'
                             : isDidTask(task)
-                              ? 'Recorded'
-                              : 'Counted honestly'}
+                              ? 'Did it · recorded'
+                              : 'Missed · recorded honestly'}
                         </span>
                         {isPendingTask(task) && (
                           <button
@@ -4093,7 +4018,7 @@ export default function App() {
                     </button>
                   </div>
                 ))}
-                {!tasks.length && (
+                {!tasks.length && !isFirstUse && !sealedToday && (
                   <div className="empty-state">
                     <Target size={24} />
                     <strong>{sealedToday ? 'Today is sealed.' : isFirstUse ? 'Your first win begins here.' : 'Nothing is scheduled yet.'}</strong>
@@ -4147,22 +4072,106 @@ export default function App() {
                     </div>
                     <p>You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear.</p>
                   </div>
-                  <textarea
+                  {!sealedToday && <textarea
                     disabled={sealedToday}
                     value={reflection}
                     onChange={event => setReflection(event.target.value)}
                     placeholder="End-of-day reflection (optional): what worked, what changed, what should tomorrow learn?"
-                  />
+                  />}
                 </>
               )}
-            </section>
+            </section>}
+            {!isFirstUse && (
+              <details className="glass panel daily-deep-details" aria-label="Evidence and patterns">
+                <summary><span>Read my evidence &amp; patterns</span><small>{lifeCoverage.evidenceDays} sealed days</small></summary>
+                <div className="daily-deep-content">
+                  {resetRecordedLine && (displayedTodayCompleted === 0 || displayedTodayMissed > 0) && <p className="daily-protection-voice">{resetRecordedLine}</p>}
+                  <p>{daily.detail}</p>
+                  <p>{dailyRoutinePrompt}</p>
+                <details className="daily-evidence-disclosure">
+                  <summary><span>See the evidence</span><small>{lifeCoverage.count}/7 lanes · {lifeCoverage.evidenceDays} sealed days</small></summary>
+                  <p>{dailyReceipt}</p>
+                </details>
+              <div className="metric-meaning-grid">
+                <article className="metric-meaning-card score-meaning-card">
+                  <div className="metric-meaning-kicker"><span>WHAT LIFE SCORE MEANS</span><b>{lifeScoreReading.label}</b></div>
+                  <strong>{lifeScoreReading.headline}</strong>
+                  <p>{lifeScoreReading.meaning}</p>
+                  <div className="metric-trend-row"><span>SEALED SCORE TRACE · LAST 14 DAYS</span><span>{scoreTrendPoints.length ? `${scoreTrendPoints.length} points` : 'Awaiting first seal'}</span></div>
+                  {scoreTrendPoints.length >= 2 ? (
+                    <svg className="metric-trend-chart" viewBox="0 0 240 42" role="img" aria-label="Dotted line chart of Life Score across recent sealed days">
+                      <polyline points={scoreTrendPath} fill="none" stroke="#59ddff" strokeWidth="2.5" strokeDasharray="4 5" strokeLinecap="round" strokeLinejoin="round" />
+                      {scoreTrendPoints.map((point, index) => <circle key={`score-point-${index}`} cx={point.x} cy={point.y} r="2.3" fill="#9beeff" />)}
+                    </svg>
+                  ) : <small className="metric-trend-empty">The trend line appears after at least two sealed days.</small>}
+                </article>
+                <article className="metric-meaning-card balance-meaning-card">
+                  <div className="metric-meaning-kicker"><span>WHAT LIFE BALANCE MEANS</span><b>{lifeBalanceReading.label}</b></div>
+                  <strong>{lifeBalanceReading.headline}</strong>
+                  <p>{lifeBalanceReading.meaning}</p>
+                  <div className="metric-trend-row"><span>7-DAY LANE TRACE · LAST 14 SEALS</span><span>{balanceTrendPoints.length ? `${balanceTrendPoints.length} points` : 'Starting at zero'}</span></div>
+                  {balanceTrendPoints.length >= 2 ? (
+                    <svg className="metric-trend-chart" viewBox="0 0 240 42" role="img" aria-label="Dotted line chart of seven-day Life Balance coverage">
+                      <polyline points={balanceTrendPath} fill="none" stroke="#5ce6b2" strokeWidth="2.5" strokeDasharray="3 5" strokeLinecap="round" strokeLinejoin="round" />
+                      {balanceTrendPoints.map((point, index) => <circle key={`balance-point-${index}`} cx={point.x} cy={point.y} r="2.3" fill="#a5f2d8" />)}
+                    </svg>
+                  ) : <small className="metric-trend-empty">The first Balance point appears when a day is sealed.</small>}
+                </article>
+              </div>
+              <div className="metric-ledger-row">
+                <article><div><span>XP · VERIFIED PRACTICE</span><strong>{xp.toLocaleString()}</strong></div><b>{xpReading.label}</b><p>{xpReading.meaning}</p></article>
+                <article><div><span>STREAK · SEALED DAYS</span><strong>{streak}</strong></div><b>{streakReading.headline}</b><p>{streakReading.meaning}</p></article>
+              </div>
+              <div className={`pulse-engine-coach pulse-engine-${pulseCoach.tone}`}>
+                <div className="pulse-engine-coach-top"><span>LOCAL PULSE ENGINE · {pulseLearning.confidence.toUpperCase()} CONFIDENCE</span><b>LEARNING FROM REAL OUTCOMES</b></div>
+                <strong>{pulseCoach.headline}</strong>
+                <p>{pulseCoach.detail}</p>
+                {todayIntentSummary.length > 0 && <small>Task wording signals: {todayIntentSummary.join(' · ')}. The life lane you selected remains authoritative.</small>}
+                {pulseLearning.trendPoints !== null && <small>Recent completion rate is {Math.abs(pulseLearning.trendPoints)} points {pulseLearning.trendPoints >= 0 ? 'above' : 'below'} the previous sealed window.</small>}
+              </div>
+                <details className="daily-question-disclosure">
+                  <summary>What is still uncertain?</summary>
+                  <p>{dailyOpenLoop}</p>
+                  {!premiumActive && (
+                    <div className="premium-open-loop">
+                      <strong>PREMIUM · THE DEEPER READ</strong>
+                      <p>Deep Expert compares real options and opportunity costs. Pattern Replay tests what keeps repeating as your record grows.</p>
+                      <button className="secondary" onClick={() => setTab('premium')}>See Premium</button>
+                    </div>
+                  )}
+                </details>
+                <div className="signal-line">{feedbackText}</div>
+                </div>
+              </details>
+            )}
+            {!isFirstUse && history.length > 0 && sharedPulseFeed && (
+              <details className="glass panel shared-pulse-feed" aria-label="Shared Life Pulse feed">
+                <summary>Optional inspiration for today</summary>
+                <div className="section-head compact">
+                  <div>
+                    <div className="eyebrow">SHARED PULSE FEED</div>
+                    <h3>A fresh signal for today</h3>
+                    <p>{sharedPulseFeed.generated ? 'One shared feed, generated and cached for everyone today.' : 'Local prompts are available while shared generation is unavailable.'}</p>
+                  </div>
+                  <small>{sharedPulseFeed.generated ? `Generated · ${sharedPulseFeed.source}` : 'Local fallback'}</small>
+                </div>
+                <div className="shared-pulse-feed-grid">
+                  {sharedPulseFeed.cards.map(card => (
+                    <article key={card.title}>
+                      <strong>{card.title}</strong>
+                      <p>{card.text}</p>
+                    </article>
+                  ))}
+                </div>
+              </details>
+            )}
             {isFirstUse && (
               <section className="glass panel first-use-pulse-panel" aria-labelledby="first-use-pulse-title">
                 <div className="section-head compact">
                   <div>
                     <span className="eyebrow">YOUR PULSE · DAY ONE</span>
-                    <h3 id="first-use-pulse-title">See your progress system from the start.</h3>
-                    <p>Both meters are visible from your first session. They reflect recorded outcomes, not app opens or plans you have not completed.</p>
+                    <h3 id="first-use-pulse-title">Your progress, made visible.</h3>
+                    <p>These meters move with real outcomes, not app opens.</p>
                   </div>
                 </div>
                 <div ref={coverageDonutRef} className={`score-stack first-use-score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
@@ -4198,15 +4207,15 @@ export default function App() {
                     <div className="donut-core">
                       <b>{lifeCoverage.percentage}%</b>
                       <span>Life Balance</span>
-                      <small>{lifeCoverage.count}/7 lanes · last 7 days</small>
-                      <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
+                      <small>{lifeCoverage.count}/7 lanes</small>
+                      <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
                     </div>
                   </div>
                 </div>
-                <div className="first-use-meter-explainers">
+                <details className="first-use-meter-detail"><summary>What these rings measure</summary><div className="first-use-meter-explainers">
                   <div><b>LIFE SCORE</b><span>A starting measure of recorded follow-through. It moves when you complete or honestly resolve real actions and seal your day.</span></div>
                   <div><b>LIFE BALANCE</b><span>Weekly coverage across seven life areas. It grows when completed actions touch different areas; you do not need all seven every day.</span></div>
-                </div>
+                </div></details>
               </section>
             )}
 
@@ -5352,22 +5361,6 @@ export default function App() {
               </div>
             </section>
 
-            {!premiumActive && (
-              <section className="glass panel premium-example-preview" aria-labelledby="premium-example-title">
-                <div className="eyebrow">ILLUSTRATIVE DECISION · NOT A CUSTOMER RESULT</div>
-                <h3 id="premium-example-title">Two job offers. One choice with real trade-offs.</h3>
-                <div className="premium-example-options">
-                  <article><span>OFFER A</span><strong>Higher salary</strong><p>More income now, but a longer commute and less time for a side project.</p></article>
-                  <article><span>OFFER B</span><strong>More room to grow</strong><p>Lower starting pay, but better hours and more time to build a valuable skill.</p></article>
-                </div>
-                <div className="premium-example-result">
-                  <strong>Example of a useful decision review</strong>
-                  <p>If your essential expenses are covered by B, its saved commute time could support the skill you want to build. If B cannot cover essentials, A may be safer. Before deciding, compare take-home pay after commute costs, actual hours, and the value of a specific skill-building block. Ask both employers about flexibility; test the proposed weekly routine for seven days if possible.</p>
-                </div>
-                <small>The right recommendation depends on your actual salary, costs, obligations and priorities. The example demonstrates the kind of reasoning—not a pre-decided answer.</small>
-              </section>
-            )}
-
             {authUser && billingNeedsAttention && (
               <section className="glass panel premium-billing-notice" role="status" aria-live="polite">
                 <div>
@@ -5443,17 +5436,36 @@ export default function App() {
               {expertTurns.length > 0 && !premiumActive && (
                 <>
                   <p className="premium-first-read-note">{decisionReadSource === 'local' ? 'AI reasoning is temporarily unavailable; this is your local evidence read, not a Deep Expert review. Your planner remains available.' : 'This is a first-pass read of the decision you shared and today’s available signal—not a proven personal pattern.'}</p>
-                  {decisionReadSource === 'ai' && <div className="decision-next-step"><strong>Take this decision one step deeper.</strong><p>Compare the alternatives, surface their costs, and turn the recommendation into a practical seven-day experiment. As your sealed record grows, your review gains more personal context.</p><a className="primary" href="#premium-plans">Compare Premium plans</a></div>}
+                  {decisionReadSource === 'ai' && <div className="decision-next-step"><strong>Take this decision one step deeper.</strong><p>Compare alternatives and turn the recommendation into a seven-day experiment.</p><a className="primary" href="#premium-plans">Compare Premium plans</a></div>}
                 </>
               )}
             </section>
+
+            {!premiumActive && (
+              <details className="glass panel premium-example-preview" aria-labelledby="premium-example-title">
+                <summary>See an example decision review</summary>
+                <div className="premium-example-content">
+                <div className="eyebrow">ILLUSTRATIVE DECISION · NOT A CUSTOMER RESULT</div>
+                <h3 id="premium-example-title">Two job offers. One choice with real trade-offs.</h3>
+                <div className="premium-example-options">
+                  <article><span>OFFER A</span><strong>Higher salary</strong><p>More income now, but a longer commute and less time for a side project.</p></article>
+                  <article><span>OFFER B</span><strong>More room to grow</strong><p>Lower starting pay, but better hours and more time to build a valuable skill.</p></article>
+                </div>
+                <div className="premium-example-result">
+                  <strong>Example of a useful decision review</strong>
+                  <p>If your essential expenses are covered by B, its saved commute time could support the skill you want to build. If B cannot cover essentials, A may be safer. Before deciding, compare take-home pay after commute costs, actual hours, and the value of a specific skill-building block. Ask both employers about flexibility; test the proposed weekly routine for seven days if possible.</p>
+                </div>
+                <small>The right recommendation depends on your actual salary, costs, obligations and priorities. The example demonstrates the kind of reasoning—not a pre-decided answer.</small>
+                </div>
+              </details>
+            )}
 
             {!premiumActive && (
               <section id="premium-plans" className="premium-plans premium-plans-modern">
                 <article className="glass plan-card featured premium-plan-card">
                   <span className="plan-label">MONTHLY</span>
                   <h3>Premium, billed monthly</h3>
-                  <strong>{monthlyPrice}<span>/mo</span></strong>
+                  <strong className="plan-price"><span className="plan-price-amount">{monthlyPrice}</span><span className="plan-price-period">/mo</span></strong>
                   <p className="premium-plan-intro">Same full Premium access. Renews monthly unless cancelled.</p>
                   {premiumPricing.countryCode && !premiumPricing.monthly.localized && (
                     <small className="premium-region-price-note">Dodo currently quotes this monthly plan in USD for your country.</small>
@@ -5472,7 +5484,7 @@ export default function App() {
                 <article className="glass plan-card premium-plan-card">
                   <span className="plan-label">ANNUAL</span>
                   <h3>Premium, billed annually</h3>
-                  <strong>{annualPrice}<span>/year</span></strong>
+                  <strong className="plan-price"><span className="plan-price-amount">{annualPrice}</span><span className="plan-price-period">/year</span></strong>
                   <p className="premium-plan-intro">Same full Premium access. Renews annually unless cancelled.</p>{annualPricingReady && monthlyPricingReady && premiumPricing.annual.currency === premiumPricing.monthly.currency && premiumPricing.annual.amount < premiumPricing.monthly.amount * 12 && <small className="premium-savings">Save {Math.floor((1 - premiumPricing.annual.amount / (premiumPricing.monthly.amount * 12)) * 100)}% compared with 12 monthly payments.</small>}
                   {premiumPricing.countryCode && !premiumPricing.annual.localized && (
                     <small className="premium-region-price-note">Dodo currently quotes this annual plan in USD for your country.</small>

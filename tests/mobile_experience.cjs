@@ -1,0 +1,118 @@
+// Isolated responsive journey: no live provider, customer, or payment calls.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const base = 'http://127.0.0.1:4173';
+const snapshots = 'mobile-qa';
+const quote = { countryCode: 'NG', monthly: { amount: 690000, currency: 'NGN', localized: true }, annual: { amount: 5190000, currency: 'NGN', localized: true } };
+async function measure(page, width, label, selectors = []) {
+  const dimensions = await page.evaluate((selectors) => ({
+    viewport: innerWidth, document: document.documentElement.scrollWidth,
+    elements: selectors.map(selector => {
+      const element = document.querySelector(selector);
+      if (!element) return { selector, missing: true };
+      const r = element.getBoundingClientRect();
+      return { selector, left: r.left, right: r.right, top: r.top + scrollY, width: r.width, height: r.height };
+    }),
+  }), selectors);
+  assert.ok(dimensions.document <= width + 1, label + ': page overflow: ' + JSON.stringify(dimensions));
+  for (const item of dimensions.elements) {
+    assert.ok(!item.missing && item.width > 0 && item.height > 0 && item.left >= -1 && item.right <= width + 1, label + ': clipped/missing control: ' + JSON.stringify(item));
+  }
+  console.log(width, label, JSON.stringify(dimensions));
+  await page.screenshot({ path: snapshots + '/' + width + '-' + label + '.png', fullPage: true, animations: 'disabled' });
+}
+async function decline(page) {
+  const button = page.getByRole('button', { name: 'No thanks', exact: true });
+  if (await button.isVisible()) await button.click();
+}
+(async () => {
+  await fs.mkdir(snapshots, { recursive: true });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const width of [320, 360, 390, 430]) {
+      const height = width === 320 ? 740 : width === 360 ? 800 : width === 390 ? 844 : 932;
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+      await context.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === '/api/pricing') return route.fulfill({ json: quote });
+        // Explicitly prohibit external AI, checkout, analytics and account requests.
+        if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 503, json: { error: 'Local mobile QA fixture' } });
+        return route.continue();
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(12000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.goto(base);
+      await decline(page);
+      await page.getByRole('link', { name: 'Make my first move', exact: true }).waitFor();
+      await measure(page, width, 'landing', ['.lp-hero-actions', '.lp-pulse-moment-card']);
+      if (width === 390) {
+        await page.getByRole('button', { name: 'A confidence boost', exact: true }).click();
+        await page.getByRole('link', { name: 'Turn this into my next move', exact: true }).click();
+        await page.getByRole('textbox', { name: 'What matters most to you right now?' }).fill('Draft a project outline');
+        await page.getByRole('button', { name: '5 MIN', exact: true }).click();
+        await page.getByRole('button', { name: 'Save my next move', exact: true }).click();
+      } else {
+        await page.goto(base + '/app');
+        await decline(page);
+      }
+      const input = page.getByRole('textbox', { name: 'Your next real move' });
+      await input.waitFor();
+      const position = await input.evaluate(el => el.getBoundingClientRect().top + scrollY);
+      await measure(page, width, 'first-use', ['.top-actions', '#mission-first-input', '.mission-add-button', '.first-use-score-stack .donut-score', '.first-use-score-stack .balance-donut']);
+      assert.ok(position < height + 120, 'First input is too far down the mobile page: ' + position + ' at ' + width);
+      if (width !== 390) await input.fill('Draft a project outline');
+      assert.ok((await input.inputValue()).length > 0, 'First-use input must hold a real move');
+      await page.getByRole('button', { name: 'Save my move', exact: true }).click();
+      await page.getByRole('button', { name: /^Mark .* as did it$/ }).click();
+      const keepGoing = page.getByRole('button', { name: 'Keep going', exact: true });
+      await keepGoing.waitFor();
+      await keepGoing.click();
+      await page.locator('.first-win-receipt').waitFor();
+      assert.match(await page.locator('.first-win-receipt').innerText(), /15 XP/);
+      await measure(page, width, 'first-win', ['.first-win-receipt', '.xp-onramp', '.task-copy', '.seal-action']);
+      const outcomeLayout = await page.locator('.tasks .task').evaluate(el => ({ width: el.getBoundingClientRect().width, copy: el.querySelector('.task-copy').getBoundingClientRect().width }));
+      assert.ok(outcomeLayout.copy >= outcomeLayout.width - 35, 'Task title is squeezed into a narrow column');
+      await page.getByRole('button', { name: 'Seal My Day', exact: true }).click();
+      await page.getByRole('button', { name: 'Back to Today', exact: true }).click();
+      await page.locator('.daily-return-hero').waitFor();
+      assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
+      assert.equal(await page.locator('.daily-deep-details').getAttribute('open'), null);
+      assert.equal(await page.locator('#mission-first-input').count(), 0, 'A sealed day must not offer a writable composer');
+      await page.reload();
+      await page.locator('.return-status-line').waitFor();
+      assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
+      await measure(page, width, 'returning', ['.daily-return-hero', '.daily-return-hero .donut-score', '.daily-return-hero .balance-donut', '.return-status-line', '.hero-decision', '.daily-deep-details']);
+      const rings = await page.locator('.daily-return-hero .score-stack .donut').evaluateAll(els => els.map(e => {
+        const ring = e.getBoundingClientRect();
+        const core = e.querySelector('.donut-core').getBoundingClientRect();
+        return { w: ring.width, h: ring.height, coreW: core.width, coreH: core.height };
+      }));
+      for (const ring of rings) {
+        assert.ok(Math.abs(ring.w - ring.h) <= 2, 'Progress ring is not circular: ' + JSON.stringify(ring));
+        assert.ok(ring.coreW <= ring.w - 12 && ring.coreH <= ring.h - 12, 'Ring content is overflowing: ' + JSON.stringify(ring));
+      }
+      await page.clock.setFixedTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
+      await page.reload();
+      await page.getByRole('textbox', { name: 'Your next real move' }).waitFor();
+      assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
+      await page.getByRole('button', { name: 'Do this next', exact: true }).waitFor();
+      await measure(page, width, 'next-day', ['.daily-return-hero', '.hero-decision', '#mission-first-input']);
+      await page.getByRole('button', { name: 'Replay', exact: true }).click();
+      await page.locator('#replay-history').waitFor();
+      await measure(page, width, 'replay', ['.top-actions', '#replay-history']);
+      await page.getByRole('button', { name: 'Premium', exact: true }).click();
+      await page.getByRole('button', { name: /Start Premium Monthly/ }).waitFor();
+      assert.match(await page.getByRole('button', { name: /Start Premium Monthly/ }).innerText(), /6,900/);
+      assert.match(await page.getByRole('button', { name: /Start Premium Annual/ }).innerText(), /51,900/);
+      assert.equal(await page.locator('.premium-example-preview').getAttribute('open'), null);
+      for (const period of await page.locator('.plan-price-period').evaluateAll(els => els.map(e => getComputedStyle(e).whiteSpace))) assert.equal(period, 'nowrap');
+      await measure(page, width, 'premium', ['.premium-hero-cta', '#life-pulse-decision-room-input', '.premium-plan-card', '.premium-plan-card > button']);
+      assert.deepEqual(errors, [], 'Unexpected browser runtime errors');
+      await context.close();
+    }
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });
