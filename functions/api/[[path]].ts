@@ -469,7 +469,7 @@ function expertPrompt(untrustedInput: unknown, deep: boolean) {
     `Latest user message: ${(input.question || 'What should I do next?').slice(0, deep ? 1000 : 500)}`,
     `Conversation so far (oldest first):\n${conversationSummary || 'First turn.'}`,
     `Mode: ${input.mode || 'STEADY'}; strategy: ${input.strategyIntent || 'none'}; scenario: ${input.selectedScenario || 'none'}; mood: ${input.mood || 'not provided'}`,
-    `Life Score (local follow-through index): ${input.score ?? 0}; balance: ${input.balance === null ? 'not measured yet' : input.balance}; open load: ${input.load ?? 0}; wins today: ${input.completedToday ?? 0}; lanes: ${(input.todayLanes || []).join(', ') || 'none'}`,
+    `Life Score (local follow-through index): ${input.score ?? 0}; balance: ${input.balance === null ? 'not measured yet; insufficient sealed-day evidence' : input.balance}; open load: ${input.load ?? 0}; wins today: ${input.completedToday ?? 0}; lanes: ${(input.todayLanes || []).join(', ') || 'none'}`,
     `Reflection: ${(input.reflection || 'none').slice(0, deep ? 500 : 180)}`,
     `Current tasks (recorded outcome, priority, lane, text):\n${taskSummary || 'none'}`,
     ...(deep ? [`Recent sealed days, newest first:\n${historySummary || 'none; this is day-one context'}`] : []),
