@@ -2060,7 +2060,7 @@ html {
 
 /* Replay: one compact timeline, with evidence and optional tools on demand. */
 .app .replay-lead { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); align-items: center; gap: 20px; }
-.app .replay-lead h2 { font-size: clamp(26px, 4.5vw, 43px); line-height: 1.12; overflow-wrap: anywhere; }
+.app .replay-lead h2 { margin: 0; font-size: clamp(26px, 4.5vw, 43px); line-height: 1.12; overflow-wrap: anywhere; }
 .app .replay-lead .journey-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .app .replay-lead .journey-stats div { min-width: 0; padding: 12px 7px; }
 .app .replay-lead .journey-stats b { font-size: clamp(21px, 4vw, 28px); overflow-wrap: anywhere; }
@@ -2085,7 +2085,7 @@ html {
 .app .replay-record-disclosure .replay-reflection { margin-top: 12px; overflow-wrap: anywhere; }
 .app .replay-more { width: 100%; min-height: 44px; }
 .app .replay-next-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(139,191,203,.15); }
-.app .replay-next-action p { margin: 5px 0 0; }
+.app .replay-next-action > button { flex: 1 1 160px; min-height: 44px; }
 .app .replay-module { display: block; min-width: 0; border-radius: 22px; padding: 14px 20px; }
 .app .replay-module > summary { padding: 4px 0; }
 .app .replay-module > summary > span { display: grid; gap: 5px; min-width: 0; }
