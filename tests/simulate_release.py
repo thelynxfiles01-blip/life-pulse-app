@@ -250,7 +250,7 @@ def main():
     icon_import = re.search(r"import\s*\{([^}]+)\}\s*from ['\"]lucide-react['\"]", LANDING, re.S)
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
-    check("Do what matters. <span>Feel the progress. Become who you meant to be.</span>" in LANDING
+    check("Do what matters. <span>Feel the progress.</span>" in LANDING
           and "Imagine closing one important loop" in LANDING
           and "monthlyPrice" in LANDING and "Make my first move" in LANDING,
           "hero leads with immediate felt progress and future-self identity before evidence-based protection")
@@ -577,7 +577,7 @@ def main():
     check("outcome: task.outcome" in APP and "conversationSummary" in API and "slice(0, 30)" in API,
           "Expert context distinguishes task outcomes and supports up to 30 sealed days for Deep Expert")
     check("daily-hub-pulse" in DAILY_HUB
-          and "Tap for a quick reset, or scroll straight to your first move." in DAILY_HUB
+          and "Tap for a quick reset, or start your own move below." in DAILY_HUB
           and "Reveal an optional Pulse moment" in DAILY_HUB
           and "daily-hub-lanes" not in DAILY_HUB
           and 'id="today-plan"' in APP and "premium-open-loop" in APP
