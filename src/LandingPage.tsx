@@ -239,8 +239,8 @@ export default function LandingPage() {
         <section className="lp-hero lp-wrap">
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
-            <h1>Do what matters. <span>Feel the progress. Become who you meant to be.</span></h1>
-            <p className="lp-hero-lede">Imagine closing one important loop and feeling the weight lift. Find your next move, earn real progress, and build a future you recognise.</p>
+            <h1>Do what matters. <span>Feel the progress.</span></h1>
+            <p className="lp-hero-lede">Imagine closing one important loop and feeling the weight lift. Build a future you recognise, one real move at a time.</p>
             <div className="lp-hero-actions">
               <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>{resetCompletedAt ? 'Continue my progress' : 'Make my first move'} <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
