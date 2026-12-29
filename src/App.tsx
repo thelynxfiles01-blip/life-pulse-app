@@ -1154,7 +1154,7 @@ export default function App() {
   const [expertTurns, setExpertTurns] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
   const [decisionReadSource, setDecisionReadSource] = useState<'ai' | 'calculated' | 'local' | null>(null);
   const [decisionRoomDraft, setDecisionRoomDraft] = useState('');
-  const [decisionFailure, setDecisionFailure] = useState<{ kind: 'availability' | 'limit' | 'access'; text: string } | null>(null);
+  const [decisionFailure, setDecisionFailure] = useState<{ kind: 'availability' | 'limit' | 'access' | 'quality'; text: string } | null>(null);
   const [aiUnavailable, setAiUnavailable] = useState(false);
   const [keepDecisionAfterCheckout, setKeepDecisionAfterCheckout] = useState(false);
   const [restoredDecision, setRestoredDecision] = useState(false);
@@ -2277,7 +2277,12 @@ export default function App() {
       if (requestEpoch !== privateStateEpochRef.current) return;
       setDecisionReadSource('local');
       if (!premiumActive) void trackMetric('decision_preview_unavailable');
-      const fallback = !premiumActive && !asked.toLowerCase().includes('pattern') && !asked.toLowerCase().includes('score')
+      const failure = cause as { status?: number; message?: string };
+      const failureMessage = (failure.message || '').toLowerCase();
+      const qualityFailure = failure.status === 422 || failureMessage.includes('calculation did not pass');
+      const fallback = qualityFailure
+        ? 'Life Pulse withheld an answer because an explicit calculation did not add up. Your original question is preserved. If possible, label each option and give the exact quantities before retrying; no unverified recommendation has been saved.'
+        : !premiumActive && !asked.toLowerCase().includes('pattern') && !asked.toLowerCase().includes('score')
         ? 'AI reasoning is temporarily unavailable. Here is a simple decision worksheet you can use meanwhile: name your two options, identify the one constraint neither option can violate, compare the costs of each, and choose a small reversible step to learn more. This is a general method, not an AI recommendation about your question.'
         : asked.toLowerCase().includes('pattern')
         ? premiumActive
@@ -2297,12 +2302,13 @@ export default function App() {
       // Do not feed a local worksheet back to the provider as a successful AI turn.
       setExpertDraft(asked);
       setDecisionRoomDraft(asked);
-      const failure = cause as { status?: number; message?: string };
-      const failureMessage = (failure.message || '').toLowerCase();
-      const kind = failure.status === 429 || failureMessage.includes('daily ai limit') || failureMessage.includes('monthly ai') ? 'limit' : failure.status === 401 || failure.status === 403 ? 'access' : 'availability';
+      const kind = qualityFailure ? 'quality' : failure.status === 429 || failureMessage.includes('daily ai limit') || failureMessage.includes('monthly ai') ? 'limit' : failure.status === 401 || failure.status === 403 ? 'access' : 'availability';
       setDecisionFailure({ kind, text: fallback });
       if (kind === 'availability') setAiUnavailable(true);
-      if (kind === 'limit') {
+      if (kind === 'quality') {
+        void refreshAIUsage();
+        setToast('A calculation failed verification. Your decision is preserved, not replaced with an unverified answer.');
+      } else if (kind === 'limit') {
         void refreshAIUsage();
         setToast('AI usage limit reached. Your saved plan and local evidence still work; AI access resets or resumes when the configured limit allows.');
       } else if (kind === 'access') {
@@ -5405,7 +5411,7 @@ export default function App() {
                   {expertLoading && <article className="premium-chat-turn assistant"><strong>LIFE PULSE</strong><p>Thinking through your follow-up and the context you already shared…</p></article>}
                 </div>
               )}
-              {decisionFailure && <div className="decision-local-fallback" role="status"><strong>{decisionFailure.kind === 'limit' ? 'AI usage limit reached' : decisionFailure.kind === 'access' ? 'Account access needs attention' : 'The AI response is temporarily unavailable'}</strong><p>{decisionFailure.text}</p><small>Your question is kept above. This is a local worksheet, not an AI answer.</small></div>}
+              {decisionFailure && <div className="decision-local-fallback" role="status"><strong>{decisionFailure.kind === 'limit' ? 'AI usage limit reached' : decisionFailure.kind === 'access' ? 'Account access needs attention' : decisionFailure.kind === 'quality' ? 'The answer did not pass an accuracy check' : 'The AI response is temporarily unavailable'}</strong><p>{decisionFailure.text}</p><small>Your question is kept above. This is a local worksheet, not an AI answer.</small></div>}
               {selectedExpertMove && !sealedToday && <div className="decision-next-step"><strong>Put the recommendation to work.</strong><p>{selectedExpertMove}</p><button className="primary" type="button" onClick={useExpertMove}>Use as my next move</button><small>Editable draft only. No XP is awarded until you complete and record the move.</small></div>}
               {expertTurns.length > 0 && !premiumActive && !decisionFailure && (
                 <>
