@@ -254,9 +254,10 @@ def main():
     check("Do what matters. <span>Feel the progress.</span>" in LANDING
           and "Get one thing off your mind" in LANDING
           and "monthlyPrice" in LANDING and "Find my first move" in LANDING
-          and LANDING.count("resetCompletedAt ? '/app' : '#pulse-moment'") == 2,
+          and "resetCompletedAt ? '/app' : '#pulse-moment'" in LANDING
+          and LANDING.count('href={entryHref}') == 2,
           "hero leads with immediate felt progress and future-self identity before evidence-based protection")
-    check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium{monthlyPricingReady" in LANDING,
+    check("Try Expert free" in LANDING and "'/app?tab=premium'" in LANDING and "monthlyPrice" in LANDING and "Explore Premium{monthlyPricingReady" in LANDING,
           "day-one Premium entry point is visible from the first screen and its live regional price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
           "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
@@ -541,8 +542,13 @@ def main():
     check("no streak threat" in POSITIONING.lower() and "willingness-to-pay evidence" in POSITIONING,
           "product thesis separates the positioning hypothesis from proven demand")
 
-    check("pulse-moment" in LANDING and "revealPulse" in LANDING and "Turn this into my next move" in LANDING,
+    check("pulse-moment" in LANDING and "revealPulse" in LANDING and "Try my 5-minute move" in LANDING and "Make my own reset" in LANDING,
           "landing has a relief-first interactive Pulse Moment that hands off to a practical action")
+    check(all(entry in LANDING for entry in ["campaignEntries", "readCampaignEntry", "starterMoves", "startPulseMove", "Object.prototype.hasOwnProperty.call(campaignEntries, entry)"])
+          and "entryHref" in LANDING and "entryLabel" in LANDING,
+          "explicit campaign links match video promises without inferring emotion or collecting private text")
+    check("premium-price-jump" in APP and "Try a free decision read" in APP and "Retry decision read" in APP and "setDecisionRoomDraft(asked)" in APP,
+          "high-intent visitors can see prices directly; first seal offers an optional concrete decision and provider outage preserves the question")
     check("life-pulse-landing-progress-v1" in LANDING and "completedAt: resetCompletedAt" in LANDING and "setResetCompletedAt(completedAt)" in LANDING,
           "landing preserves recovery choices and completed-first-visit state without saving private free text")
     check("!resetCompletedAt && <div className=\"lp-reset-layout\"" in LANDING and "lp-reset-returning-card" in LANDING and "lp-how-it-works" in LANDING,
