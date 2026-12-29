@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readDecisionTimeBudget, describeDecisionTimeBudget } from '../.test-build/decisionTimeBudget.js';
+const read=readDecisionTimeBudget;
+const conflict=read('I have 90 minutes tonight. A client proposal needs 60 minutes and a test needs 45 minutes. What should I do?');
+assert.deepEqual(conflict,{available:90,first:60,second:45,required:105,shortfall:15});
+assert.match(describeDecisionTimeBudget(conflict),/105 minutes.*90 available.*15-minute shortfall/);
+assert.equal(read('I have 120 minutes. A report takes 45 minutes and a lesson requires 50 minutes.').shortfall,0);
+assert.equal(read('I have 90 minutes. A report needs 45 minutes or a lesson needs 50 minutes.'),null);
+assert.equal(read('I have 90 minutes. A report needs about 45 minutes and a lesson needs 50 minutes.'),null);
+assert.equal(read('I have 90 minutes. A report needs 45 minutes and a lesson needs 50 minutes and a walk takes 10 minutes.'),null);
+assert.equal(read('I have 90 minutes. A report needs 45 minutes.'),null);
+assert.equal(read('What is the best decision for my career?'),null);
+console.log('PASS local decision time budget, ambiguous input rejection and conditional arithmetic');

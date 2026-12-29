@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { api } from './lib/api';
 import { retainDecisionForCheckout, restoreCheckoutDecision, clearCheckoutDecision, decisionNextMove } from './decisionContinuity';
 import { formatPremiumPrice, isPremiumPriceReady, usePremiumPricing } from './premiumPricing';
+import { readDecisionTimeBudget, describeDecisionTimeBudget } from './decisionTimeBudget';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
 import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
 import { calculateContinuity } from './continuity';
@@ -2312,6 +2313,7 @@ export default function App() {
     }
   };
 
+  const localDecisionBudget = readDecisionTimeBudget(decisionRoomDraft);
   const selectedExpertMove = premiumActive && decisionReadSource === 'ai' && !expertLoading && !decisionFailure ? decisionNextMove(expertTurns[expertTurns.length - 1]?.content || '') : null;
   const useExpertMove = () => {
     if (!selectedExpertMove || sealedToday) return;
@@ -5355,6 +5357,7 @@ export default function App() {
               <form className="premium-decision-form" onSubmit={event => { event.preventDefault(); void askExpert(decisionRoomDraft); }}>
                 <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
                 <textarea id="life-pulse-decision-room-input" rows={3} maxLength={premiumActive ? 1000 : 500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes, a deadline tomorrow and another priority. What should I protect first?'} />
+                {localDecisionBudget && <p className="decision-resume-note" role="status"><b>Built-in time check:</b> {describeDecisionTimeBudget(localDecisionBudget)} {localDecisionBudget.shortfall > 0 ? 'Both full tasks cannot fit without changing the plan.' : 'You can ask for a deeper trade-off review if you need it.'}</p>}
                 <div className="premium-decision-actions">
                   <button className="primary" type="submit" disabled={!decisionRoomDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through the decision…' : decisionReadSource === 'local' ? 'Retry decision read' : expertTurns.length ? 'Ask a follow-up' : premiumActive ? 'Ask Deep Expert' : 'Get my free decision read'}</button>
                   {!premiumActive && <span>Free · no account required for this current-decision read</span>}
