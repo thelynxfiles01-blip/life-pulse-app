@@ -2057,3 +2057,57 @@ html {
   .app .tasks .task-copy-footer .delete-button { min-width: 44px; min-height: 44px; }
   .app .reward-flash { left: 50%; right: auto; max-width: calc(100vw - 24px); }
 }
+
+/* Replay: one compact timeline, with evidence and optional tools on demand. */
+.app .replay-lead { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); align-items: center; gap: 20px; }
+.app .replay-lead h2 { font-size: clamp(26px, 4.5vw, 43px); line-height: 1.12; overflow-wrap: anywhere; }
+.app .replay-lead .journey-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.app .replay-lead .journey-stats div { min-width: 0; padding: 12px 7px; }
+.app .replay-lead .journey-stats b { font-size: clamp(21px, 4vw, 28px); overflow-wrap: anywhere; }
+.app .replay-lead .journey-stats span { color: #a5b6c2; font-size: 10px; letter-spacing: .025em; }
+.app .replay-filter-disclosure, .app .replay-record-disclosure { min-width: 0; }
+.app .replay-filter-disclosure { margin: 15px 0 0; padding: 12px 14px; border: 1px solid rgba(139,191,203,.18); border-radius: 14px; }
+.app .replay-filter-disclosure > small { display: block; margin-top: 10px; color: #a3b8c2; line-height: 1.5; }
+.app .replay-record-disclosure { grid-column: 1 / -1; border-top: 1px solid rgba(139,191,203,.12); padding-top: 8px; }
+.app .replay-record-disclosure > small { display: block; color: #a3b8c2; margin: 9px 0; overflow-wrap: anywhere; }
+.app .replay-filter-disclosure summary, .app .replay-record-disclosure summary, .app .replay-module > summary { min-height: 44px; cursor: pointer; color: #dceaf0; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; }
+.app .replay-filter-disclosure summary::-webkit-details-marker, .app .replay-record-disclosure summary::-webkit-details-marker, .app .replay-module > summary::-webkit-details-marker { display: none; }
+.app .replay-filter-disclosure summary::after, .app .replay-record-disclosure summary::after, .app .replay-module > summary::after { content: '+'; flex: 0 0 auto; color: #61e3c0; font-size: 22px; line-height: 1; }
+.app .replay-filter-disclosure[open] summary::after, .app .replay-record-disclosure[open] summary::after, .app .replay-module[open] > summary::after { content: '−'; }
+.app .replay-filter-disclosure summary:focus-visible, .app .replay-record-disclosure summary:focus-visible, .app .replay-module > summary:focus-visible { outline: 2px solid #79e5c7; outline-offset: 4px; border-radius: 8px; }
+.app .replay-filters { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.app .replay-filters label, .app .replay-filters input, .app .replay-filters select { min-width: 0; width: 100%; box-sizing: border-box; }
+.app .replay-filters select, .app .replay-filters input { min-height: 44px; }
+.app .replay-list { gap: 12px; }
+.app .replay-card { min-width: 0; }
+.app .replay-date small { display: block; margin-top: 6px; color: #a5b6c2; overflow-wrap: anywhere; }
+.app .replay-record-disclosure .replay-missions { margin: 12px 0; }
+.app .replay-record-disclosure .replay-reflection { margin-top: 12px; overflow-wrap: anywhere; }
+.app .replay-more { width: 100%; min-height: 44px; }
+.app .replay-next-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(139,191,203,.15); }
+.app .replay-next-action p { margin: 5px 0 0; }
+.app .replay-module { display: block; min-width: 0; border-radius: 22px; padding: 14px 20px; }
+.app .replay-module > summary { padding: 4px 0; }
+.app .replay-module > summary > span { display: grid; gap: 5px; min-width: 0; }
+.app .replay-module > summary strong { font-size: 17px; line-height: 1.25; }
+.app .replay-module > summary small { color: #a3b8c2; font-weight: 500; line-height: 1.4; }
+.app .replay-module[open] > summary { margin-bottom: 14px; }
+.app .replay-module > .panel { box-shadow: none; margin: 12px 0 0; min-width: 0; }
+.app .replay-empty .primary { margin-top: 14px; min-height: 44px; }
+.legal-footer-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; font-size: 12px; letter-spacing: normal; text-transform: none; }
+.legal-footer-links a { color: #a9c2cb; text-decoration: underline; text-underline-offset: 3px; padding-block: 8px; }
+.app footer { flex-wrap: wrap; }
+.app footer .legal-footer-links, .lp-footer .legal-footer-links { flex-basis: 100%; }
+@media (max-width: 700px) {
+  .app .replay-lead { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  .app .replay-module { padding: 13px 15px; }
+  .app .replay-module > .panel { padding: 12px 0; border: 0; background: transparent; border-radius: 0; }
+  .app .replay-card { grid-template-columns: minmax(0, 1fr) auto; padding: 14px; gap: 10px; }
+  .app .replay-filter-disclosure { padding: 10px 12px; }
+  .app .replay-next-action > button { width: 100%; }
+  .app .replay-record-disclosure summary { min-height: 40px; }
+}
+@media (max-width: 360px) {
+  .app .replay-filters { grid-template-columns: minmax(0,1fr); }
+  .app .replay-module > .panel { padding: 10px 0; }
+}
