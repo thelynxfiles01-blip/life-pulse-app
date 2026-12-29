@@ -2031,3 +2031,29 @@ html {
   .app .daily-deep-details { padding-block: 6px; }
   .app .daily-hub-compact .daily-hub-pulse p { font-size: 13px !important; line-height: 1.45; }
 }
+
+/* Compact outcome cards and a receipt that reads naturally on a narrow phone. */
+.app .plan-panel > .seal-action { margin: 10px 0 12px; }
+.app .first-win-voice-control select { background: #0c1c2a; color: #e0f6ee; border: 1px solid rgba(148, 222, 204, .25); }
+.app .reward-flash { transform: translateX(-50%); }
+@media (max-width: 760px) {
+  .app .plan-panel > .seal-action { width: 100%; min-height: 48px; }
+  .app .first-win-receipt { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 10px; align-items: start; }
+  .app .first-win-receipt > div:last-child { display: contents; }
+  .app .first-win-receipt .first-win-icon { grid-column: 1; grid-row: 1 / 3; }
+  .app .first-win-receipt > div:last-child > .micro, .app .first-win-receipt > div:last-child > h3 { grid-column: 2; margin: 0; }
+  .app .first-win-receipt > div:last-child > p, .app .first-win-receipt > div:last-child > strong, .app .first-win-receipt > div:last-child > label { grid-column: 1 / -1; margin: 3px 0 0; }
+  .app .first-win-receipt > div:last-child > label { justify-content: space-between; }
+  .app .tasks .task { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; padding: 14px; }
+  .app .tasks .task-copy { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+  .app .tasks .task-copy strong { overflow-wrap: anywhere; font-size: 15px; line-height: 1.45; }
+  .app .tasks .task-copy span, .app .tasks .task-time-evidence { overflow-wrap: anywhere; }
+  .app .tasks .outcome-button { grid-row: 2; width: 100%; min-width: 0; min-height: 48px; display: flex; flex-direction: row; gap: 7px; justify-content: center; border-radius: 12px; }
+  .app .tasks .outcome-missed { grid-column: 1; }
+  .app .tasks .outcome-did { grid-column: 2; }
+  .app .tasks .task.done .outcome-button:disabled, .app .tasks .task.missed .outcome-button:disabled { display: none; }
+  .app .tasks .task.done .task-copy strong::after { content: none; }
+  .app .tasks .task.done .task-copy strong { color: #c4f0e1; text-decoration: none; }
+  .app .tasks .task-copy-footer .delete-button { min-width: 44px; min-height: 44px; }
+  .app .reward-flash { left: 50%; right: auto; max-width: calc(100vw - 24px); }
+}
