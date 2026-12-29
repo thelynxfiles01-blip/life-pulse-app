@@ -62,8 +62,8 @@ async function decline(page) {
       const input = page.getByRole('textbox', { name: 'Your next real move' });
       await input.waitFor();
       const position = await input.evaluate(el => el.getBoundingClientRect().top + scrollY);
-      assert.ok(position < height + 220, 'First input is too far down the mobile page: ' + position + ' at ' + width);
       await measure(page, width, 'first-use', ['.top-actions', '#mission-first-input', '.mission-add-button', '.first-use-score-stack .donut-score', '.first-use-score-stack .balance-donut']);
+      assert.ok(position < height + 120, 'First input is too far down the mobile page: ' + position + ' at ' + width);
       if (width !== 390) await input.fill('Draft a project outline');
       assert.ok((await input.inputValue()).length > 0, 'First-use input must hold a real move');
       await page.getByRole('button', { name: 'Save my move', exact: true }).click();
