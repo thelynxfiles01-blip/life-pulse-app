@@ -122,4 +122,21 @@ const premiumCompletionInsight = recordedCompletionInsight(recentCompletion, tru
 assert.match(premiumCompletionInsight, /5 of 9 recorded moves/);
 assert.match(premiumCompletionInsight, /five-minute first step/);
 
+
+const preferredTasks = [
+  {id:'reliable',text:'Finish one report',area:'Work',priority:'high',outcome:'pending'},
+  {id:'stretch',text:'Practice a lesson',area:'Learning',priority:'medium',outcome:'pending'},
+  {id:'relationship',text:'Make a call',area:'Relationships',priority:'medium',outcome:'pending'},
+];
+const stabilizeExperiment = buildWeeklyStrategy(preferredTasks, [], [], 'Stabilize');
+assert.equal(stabilizeExperiment.strategy,'Stabilize');
+assert.equal(stabilizeExperiment.selectedTasks.length,1);
+assert.equal(stabilizeExperiment.selectedTasks[0].id,'reliable');
+const deliberateRebalance = buildWeeklyStrategy(preferredTasks,[],[],'Rebalance');
+assert.equal(deliberateRebalance.strategy,'Rebalance');
+assert.equal(deliberateRebalance.missingAreas.length,0);
+const noFiction = buildWeeklyStrategy([],[],[],'Accelerate');
+assert.equal(noFiction.strategy,'Accelerate');
+assert.deepEqual(noFiction.selectedTasks,[]);
+
 console.log('PASS  evidence-based Balance, weekly strategy, local-time boundaries and DST');

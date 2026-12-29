@@ -3,6 +3,7 @@ import { api } from './lib/api';
 import { retainDecisionForCheckout, restoreCheckoutDecision, clearCheckoutDecision, decisionNextMove } from './decisionContinuity';
 import { formatPremiumPrice, isPremiumPriceReady, usePremiumPricing } from './premiumPricing';
 import { readDecisionTimeBudget, describeDecisionTimeBudget } from './decisionTimeBudget';
+import { builtInTimeEvidence } from './decisionEvidence';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
 import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
 import { calculateContinuity } from './continuity';
@@ -1151,7 +1152,7 @@ export default function App() {
   const [expertLoading, setExpertLoading] = useState(false);
   const [expertDraft, setExpertDraft] = useState('');
   const [expertTurns, setExpertTurns] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
-  const [decisionReadSource, setDecisionReadSource] = useState<'ai' | 'local' | null>(null);
+  const [decisionReadSource, setDecisionReadSource] = useState<'ai' | 'calculated' | 'local' | null>(null);
   const [decisionRoomDraft, setDecisionRoomDraft] = useState('');
   const [decisionFailure, setDecisionFailure] = useState<{ kind: 'availability' | 'limit' | 'access'; text: string } | null>(null);
   const [aiUnavailable, setAiUnavailable] = useState(false);
@@ -2261,7 +2262,8 @@ export default function App() {
       if (requestEpoch !== privateStateEpochRef.current) return;
       const providerAdvice = response.data?.advice;
       if (typeof providerAdvice !== 'string' || !providerAdvice.trim()) throw new Error('The decision service returned no answer.');
-      setDecisionReadSource('ai');
+      const builtInRead = response.data?.source === 'built-in';
+      setDecisionReadSource(builtInRead ? 'calculated' : 'ai');
       setDecisionFailure(null);
       setAiUnavailable(false);
       void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
@@ -2270,7 +2272,7 @@ export default function App() {
       setExpertDraft('');
       setDecisionRoomDraft('');
       void refreshAIUsage();
-      setToast(premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
+      setToast(builtInRead ? 'Life Pulse resolved this using its built-in evidence check.' : premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
     } catch (cause) {
       if (requestEpoch !== privateStateEpochRef.current) return;
       setDecisionReadSource('local');
@@ -2314,7 +2316,8 @@ export default function App() {
   };
 
   const localDecisionBudget = readDecisionTimeBudget(decisionRoomDraft);
-  const selectedExpertMove = premiumActive && decisionReadSource === 'ai' && !expertLoading && !decisionFailure ? decisionNextMove(expertTurns[expertTurns.length - 1]?.content || '') : null;
+  const localDecisionEvidence = localDecisionBudget ? describeDecisionTimeBudget(localDecisionBudget) : builtInTimeEvidence(decisionRoomDraft);
+  const selectedExpertMove = premiumActive && (decisionReadSource === 'ai' || decisionReadSource === 'calculated') && !expertLoading && !decisionFailure ? decisionNextMove(expertTurns[expertTurns.length - 1]?.content || '') : null;
   const useExpertMove = () => {
     if (!selectedExpertMove || sealedToday) return;
     if (draft.trim()) { setToast('Your existing draft is safe. Save or clear it before bringing this recommendation into Today.'); return; }
@@ -2608,7 +2611,12 @@ export default function App() {
       setToast('Your seven-day strategy is active and cannot be replaced yet. It remains in place until its original expiry.');
       return;
     }
-    const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
+    const result = buildWeeklyStrategy(tasks, carryoverTasks, history, strategyIntent || undefined);
+    if (!result.selectedTasks.length) {
+      setWeekPlan(weeklyPlanFromEvidence(result));
+      setToast('Add one real open commitment before starting a seven-day strategy. No plan was locked.');
+      return;
+    }
     if (weekPlanWindow) {
       setWeeklyPlanHistory(current => [
         weekPlanWindow,
@@ -3440,12 +3448,21 @@ export default function App() {
       setToast('Your current seven-day plan is locked until its original expiry. You can keep today flexible without resetting the strategy.');
       return;
     }
-    const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
+    const now = new Date();
+    const result = buildWeeklyStrategy(tasks, carryoverTasks, history, selectedScenario);
     setStrategyIntent(selectedScenario);
     setWeekPlan(weeklyPlanFromEvidence(result));
     haptic(16);
-    setToast(`${selectedScenario} focus is set. Weekly actions still come from your recorded tasks.`);
-    setTab('today');
+    if (!result.selectedTasks.length) {
+      setToast(`${selectedScenario} direction saved. Add a real open commitment to start the seven-day experiment; nothing has been locked.`);
+      return;
+    }
+    if (weekPlanWindow) {
+      setWeeklyPlanHistory(current => [weekPlanWindow, ...current.filter(item => item.id !== weekPlanWindow.id)].slice(0, 30));
+    }
+    const allocations = createWeeklyPlanAllocations(clockSnapshot.date, result.selectedTasks, localTimezone);
+    setWeekPlanWindow(createWeeklyPlanWindow(uid(), now, clockSnapshot.date, localTimezone, 2, allocations));
+    setToast(`${selectedScenario} is active for seven days. Review your linked commitments in Weekly Strategy.`);
   };
 
   const continuity = calculateContinuity(history);
@@ -5045,7 +5062,7 @@ export default function App() {
             )}
 
             {(history.length >= 3 || activeWeeklyPlan || weekPlan.length > 0) && (
-            <details className="glass replay-module"><summary><span><strong>Weekly Strategy</strong><small>{activeWeeklyPlan ? weeklyPlanRemainingText : 'Choose priorities for seven days'}</small></span></summary>
+            <details id="weekly-strategy-module" className="glass replay-module"><summary><span><strong>Weekly Strategy</strong><small>{activeWeeklyPlan ? weeklyPlanRemainingText : 'Choose priorities for seven days'}</small></span></summary>
             <section className="glass panel">
               <div className="eyebrow">WEEKLY STRATEGY</div>
               <div className="section-head">
@@ -5235,7 +5252,7 @@ export default function App() {
                   <p>
                     {premiumActive
                       ? strategyIntent === selectedScenario
-                        ? 'Active across Today, Weekly Strategy and Deep Expert.'
+                        ? activeWeeklyPlan ? 'Your seven-day experiment is active. Deep Expert can use this direction.' : 'Direction saved. Add a real open commitment before starting a seven-day experiment.'
                         : 'Apply it when this is the direction you actually want the Engine to use.'
                       : 'Preview only in Free. Premium can apply the strategy.'}
                   </p>
@@ -5244,6 +5261,14 @@ export default function App() {
                   <Target size={17} /> {premiumActive ? 'Apply this strategy' : 'Unlock & apply'}
                 </button>
               </div>
+              {premiumActive && strategyIntent === selectedScenario && (activeWeeklyPlan ? (
+                <button className="secondary" onClick={() => {
+                  const weekly = document.getElementById('weekly-strategy-module') as HTMLDetailsElement | null;
+                  if (weekly) { weekly.open = true; weekly.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+                }}>Review seven-day experiment</button>
+              ) : (
+                <button className="secondary" onClick={() => setTab('today')}>Add a real commitment</button>
+              ))}
             </section>
             </details>
             )}
@@ -5334,7 +5359,7 @@ export default function App() {
                 <div>
                   <div className="eyebrow">TRANSPARENT AI ALLOWANCE</div>
                   <h3>Your daily reasoning allowance</h3>
-                  <p>Requests are limited to protect reliability and keep AI spending within the app budget.</p>
+                  <p>AI-assisted requests are limited to protect reliability. Built-in evidence checks do not use this allowance.</p>
                 </div>
                 <div className="ai-usage-numbers">
                   <strong>{aiUsage.daily.used}<span> / {aiUsage.daily.limit}</span></strong>
@@ -5357,7 +5382,7 @@ export default function App() {
               <form className="premium-decision-form" onSubmit={event => { event.preventDefault(); void askExpert(decisionRoomDraft); }}>
                 <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
                 <textarea id="life-pulse-decision-room-input" rows={3} maxLength={premiumActive ? 1000 : 500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes, a deadline tomorrow and another priority. What should I protect first?'} />
-                {localDecisionBudget && <p className="decision-resume-note" role="status"><b>Built-in time check:</b> {describeDecisionTimeBudget(localDecisionBudget)} {localDecisionBudget.shortfall > 0 ? 'Both full tasks cannot fit without changing the plan.' : 'You can ask for a deeper trade-off review if you need it.'}</p>}
+                {localDecisionEvidence && <p className="decision-resume-note" role="status"><b>Built-in time check:</b> {localDecisionEvidence} {localDecisionEvidence.includes('shortfall') ? 'All full tasks cannot fit without changing the plan.' : 'You can ask for a deeper trade-off review if you need it.'}</p>}
                 <div className="premium-decision-actions">
                   <button className="primary" type="submit" disabled={!decisionRoomDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through the decision…' : decisionReadSource === 'local' ? 'Retry decision read' : expertTurns.length ? 'Ask a follow-up' : premiumActive ? 'Ask Deep Expert' : 'Get my free decision read'}</button>
                   {!premiumActive && <span>Free · no account required for this current-decision read</span>}

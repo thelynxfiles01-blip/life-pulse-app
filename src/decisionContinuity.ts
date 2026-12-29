@@ -26,13 +26,17 @@ export function restoreCheckoutDecision(userId: string, store: StorageLike | nul
       ? value.question.trim().slice(0, 1000) || null : null;
   } catch { return null; }
 }
-// Only transfer an explicit provider action, never an entire answer, a fallback,
+// Only transfer an explicit expert action, never an entire answer, a fallback,
 // or an inference. The user still confirms and edits it in Today before saving.
 export function decisionNextMove(content: string): string | null {
-  for (const line of content.split(/\r?\n/)) {
-    const cleaned = line.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '');
-    const match = cleaned.match(/^NEXT MOVE\s*:\s*(.+)$/i);
-    if (match && match[1].trim().length >= 5) return match[1].trim().slice(0, 300);
+  const lines = content.split(/\r?\n/).map(line => line.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*/g, ''));
+  for (let i = 0; i < lines.length; i++) {
+    const inline = lines[i].match(/^NEXT MOVE\s*:\s*(.+)$/i);
+    if (inline && inline[1].trim().length >= 5) return inline[1].trim().slice(0, 300);
+    if (/^NEXT MOVE\s*:?\s*$/i.test(lines[i])) {
+      const next = lines.slice(i + 1).find(line => line !== '') || '';
+      if (next.length >= 5 && !/^(?:MY READ|TRADE[-‑– ]OFF|CHECKPOINT|WHAT WOULD CHANGE IT|WHY)\b/i.test(next)) return next.replace(/^[-*]\s+/, '').slice(0, 300);
+    }
   }
   return null;
 }

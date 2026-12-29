@@ -22,7 +22,7 @@
     "test:pulse": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/pulseEngine.ts && node tests/pulseEngine.test.mjs",
     "test:syntax": "node tests/check_ts_syntax.cjs",
     "test:handoff": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/quickResetHandoff.ts && node tests/quickResetHandoff.test.mjs",
-    "test:decision": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/decisionContinuity.ts src/decisionTimeBudget.ts && node tests/decisionContinuity.test.mjs && node tests/decisionTimeBudget.test.mjs"
+    "test:decision": "tsc --target ES2020 --module ES2020 --moduleResolution node --outDir .test-build src/decisionContinuity.ts src/decisionTimeBudget.ts src/decisionEvidence.ts && node tests/decisionContinuity.test.mjs && node tests/decisionTimeBudget.test.mjs && node tests/decisionEvidence.test.mjs"
   },
   "dependencies": {
     "firebase": "^11.10.0",
