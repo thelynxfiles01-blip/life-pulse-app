@@ -4,6 +4,9 @@ import {
   buildDottedTrend,
   buildPulseLearningProfile,
   calculatePulseImpact,
+  applyPulseImpact,
+  matchesReplayDay,
+  matchesReplayMission,
   describeSelfAssessment,
   explainLifeBalance,
   explainLifeScore,
@@ -27,6 +30,37 @@ assert.ok(calculatePulseImpact(did, false, []) > 0, 'verified completion moves t
 assert.ok(calculatePulseImpact(missed, false, []) < 0, 'a recorded missed high-priority move can lower the Life Score');
 assert.equal(calculatePulseImpact([{ ...did[0], outcome: 'pending' }], false, []), 0, 'intentions do not move the score');
 assert.equal(calculatePulseImpact([], false, []), 0);
+assert.equal(calculatePulseImpact(did, false, []), 1, 'one completion earns exactly one point');
+assert.equal(calculatePulseImpact(missed, false, []), -3, 'an explicit high priority miss costs three points');
+assert.equal(calculatePulseImpact([{ ...missed[0], priority: 'low' }], false, []), -1);
+assert.equal(calculatePulseImpact([{ ...missed[0], priority: 'medium' }], false, []), -2);
+assert.equal(calculatePulseImpact([...did, {...did[0], outcome: 'pending'}], false, []), 1, 'pending tasks do not alter recorded outcomes');
+assert.equal(calculatePulseImpact(Array.from({length: 50},(_,i)=>({...did[0],id:String(i)})), true, []), 2, 'task volume cannot inflate a new day');
+assert.equal(calculatePulseImpact([{...did[0],id:'same'},{...did[0],id:'same'}], false, []), 1, 'duplicate IDs cannot inflate progress');
+assert.equal(calculatePulseImpact(Array.from({length: 15},(_,i)=>({...missed[0],id:String(i)})), false, []), -6, 'real multiple misses are bounded');
+const sustained = ['2026-12-23','2026-12-24','2026-12-25'].map(date => ({date, completed:2, total:2}));
+assert.equal(calculatePulseImpact([did[0], {...did[0], text:'Second real win'}], false, sustained),3, 'three points require sustained separate-day evidence');
+assert.equal(calculatePulseImpact([did[0], {...did[0], text:'Second real win'}], false, [sustained[0],sustained[0],sustained[0]]),2, 'duplicate history dates are not sustained evidence');
+const threeMissed = sustained.map(day=>({...day,completed:0,scoreDelta:-6}));
+assert.equal(calculatePulseImpact(did, false, threeMissed),1,'a recovery win is not punished for earlier misses again');
+assert.equal(calculatePulseImpact([], false, threeMissed),0,'missing data never creates new loss');
+assert.deepEqual(applyPulseImpact(99,3),{nextScore:100,scoreDelta:1});
+assert.deepEqual(applyPulseImpact(2,-6),{nextScore:0,scoreDelta:-2});
+assert.deepEqual(applyPulseImpact(100,3),{nextScore:100,scoreDelta:0});
+const sample = {date:'2026-12-20',localTime:'18:21',completed:1,total:2,missed:1,areas:['Work'],missions:[
+  {text:'Submit draft',area:'Work',outcome:'did'},{text:'Walk',area:'Health',outcome:'missed'}
+]};
+const filters = {lane:'Work',outcome:'missed',date:'',time:'all'};
+assert.equal(matchesReplayDay(sample,filters),false,'work completion plus health miss is not a work miss');
+assert.equal(matchesReplayDay(sample,{...filters,lane:'Health'}),true);
+assert.equal(matchesReplayDay(sample,{...filters,outcome:'did',time:'evening'}),true);
+assert.equal(matchesReplayDay(sample,{...filters,outcome:'did',time:'morning'}),false);
+assert.equal(matchesReplayDay({...sample,localTime:'invalid'}, {...filters,outcome:'did',time:'evening'}),false);
+assert.equal(matchesReplayDay({...sample,missions:undefined},{...filters,outcome:'did'}),false,'legacy records do not claim unprovable lane+outcome');
+assert.equal(matchesReplayDay({...sample,missions:undefined},{...filters,lane:'all'}),true);
+assert.equal(matchesReplayMission(sample.missions[0], filters),false);
+assert.equal(matchesReplayMission(sample.missions[1], {...filters,lane:'Health'}),true);
+
 
 const history = [
   { date: '2026-12-20', score: 54, scoreDelta: -3, completed: 0, total: 1, missed: 1,
