@@ -2304,7 +2304,9 @@ export default function App() {
       if (requestEpoch !== privateStateEpochRef.current) return;
       setDecisionReadSource('local');
       if (!premiumActive) void trackMetric('decision_preview_unavailable');
-      const fallback = asked.toLowerCase().includes('pattern')
+      const fallback = !premiumActive && !asked.toLowerCase().includes('pattern') && !asked.toLowerCase().includes('score')
+        ? 'AI reasoning is temporarily unavailable. Here is a simple decision worksheet you can use meanwhile: name your two options, identify the one constraint neither option can violate, compare the costs of each, and choose a small reversible step to learn more. This is a general method, not an AI recommendation about your question.'
+        : asked.toLowerCase().includes('pattern')
         ? premiumActive
           ? history.length >= 3
             ? `${pattern.headline} Next: ${pattern.nextMove}`
@@ -2323,7 +2325,7 @@ export default function App() {
             : `${todayCompleted} did, ${todayMissed} missed honestly, ${pendingOutcomes} pending and ${load} open-load points give the Engine its current context.`;
       setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: fallback }].slice(-12));
       setExpertDraft('');
-      setDecisionRoomDraft('');
+      setDecisionRoomDraft(asked);
       const failure = cause as { status?: number; message?: string };
       const failureMessage = (failure.message || '').toLowerCase();
       if (failure.status === 429 || failureMessage.includes('daily ai limit') || failureMessage.includes('monthly ai')) {
@@ -5271,12 +5273,15 @@ export default function App() {
                     : 'Deep Expert weighs your real options today. As your record grows, the guidance becomes more personal.'}
                 </p>
                 {!premiumActive && (
-                  <button
-                    className="primary premium-hero-cta"
-                    onClick={() => document.getElementById('life-pulse-decision-room-input')?.focus()}
-                  >
-                    Try my decision free
-                  </button>
+                  <div className="premium-hero-entry">
+                    <button
+                      className="primary premium-hero-cta"
+                      onClick={() => document.getElementById('life-pulse-decision-room-input')?.focus()}
+                    >
+                      Try my decision free
+                    </button>
+                    <a className="premium-price-jump" href="#premium-plans">See plans &amp; pricing{monthlyPricingReady ? ` · ${monthlyPrice}/mo` : ''}</a>
+                  </div>
                 )}
                 {history.length > 0 ? (
                   <div className="premium-metrics">
@@ -5355,7 +5360,7 @@ export default function App() {
                 <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
                 <textarea id="life-pulse-decision-room-input" rows={3} maxLength={500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes and three important priorities. Which should move first, and what can wait?'} />
                 <div className="premium-decision-actions">
-                  <button className="primary" type="submit" disabled={!decisionRoomDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through the decision…' : expertTurns.length ? 'Ask a follow-up' : premiumActive ? 'Ask Deep Expert' : 'Get my free decision read'}</button>
+                  <button className="primary" type="submit" disabled={!decisionRoomDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through the decision…' : decisionReadSource === 'local' ? 'Retry decision read' : expertTurns.length ? 'Ask a follow-up' : premiumActive ? 'Ask Deep Expert' : 'Get my free decision read'}</button>
                   {!premiumActive && <span>Free · no account required for this current-decision read</span>}
                   {premiumActive && <span>Deep Expert · uses your recent sealed history where available</span>}
                 </div>
@@ -5585,9 +5590,8 @@ export default function App() {
                   <p>{sealResult.lanes.length
                     ? `You showed up in ${sealResult.lanes.length} life lane${sealResult.lanes.length === 1 ? '' : 's'} today. That is real attention recorded in ${sealResult.lanes.join(', ')}.`
                     : 'No completed lane action was recorded today. The seal still preserves an honest result, and no completion credit was invented.'}</p>
-                  <strong>Now the useful question: were the other {Math.max(0, 7 - sealResult.lanes.length)} lanes quiet because you deliberately prioritised today, or are any worth protecting next?</strong>
-                  <small>One day cannot establish a lasting pattern. Your first signal is complete; deeper comparisons become more useful as repeated evidence accumulates.</small>
-                  {!premiumActive && <button className="secondary" onClick={() => { closeSeal(); setTab('premium'); }}>See what deeper reading adds</button>}
+                  <strong>{sealResult.completed > 0 ? 'You now have a real starting point for what comes next.' : 'You can make the next move smaller. Today’s honest record is still yours.'}</strong>
+                  <small>Your next day starts with this record. Repeated evidence will make your future guidance more specific.</small>
                 </div>
               )}
               {badgeCelebration.length > 0 && <div className="seal-earned-badges"><span className="micro">MILESTONE UNLOCKED</span>{badgeCelebration.map(badge => <div className="badge-unlock-item" key={badge.id}><span>{badge.icon}</span><div><strong>{badge.name}</strong><small>{badge.description}</small></div><CheckCircle2 size={18} /></div>)}</div>}
@@ -5596,6 +5600,12 @@ export default function App() {
                 <span className="micro">TOMORROW'S HANDOFF</span>
                 <strong>{sealResult.tomorrow}</strong>
               </div>
+              {sealResult.firstSeal && !premiumActive && (
+                <div className="seal-decision-entry">
+                  <span className="micro">OPTIONAL SECOND OPINION</span>
+                  <button className="secondary" onClick={() => { if (!decisionRoomDraft.trim()) setDecisionRoomDraft('What is the most useful priority for my next day, based on the outcome I recorded?'); closeSeal(); setTab('premium'); }}>Try a free decision read</button>
+                </div>
+              )}
               {sealResult.lanes.length > 0 && (
                 <div className="seal-lanes">
                   <span className="micro">LANES TOUCHED</span>
