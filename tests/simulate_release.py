@@ -412,7 +412,9 @@ def main():
           and "You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear." in APP,
           "Today uses an evidence-gated open loop, a concrete Engine next move and honest weekly Balance coverage")
     check("A second mind for the choices that matter." in APP
-          and "Make your next difficult decision with a second mind." in APP
+          and "Premium, billed monthly" in APP and "Premium, billed annually" in APP
+          and APP.count("<b>Monthly Direction Review</b> tracks change from your own sealed history.") == 2
+          and "Renews monthly unless cancelled." in APP and "Renews annually unless cancelled." in APP
           and "<span><b>Deep Expert</b> compares your choices, constraints and opportunity costs.</span>" in APP
           and "<span><b>Strategy Lab</b> turns a recommendation into a seven-day experiment.</span>" in APP
           and "<span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span>" in APP,
