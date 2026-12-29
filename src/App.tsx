@@ -3744,7 +3744,7 @@ export default function App() {
                         ? 'Record what really happens when you return.'
                         : resetRequested && resetIntent
                           ? recoveryBrief ? 'Your next action is ready. Save it if it fits, then try it.' : 'Make the suggested move yours, then try it.'
-                          : 'One meaningful action is enough. Earn progress by doing it.'
+                          : 'Complete one real move to earn +15 XP.'
                       : 'Keep the important few visible.'}
                   </p>
                 </div>
@@ -3792,20 +3792,6 @@ export default function App() {
                 </section>
               )}
               {isFirstUse && todayMissed > 0 && !todayCompleted && <p className="first-win-neutral" role="status">You recorded what actually happened. That is useful evidence. Make the next move smaller if it helps; no XP was removed.</p>}
-              <div className="xp-onramp" aria-label="Your XP and level progress">
-                <div className="xp-onramp-top">
-                  <span>LEVEL {level}</span>
-                  <strong>{(xp % XP_PER_LEVEL).toLocaleString()} / {XP_PER_LEVEL} XP</strong>
-                </div>
-                <div className="xp-onramp-track"><i style={{ width: `${levelProgress}%` }} /></div>
-                <div className="xp-onramp-bottom">
-                  <span>{xp === 0 ? 'Your first completed mission earns +15 XP and the First Move milestone.' : 'Every completed mission adds +15 XP.'}</span>
-                  <details>
-                    <summary>How XP grows</summary>
-                    <p>Completed mission: +{XP_PER_COMPLETED_MOVE} XP. Verified challenge: +{XP_PER_CHALLENGE_COMPLETION} XP. Sealing a real day: +{XP_PER_SEALED_DAY} XP. Every {XP_PER_LEVEL} XP unlocks another level. Honest misses never remove XP.</p>
-                  </details>
-                </div>
-              </div>
 
               {!isFirstUse && pendingOutcomes > 0 && !sealedToday && (
                 <div className="honest-close-reminder">
@@ -3881,6 +3867,21 @@ export default function App() {
                   {isFirstUse ? 'Save my move' : 'Add Mission'}
                 </button>
               </div>}
+              <div className="xp-onramp" aria-label="Your XP and level progress">
+                <div className="xp-onramp-top">
+                  <span>LEVEL {level}</span>
+                  <strong>{(xp % XP_PER_LEVEL).toLocaleString()} / {XP_PER_LEVEL} XP</strong>
+                </div>
+                <div className="xp-onramp-track"><i style={{ width: `${levelProgress}%` }} /></div>
+                <div className="xp-onramp-bottom">
+                  <span>{xp === 0 ? 'Your first completed mission earns +15 XP and the First Move milestone.' : 'Every completed mission adds +15 XP.'}</span>
+                  <details>
+                    <summary>How XP grows</summary>
+                    <p>Completed mission: +{XP_PER_COMPLETED_MOVE} XP. Verified challenge: +{XP_PER_CHALLENGE_COMPLETION} XP. Sealing a real day: +{XP_PER_SEALED_DAY} XP. Every {XP_PER_LEVEL} XP unlocks another level. Honest misses never remove XP.</p>
+                  </details>
+                </div>
+              </div>
+
               {!sealedToday && <details className="mission-time-option">
                 <summary>{intendedTime ? `Intended time set · ${intendedTime}` : 'Add an intended time (optional)'}</summary>
                 <label htmlFor="mission-intended-time">A time you choose, not a calendar booking</label>
