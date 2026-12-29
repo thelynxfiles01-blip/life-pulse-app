@@ -325,7 +325,7 @@ def main():
     check("isFirstUse && !(resetRequested && resetIntent)" not in APP and "first-reset-options" not in APP,
           "Today has no manual reset-intent chooser after the optional Pulse Moment")
     check("Your first move is saved." in APP and "Your recovery move is ready." in APP
-          and "Save the move if it fits, then go try it." in APP,
+          and "Your next action is ready. Save it if it fits, then try it." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
     check("{isFirstUse ? 'Save my move' : 'Add Mission'}" in APP and "Move added · the flute means the intention is saved." in APP
           and "Complete it and record" in APP,
@@ -618,7 +618,7 @@ def main():
           "sealed-day lanes use saved evidence, and challenge rewards cannot be claimed after day lock")
     check("developmentAttribute: CHARACTER_ATTRIBUTES.find(attribute => attribute.id === item.developmentAttribute)?.id" in APP,
           "task normalization preserves recorded character-development attribution")
-    check("const dailyZinger = resetRecordedLine ||" in APP and "first-win-voice-control" in APP
+    check("const dailyZinger = (displayedTodayCompleted > 0 && displayedTodayMissed === 0 ? resetRecordedLine" in APP and "first-win-voice-control" in APP
           and "setRoastMode(normalizeRoastMode(event.target.value))" in APP and "vulnerability: hasVulnerabilitySignal" in APP,
           "first-win and daily voice use selected evidence-based personality with vulnerability protection")
     check("badgeCelebration.length > 0 && !sealResult" in APP and "seal-earned-badges" in APP,
@@ -627,6 +627,26 @@ def main():
           and "dangerouslySetInnerHTML" not in APP and "decisionReadSource === 'ai'" in APP
           and "Compare Premium plans" in APP,
           "expert formatting stays safe and a successful free AI read has a contextual upgrade path")
+
+    # Progressive disclosure keeps the essential path in natural DOM and focus order.
+    home = APP[APP.index('className="hero glass daily-return-hero"'):APP.index('className="glass panel first-use-pulse-panel"')]
+    check(home.index("daily-pleasure") < home.index("score-stack") < home.index("return-status-line")
+          < home.index("hero-decision") < home.index('id="today-plan"') < home.index("daily-deep-details"),
+          "returning Today opens with relief, earned status, a useful next action, and only then optional evidence")
+    check('displayedTodayCompleted > 0 && displayedTodayMissed === 0 ? resetRecordedLine' in APP
+          and 'daily-protection-voice' in APP and 'daily-deep-details' in APP,
+          "constructive personality feedback is not placed before the opening lift")
+    check('first-use-meter-detail' in APP and 'first-use-pulse-panel' in APP
+          and 'What these rings measure' in APP and 'daily-plan-guidance"><summary>' in APP,
+          "meter explanations and planning guidance are available without interrupting the main action")
+    check(APP.index('id="decision-room"') < APP.index('className="glass panel premium-example-preview"')
+          < APP.index('id="premium-plans"'),
+          "a real free decision read remains above optional illustrative content and transparent plans")
+    check(".app .stack, .app .grid2 { gap: 18px; }" in EXPERIENCE_CSS
+          and ".app .add-row .mission-input-shell" in EXPERIENCE_CSS
+          and "min-height: 48px" in EXPERIENCE_CSS and "font-size: 16px" in EXPERIENCE_CSS
+          and ".app .premium-plan-card .plan-points > span > span::before { content: none; }" in EXPERIENCE_CSS,
+          "mobile rhythm, full-width primary action, touch controls and single premium check marks are explicit")
 
     print("\nSIMULATION SUMMARY: all local schema/query/source-invariant checks passed.")
     print("LIMITATION: this is not live D1, Firebase, Dodo, provider, browser, build, or load testing.")
