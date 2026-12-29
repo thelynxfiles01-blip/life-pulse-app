@@ -138,6 +138,9 @@ async function decline(page) {
         });
         await page.goto(base+'/app?tab=journey');
         await page.locator('.replay-card').first().waitFor();
+        // The synthetic twelve-day history can legitimately unlock milestones. Dismiss the real dialog before testing the underlying UI.
+        const celebration=page.getByRole('button',{name:'Close badge celebration',exact:true});
+        if (await celebration.waitFor({state:'visible',timeout:1500}).then(()=>true).catch(()=>false)) await celebration.click();
         assert.equal(await page.locator('.replay-card').count(),7);
         await page.getByRole('button',{name:/Show older days/}).click();
         assert.equal(await page.locator('.replay-card').count(),12);
@@ -149,7 +152,7 @@ async function decline(page) {
         await page.locator('.replay-filters').getByLabel('Life lane').selectOption('Health');
         assert.equal(await page.locator('.replay-card').count(),7);
         await page.locator('.replay-record-disclosure summary').first().click();
-        assert.ok(await page.getByText('Go for a walk',{exact:true}).first().isVisible());
+        await page.locator('.replay-record-disclosure').first().getByText('Go for a walk',{exact:true}).waitFor();
         assert.equal(await page.getByText('Complete proposal',{exact:true}).count(),0);
         await measure(page,width,'replay-filtered',['.replay-filters','.replay-record-disclosure','.replay-missions']);
         await page.getByRole('button',{name:'Clear filters'}).click();
