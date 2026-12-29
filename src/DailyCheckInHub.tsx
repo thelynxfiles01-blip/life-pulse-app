@@ -45,22 +45,17 @@ export default function DailyCheckInHub({
       <div className="daily-hub-date">
         {currentDate} <span>·</span> LIFE PULSE DAY {dayNumber}
       </div>
-      <div className="daily-hub-intro">
-        <span>ONE REAL MOVE IS ENOUGH</span>
-        <h2>Start with what matters today.</h2>
-        <p>What would make the next few minutes feel more worthwhile?</p>
-      </div>
       <div className={`daily-hub-pulse ${pulseRevealed ? 'is-revealed' : ''}`}>
         <div className="daily-hub-pulse-copy">
           <span className="daily-hub-kicker">
             <Sparkles size={14} aria-hidden="true" />
-            OPTIONAL PAUSE <i aria-hidden="true">·</i> SKIP ANYTIME
+            ONE REAL MOVE IS ENOUGH
           </span>
-          <h2>{selected?.headline || (pulseRevealed ? 'Keep the feeling. Your day is yours.' : 'Take a breath before you begin.')}</h2>
+          <h2>{selected?.headline || (pulseRevealed ? 'Keep the feeling. Your day is yours.' : 'What would feel better right now?')}</h2>
           <p aria-live="polite">
             {selected?.detail || (pulseRevealed
               ? pulseMessage || 'One small moment. Then choose your next move.'
-              : 'Tap for a quick reset, or scroll straight to your first move.')}
+              : 'Tap for a quick reset, or start your own move below.')}
           </p>
         </div>
         <button
