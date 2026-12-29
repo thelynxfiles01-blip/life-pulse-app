@@ -535,7 +535,7 @@ def main():
     check("askExpert(expertDraft, true)" in APP and "askExpert(decisionRoomDraft)" in APP
           and "onClick={askExpert}" not in APP and "typeof question === 'string' ? question : ''" in APP,
           "Expert forms pass question text explicitly without event-shaped handler arguments")
-    check("typeof providerAdvice === 'string' && providerAdvice.trim()" in APP,
+    check("typeof providerAdvice !== 'string' || !providerAdvice.trim()" in APP,
           "non-string AI advice is handled without a trim runtime exception")
     check((ROOT / "docs/COMPETITOR_AUDIT.md").exists() and (ROOT / "tests/20_SKEPTICAL_VIEWER_SIMULATIONS.md").exists(),
           "competitor trade-offs and 20 skeptical persona hypotheses are included in the release package")

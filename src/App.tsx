@@ -5424,7 +5424,7 @@ export default function App() {
                     <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
                     <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
                   </div>
-                  <button className="primary" disabled={expertLoading || aiUnavailable || !monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                  <button className="primary" disabled={!monthlyPricingReady || expertLoading || aiUnavailable || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
                     {aiUnavailable ? 'Retry decision support first' : checkoutPlan === 'monthly' ? 'Opening checkout…' : monthlyPricingReady ? `Start Premium Monthly · ${monthlyPrice}/mo` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Monthly price unavailable'}
                   </button>
                 </article>
@@ -5443,7 +5443,7 @@ export default function App() {
                     <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
                     <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
                   </div>
-                  <button className="primary" disabled={expertLoading || aiUnavailable || !annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                  <button className="primary" disabled={!annualPricingReady || expertLoading || aiUnavailable || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
                     {aiUnavailable ? 'Retry decision support first' : checkoutPlan === 'annual' ? 'Opening checkout…' : annualPricingReady ? `Start Premium Annual · ${annualPrice}/year` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Annual price unavailable'}
                   </button>
                 </article>
