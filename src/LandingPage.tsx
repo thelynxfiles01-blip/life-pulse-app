@@ -19,6 +19,26 @@ import {
 
 type ResetIntent = 'overloaded' | 'stuck' | 'off-track' | 'balance';
 type PulseNeed = 'relief' | 'confidence' | 'fresh-start' | 'joy';
+type Entry = PulseNeed | 'decision' | 'future-self';
+// These are explicitly selected campaign routes, not guesses about a visitor's emotions.
+const campaignEntries: Record<Entry, { headline: string; accent: string; lede: string; cta: string; href: string; need?: PulseNeed }> = {
+  relief: { headline: 'Set one thing down.', accent: 'Make room for yourself.', lede: 'Find what can safely wait and the one move that matters now.', cta: 'Give me a little relief', href: '#pulse-moment', need: 'relief' },
+  confidence: { headline: 'A win you can feel.', accent: 'Proof you can keep.', lede: 'Take one meaningful step, then see the progress you actually earned.', cta: 'Find my first win', href: '#pulse-moment', need: 'confidence' },
+  'fresh-start': { headline: 'Today isn’t over.', accent: 'Start where you are.', lede: 'Forget the catch-up list. Choose a realistic move for the time you still have.', cta: 'Give me a fresh start', href: '#pulse-moment', need: 'fresh-start' },
+  joy: { headline: 'Make room for joy.', accent: 'Just for you.', lede: 'Pause with something good, then decide whether you want to take another step.', cta: 'Take my moment', href: '#pulse-moment', need: 'joy' },
+  decision: { headline: 'A difficult choice?', accent: 'Think it through.', lede: 'Bring a real decision. Try a free first read before deciding if deeper reasoning is worth paying for.', cta: 'Try my decision free', href: '/app?tab=premium' },
+  'future-self': { headline: 'Meet your future self.', accent: 'Build it for real.', lede: 'Choose the person you want to become. See how real practice, not just intentions, moves you toward that direction.', cta: 'Design my Future Self', href: '/app?tab=journey&focus=character' },
+};
+const starterMoves: Record<PulseNeed, { intent: ResetIntent; move: string; park: string; protect: string }> = {
+  relief: { intent: 'overloaded', move: 'Write one thing that can safely wait, and choose the one thing worth focusing on now.', park: 'One responsibility that can safely wait.', protect: 'Your attention for what matters now.' },
+  confidence: { intent: 'stuck', move: 'Take the first five-minute step on one thing that matters to you.', park: 'The pressure to finish everything.', protect: 'The goal you choose.' },
+  'fresh-start': { intent: 'off-track', move: 'Pick one realistic action for the next five minutes and take its first step.', park: 'The old timetable.', protect: 'One useful outcome today.' },
+  joy: { intent: 'balance', move: 'Spend five minutes on something you genuinely enjoy, then note what you did.', park: 'The pressure to make this moment productive.', protect: 'A little space for something you enjoy.' },
+};
+const readCampaignEntry = (): Entry | null => {
+  const entry = new URLSearchParams(window.location.search).get('entry');
+  return entry && Object.prototype.hasOwnProperty.call(campaignEntries, entry) ? entry as Entry : null;
+};
 type SavedLandingProgress = { intent: ResetIntent | null; minutes: 5 | 15 | 30; completedAt: string | null };
 
 const readLandingProgress = (): SavedLandingProgress => {
@@ -124,6 +144,12 @@ export default function LandingPage() {
   const [resetCompletedAt, setResetCompletedAt] = useState<string | null>(initialLandingProgress.completedAt);
   const [pulseRevealed, setPulseRevealed] = useState(false);
   const [pulseNeed, setPulseNeed] = useState<PulseNeed | null>(null);
+  const [campaignEntry] = useState(readCampaignEntry);
+  const campaign = campaignEntry ? campaignEntries[campaignEntry] : null;
+  const campaignTool = campaign && campaign.href.startsWith('/app');
+  const entryHref = campaignTool ? campaign.href : resetCompletedAt ? '/app' : '#pulse-moment';
+  const entryLabel = campaignTool ? campaign.cta : resetCompletedAt ? 'Continue my progress' : campaign?.cta || 'Find my first move';
+  const pulseStarter = pulseNeed ? starterMoves[pulseNeed] : null;
   const pulseNeedMessages: Record<PulseNeed, { message: string; note: string }> = {
     relief: { message: 'Let your shoulders drop. Name one thing that can safely wait. You don’t have to carry it all at once.', note: 'Give yourself that little bit of room.' },
     confidence: { message: 'Think of one difficult thing you’ve handled before. That is real proof you can take another step.', note: 'Start with the part you can influence.' },
@@ -170,6 +196,25 @@ export default function LandingPage() {
     try {
       localStorage.setItem('life-pulse-landing-progress-v1', JSON.stringify({ intent: null, minutes: 15, completedAt: null }));
     } catch { /* The next reset remains usable without browser storage. */ }
+  };
+  const startPulseMove = () => {
+    if (!pulseStarter || resetCompletedAt) return;
+    const { intent, move, park, protect } = pulseStarter;
+    void trackMetric('pulse_to_action');
+    void trackMetric('quick_reset_selected', { resetIntent: intent });
+    void trackMetric('quick_reset_completed', { resetIntent: intent });
+    void trackMetric('planner_opened');
+    const completedAt = new Date().toISOString();
+    setResetIntent(intent);
+    setRemainingMinutes(5);
+    setResetCompletedAt(completedAt);
+    try { localStorage.setItem('life-pulse-landing-progress-v1', JSON.stringify({ intent, minutes: 5, completedAt })); } catch { /* Optional local storage. */ }
+    try {
+      sessionStorage.setItem('life-pulse-quick-reset-draft', move);
+      sessionStorage.setItem('life-pulse-quick-reset-brief', JSON.stringify({ intent, remainingMinutes: 5, park, protect, nextMove: move }));
+    } catch { /* The user can still write their own move. */ }
+    // This is an editable draft only. No task, completion, XP or score is awarded here.
+    window.location.assign(`/app?mode=reset&intent=${encodeURIComponent(intent)}`);
   };
   const selectedAdvice = resetIntent ? resetAdvice[resetIntent] : null;
   const protectedText = protectedOutcome.trim().slice(0, 160);
@@ -230,8 +275,8 @@ export default function LandingPage() {
             <a href="#quick-reset">Free reset</a>
             <a href="#premium">Premium</a>
           </div>
-          <a className="lp-nav-cta" href={resetCompletedAt ? '/app' : '#pulse-moment'}>
-            {resetCompletedAt ? 'Continue my progress' : 'Start free'} <ArrowRight size={15} />
+          <a className="lp-nav-cta" href={entryHref} onClick={() => { if (!resetCompletedAt && campaign?.need) choosePulseNeed(campaign.need); }}>
+            {campaignTool ? 'Open tool' : resetCompletedAt ? 'Continue my progress' : 'Start free'} <ArrowRight size={15} />
           </a>
         </nav>
       </header>
@@ -240,11 +285,11 @@ export default function LandingPage() {
         <section className="lp-hero lp-wrap">
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
-            <h1>Do what matters. <span>Feel the progress.</span></h1>
-            <p className="lp-hero-lede">Get one thing off your mind. Turn real wins into visible progress toward the person you want to become.</p>
+            <h1>{campaign ? <>{campaign.headline} <span>{campaign.accent}</span></> : <>Do what matters. <span>Feel the progress.</span></>}</h1>
+            <p className="lp-hero-lede">{campaign?.lede || 'Get one thing off your mind. Turn real wins into visible progress toward the person you want to become.'}</p>
             <div className="lp-hero-actions">
-              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#pulse-moment'}>{resetCompletedAt ? 'Continue my progress' : 'Find my first move'} <ArrowRight size={17} /></a>
-              <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
+              <a className="lp-btn lp-btn-primary" href={entryHref} onClick={() => { if (!resetCompletedAt && campaign?.need) choosePulseNeed(campaign.need); }}>{entryLabel} <ArrowRight size={17} /></a>
+              <a className="lp-btn lp-btn-secondary" href={campaignTool ? '#pulse-moment' : '/app?tab=premium'}>{campaignTool ? 'Try a Pulse moment' : 'Try Expert free'}</a>
             </div>
             <div className="lp-trust-row">
               <span><CheckCircle2 size={15} /> Feel progress today</span>
@@ -279,7 +324,15 @@ export default function LandingPage() {
                   </div>
                 </div>
               }
-              <a className="lp-btn lp-btn-primary lp-btn-full" href={resetCompletedAt ? '/app' : '#quick-reset'} onClick={takePulseToAction}>Turn this into my next move <ArrowRight size={16} /></a>
+               {pulseStarter && !resetCompletedAt ? (
+                <>
+                  <button className="lp-btn lp-btn-primary lp-btn-full" type="button" onClick={startPulseMove}>Try my 5-minute move <ArrowRight size={16} /></button>
+                  <small className="lp-pulse-starter-copy">{pulseStarter.move}</small>
+                  <a className="lp-text-link lp-pulse-custom" href="#quick-reset" onClick={takePulseToAction}>Make my own reset <ArrowRight size={14} /></a>
+                </>
+              ) : (
+                <a className="lp-btn lp-btn-primary lp-btn-full" href={resetCompletedAt ? '/app' : '#quick-reset'} onClick={takePulseToAction}>Turn this into my next move <ArrowRight size={16} /></a>
+              )}
               <p className="lp-pulse-honesty">Relief first. Progress when you are ready.</p>
             </div>
             <div className="lp-preview-floating"><span className="lp-float-signal" /><div><strong>One realistic move now. Better decisions over time.</strong><small>No perfect routine required</small></div></div>
