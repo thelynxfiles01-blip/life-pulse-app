@@ -125,10 +125,10 @@ export default function LandingPage() {
   const [pulseRevealed, setPulseRevealed] = useState(false);
   const [pulseNeed, setPulseNeed] = useState<PulseNeed | null>(null);
   const pulseNeedMessages: Record<PulseNeed, { message: string; note: string }> = {
-    relief: { message: 'You do not have to untangle everything right now. One thing can wait while you catch your breath.', note: 'A little relief, chosen by you. No task or reward attached.' },
-    confidence: { message: 'You can take the next step without having the whole answer. Start with the part you can influence.', note: 'A confidence boost shaped by the feeling you chose.' },
-    'fresh-start': { message: 'A difficult start does not decide the rest of your day. Begin from the time and energy you have now.', note: 'A fresh start, without a catch-up list.' },
-    joy: { message: 'This moment can feel good without needing to earn its place. Stay with the spark for a moment.', note: 'A moment of joy, with nothing to prove.' },
+    relief: { message: 'Let your shoulders drop. Name one thing that can safely wait. You don’t have to carry it all at once.', note: 'Give yourself that little bit of room.' },
+    confidence: { message: 'Think of one difficult thing you’ve handled before. That is real proof you can take another step.', note: 'Start with the part you can influence.' },
+    'fresh-start': { message: 'A rough morning doesn’t get to own your whole day. Your next five minutes are still yours.', note: 'Begin again, without the catch-up list.' },
+    joy: { message: 'Think of one tiny thing you’re glad happened today. Give it your attention for a moment.', note: 'You don’t have to earn a moment of joy.' },
   };
   const currentPulseMessage = pulseNeed ? pulseNeedMessages[pulseNeed] : null;
   const choosePulseNeed = (need: PulseNeed) => {
@@ -138,7 +138,8 @@ export default function LandingPage() {
   const takePulseToAction = () => {
     if (resetCompletedAt) return;
     if (pulseRevealed) void trackMetric('pulse_to_action');
-    const nextIntent = pulseNeed === 'relief' ? 'overloaded' : pulseNeed === 'confidence' ? 'stuck' : pulseNeed === 'fresh-start' ? 'off-track' : 'balance';
+    const nextIntent = pulseNeed === 'relief' ? 'overloaded' : pulseNeed === 'confidence' ? 'stuck' : pulseNeed === 'fresh-start' ? 'off-track' : null;
+    if (!nextIntent) return;
     setResetIntent(nextIntent);
     void trackMetric('quick_reset_selected', { resetIntent: nextIntent });
   };
@@ -229,7 +230,7 @@ export default function LandingPage() {
             <a href="#quick-reset">Free reset</a>
             <a href="#premium">Premium</a>
           </div>
-          <a className="lp-nav-cta" href={resetCompletedAt ? '/app' : '#quick-reset'}>
+          <a className="lp-nav-cta" href={resetCompletedAt ? '/app' : '#pulse-moment'}>
             {resetCompletedAt ? 'Continue my progress' : 'Start free'} <ArrowRight size={15} />
           </a>
         </nav>
@@ -240,9 +241,9 @@ export default function LandingPage() {
           <div className="lp-hero-copy">
             <div className="lp-eyebrow"><span className="lp-eyebrow-dot" /> FEEL THE WIN · BUILD YOUR FUTURE SELF</div>
             <h1>Do what matters. <span>Feel the progress.</span></h1>
-            <p className="lp-hero-lede">Imagine closing one important loop and feeling the weight lift. Build a future you recognise, one real move at a time.</p>
+            <p className="lp-hero-lede">Get one thing off your mind. Turn real wins into visible progress toward the person you want to become.</p>
             <div className="lp-hero-actions">
-              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#quick-reset'}>{resetCompletedAt ? 'Continue my progress' : 'Make my first move'} <ArrowRight size={17} /></a>
+              <a className="lp-btn lp-btn-primary" href={resetCompletedAt ? '/app' : '#pulse-moment'}>{resetCompletedAt ? 'Continue my progress' : 'Find my first move'} <ArrowRight size={17} /></a>
               <a className="lp-btn lp-btn-secondary" href="#premium">See Premium</a>
             </div>
             <div className="lp-trust-row">
@@ -257,16 +258,16 @@ export default function LandingPage() {
             <div className="lp-preview-glow" />
             <div className="lp-preview-card lp-recovery-preview lp-pulse-moment-card">
               <div className="lp-preview-top">
-                <div><span className="lp-preview-kicker">A MOMENT JUST FOR YOU · FREE</span><h2>{pulseRevealed ? 'Stay with the lift.' : 'Let the day wait for a moment.'}</h2></div>
+                <div><span className="lp-preview-kicker">A MOMENT JUST FOR YOU · FREE</span><h2>{pulseRevealed ? 'This moment is yours.' : 'A little lift, right now.'}</h2></div>
                 <span className="lp-preview-icon"><Sparkles size={19} /></span>
               </div>
               <button className={pulseRevealed ? 'lp-pulse-orb is-revealed' : 'lp-pulse-orb'} type="button" onClick={revealPulse} aria-label="Reveal an optional Pulse Moment">
                 <span className="lp-pulse-orb-ring" /><span className="lp-pulse-orb-core"><Zap size={30} fill="currentColor" /></span><span className="lp-pulse-orb-spark">✦</span>
               </button>
               <div className="lp-pulse-message" aria-live="polite">
-                <span>{pulseRevealed ? 'YOUR PULSE MOMENT' : 'NO TASKS · NO SIGN-UP · NOTHING TO PROVE'}</span>
-                <strong>{pulseRevealed ? (currentPulseMessage?.message || 'You do not owe today a perfect performance. You can choose one thing to make lighter.') : 'What would make this moment feel better?'}</strong>
-                <small>{pulseRevealed ? (currentPulseMessage?.note || 'Choose the feeling you need, then take it into a real next step.') : 'A moment for you, not another task.'}</small>
+                <span>{pulseRevealed ? 'YOUR PULSE MOMENT' : 'NO ACCOUNT · NO PRESSURE'}</span>
+                <strong>{pulseRevealed ? (currentPulseMessage?.message || 'You do not owe today a perfect performance. You can choose one thing to make lighter.') : 'What would feel good right now?'}</strong>
+                <small>{pulseRevealed ? (currentPulseMessage?.note || 'Choose the feeling you need, then take it into a real next step.') : 'Choose what you need today.'}</small>
               </div>
               {
                 <div className="lp-pulse-needs" role="group" aria-label="Choose what would help most right now">
