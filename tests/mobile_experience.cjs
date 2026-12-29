@@ -73,7 +73,9 @@ async function decline(page) {
       await keepGoing.click();
       await page.locator('.first-win-receipt').waitFor();
       assert.match(await page.locator('.first-win-receipt').innerText(), /15 XP/);
-      await measure(page, width, 'first-win', ['.first-win-receipt', '.xp-onramp']);
+      await measure(page, width, 'first-win', ['.first-win-receipt', '.xp-onramp', '.task-copy', '.seal-action']);
+      const outcomeLayout = await page.locator('.tasks .task').evaluate(el => ({ width: el.getBoundingClientRect().width, copy: el.querySelector('.task-copy').getBoundingClientRect().width }));
+      assert.ok(outcomeLayout.copy >= outcomeLayout.width - 35, 'Task title is squeezed into a narrow column');
       await page.getByRole('button', { name: 'Seal My Day', exact: true }).click();
       await page.getByRole('button', { name: 'Back to Today', exact: true }).click();
       await page.locator('.daily-return-hero').waitFor();
