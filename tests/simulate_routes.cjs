@@ -405,6 +405,9 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const calls = [];
   const previewCalls = [];
   let failPreviewProduct = null;
+  let usdPreviewProduct = null;
+  let wrongCountryPreviewProduct = null;
+  let wrongCurrencyPreviewProduct = null;
   const providerCalls = [];
   let groqMode = 'success';
   let gonkaMode = 'success';
@@ -422,9 +425,9 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
         NG: { currency: 'NGN', monthly: 690000, annual: 5190000 },
         IN: { currency: 'INR', monthly: 44900, annual: 339900 },
         BD: { currency: 'BDT', monthly: 59900, annual: 449900 },
-        PK: { currency: 'USD', monthly: 799, annual: 5999 },
-        KE: { currency: 'USD', monthly: 799, annual: 5999 },
-        GH: { currency: 'USD', monthly: 799, annual: 5999 },
+        PK: { currency: 'PKR', monthly: 120000, annual: 900000 },
+        KE: { currency: 'KES', monthly: 69900, annual: 519900 },
+        GH: { currency: 'GHS', monthly: 5990, annual: 44900 },
         PH: { currency: 'PHP', monthly: 32900, annual: 249900 },
         ID: { currency: 'IDR', monthly: 8900000, annual: 66900000 },
         ZA: { currency: 'ZAR', monthly: 8900, annual: 66900 },
@@ -433,12 +436,14 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
       }[billingCountry];
       const plan = productId === 'pdt_monthly_test' ? 'monthly' : productId === 'pdt_annual_test' ? 'annual' : null;
       if (!regional || !plan) return Response.json({ message: 'Unknown test preview country or product.' }, { status: 400 });
-      const amount = regional[plan];
+      const confirmedUsd = usdPreviewProduct === productId;
+      const currency = confirmedUsd ? 'USD' : wrongCurrencyPreviewProduct === productId ? 'EUR' : regional.currency;
+      const amount = confirmedUsd ? (plan === 'monthly' ? 799 : 5999) : regional[plan];
       return Response.json({
-        billing_country: billingCountry,
-        currency: regional.currency,
+        billing_country: wrongCountryPreviewProduct === productId ? 'US' : billingCountry,
+        currency,
         current_breakup: { subtotal: amount, tax: 0, discount: 0, total_amount: amount },
-        product_cart: [{ product_id: productId, currency: regional.currency, discounted_price: amount, og_currency: regional.currency, og_price: amount, quantity: 1, is_subscription: true }],
+        product_cart: [{ product_id: productId, currency, discounted_price: amount, og_currency: currency, og_price: amount, quantity: 1, is_subscription: true }],
       });
     }
     if (url.includes('test.dodopayments.com/checkouts')) {
@@ -484,7 +489,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   let r;
   const expectedLocalizedPrices = [
     ['NG', 690000, 'NGN', 5190000, true], ['IN', 44900, 'INR', 339900, true], ['BD', 59900, 'BDT', 449900, true],
-    ['PK', 799, 'USD', 5999, false], ['KE', 799, 'USD', 5999, false], ['GH', 799, 'USD', 5999, false],
+    ['PK', 120000, 'PKR', 900000, true], ['KE', 69900, 'KES', 519900, true], ['GH', 5990, 'GHS', 44900, true],
     ['PH', 32900, 'PHP', 249900, true], ['ID', 8900000, 'IDR', 66900000, true], ['ZA', 8900, 'ZAR', 66900, true],
     ['BR', 2790, 'BRL', 20900, true], ['EG', 24900, 'EGP', 189900, true],
   ];
@@ -508,14 +513,38 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   check('a working monthly Dodo quote remains available when the annual product preview fails',
     r.status === 200 && monthlyOnlyQuote.countryCode === 'NG'
     && monthlyOnlyQuote.monthly.localized === true && monthlyOnlyQuote.monthly.amount === 690000
-    && monthlyOnlyQuote.annual.localized === false && monthlyOnlyQuote.annual.currency === 'USD');
+    && monthlyOnlyQuote.annual.available === false && monthlyOnlyQuote.annual.amount === 0);
 
+  const beforeUnsupported = previewCalls.length;
   r = await invoke(requestFromCountry('US', '/api/pricing'));
   const unsupportedPrices = await r.json();
   check('countries outside the eleven localized markets use the USD base prices without a Dodo preview',
     r.status === 200 && unsupportedPrices.countryCode === null
     && unsupportedPrices.monthly.amount === 799 && unsupportedPrices.annual.amount === 5999
-    && previewCalls.length === 24);
+    && previewCalls.length === beforeUnsupported);
+
+
+  usdPreviewProduct = 'pdt_annual_test';
+  r = await invoke(requestFromCountry('GH', '/api/pricing'));
+  const confirmedFallback = await r.json();
+  usdPreviewProduct = null;
+  check('a provider-confirmed USD fallback is usable alongside a local quote', confirmedFallback.monthly.currency === 'GHS' && confirmedFallback.annual.currency === 'USD' && confirmedFallback.annual.amount === 5999 && confirmedFallback.annual.available !== false);
+  wrongCountryPreviewProduct = 'pdt_monthly_test';
+  r = await invoke(requestFromCountry('NG', '/api/pricing'));
+  const wrongCountry = await r.json();
+  wrongCountryPreviewProduct = null;
+  check('a quote for the wrong billing country is unavailable', wrongCountry.monthly.available === false && wrongCountry.annual.currency === 'NGN');
+  wrongCurrencyPreviewProduct = 'pdt_monthly_test';
+  r = await invoke(requestFromCountry('NG', '/api/pricing'));
+  const wrongCurrency = await r.json();
+  wrongCurrencyPreviewProduct = null;
+  check('an unrelated currency is not presented as a valid quote', wrongCurrency.monthly.available === false && wrongCurrency.annual.currency === 'NGN');
+  r = await onRequest({ request:requestFromCountry('KE','/api/pricing'), env:{...env,DODO_PAYMENTS_API_KEY:undefined}, params:{}, waitUntil(){}, passThroughOnException(){} });
+  const missingConfig = await r.json();
+  check('missing Dodo setup fails closed for a supported country', missingConfig.monthly.available === false && missingConfig.annual.available === false);
+  r = await onRequest({ request:requestFromCountry('KE','/api/pricing'), env:{...env,DODO_ANNUAL_PRODUCT_ID:undefined}, params:{}, waitUntil(){}, passThroughOnException(){} });
+  const missingAnnual = await r.json();
+  check('missing annual configuration does not block a confirmed monthly quote', missingAnnual.monthly.currency === 'KES' && missingAnnual.annual.available === false);
 
   const previewWithoutDatabase = await onRequest({
     request: request('/api/pulse/feed'),
