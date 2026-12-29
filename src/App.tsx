@@ -3748,24 +3748,6 @@ export default function App() {
                       : 'Keep the important few visible.'}
                   </p>
                 </div>
-                {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
-                  <button className="primary" onClick={() => void sealDay()} disabled={sealedToday || timezoneSealBlocked || sealBusy || (!tasks.length && !challengeDone)}>
-                    <CheckCircle2 size={18} />
-                    {sealBusy
-                      ? 'Saving seal…'
-                      : sealedToday
-                      ? 'Day Already Sealed'
-                      : timezoneSealBlocked
-                        ? 'Seal Temporarily Locked'
-                      : pendingOutcomes > 0
-                        ? 'Finish the check-in'
-                        : challengeDone && !tasks.length
-                          ? 'Seal Verified Day'
-                          : tasks.length
-                            ? 'Seal My Day'
-                            : 'Add a Move to Seal'}
-                  </button>
-                )}
                 {sealedToday && (
                   <p className="sealed-day-note">Saved for your next day. Review it in Replay.</p>
                 )}
@@ -3792,6 +3774,25 @@ export default function App() {
                 </section>
               )}
               {isFirstUse && todayMissed > 0 && !todayCompleted && <p className="first-win-neutral" role="status">You recorded what actually happened. That is useful evidence. Make the next move smaller if it helps; no XP was removed.</p>}
+                {(!isFirstUse || ((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)) && (
+                  <button className="primary seal-action" onClick={() => void sealDay()} disabled={sealedToday || timezoneSealBlocked || sealBusy || (!tasks.length && !challengeDone)}>
+                    <CheckCircle2 size={18} />
+                    {sealBusy
+                      ? 'Saving seal…'
+                      : sealedToday
+                      ? 'Day Already Sealed'
+                      : timezoneSealBlocked
+                        ? 'Seal Temporarily Locked'
+                      : pendingOutcomes > 0
+                        ? 'Finish the check-in'
+                        : challengeDone && !tasks.length
+                          ? 'Seal Verified Day'
+                          : tasks.length
+                            ? 'Seal My Day'
+                            : 'Add a Move to Seal'}
+                  </button>
+                )}
+
 
               {!isFirstUse && pendingOutcomes > 0 && !sealedToday && (
                 <div className="honest-close-reminder">
@@ -3991,8 +3992,8 @@ export default function App() {
                           {isPendingTask(task)
                             ? 'Outcome required before close'
                             : isDidTask(task)
-                              ? 'Recorded'
-                              : 'Counted honestly'}
+                              ? 'Did it · recorded'
+                              : 'Missed · recorded honestly'}
                         </span>
                         {isPendingTask(task) && (
                           <button
