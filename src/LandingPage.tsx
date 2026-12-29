@@ -368,7 +368,7 @@ export default function LandingPage() {
               <div className="lp-reset-returning-actions">
                 <a className="lp-btn lp-btn-primary" href="/app">Open my planner <ArrowRight size={16} /></a>
                 <button className="lp-btn lp-btn-secondary" type="button" onClick={startFreshReset}>Start another reset <RotateCcw size={15} /></button>
-                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review · {monthlyPrice}/mo</a>
+                <a className="lp-text-link" href="/app?tab=premium">See the deeper decision review{monthlyPricingReady ? ` · ${monthlyPrice}/mo` : ''}</a>
               </div>
             </div>
           )}
@@ -464,7 +464,7 @@ export default function LandingPage() {
             <div><b>FINALLY · SEE IT</b><span>Record what happened. Your current progress is calculated from outcomes, not from the ideal you selected.</span></div>
           </div>
           <p className="lp-future-self-honesty">You are choosing a direction—not claiming you have already arrived. Life Pulse helps you notice whether your actions are moving you closer, using the evidence you record.</p>
-          <a className="lp-btn lp-btn-primary lp-future-self-cta" href="/app?tab=journey">Design my Future Self <ArrowRight size={18}/></a>
+          <a className="lp-btn lp-btn-primary lp-future-self-cta" href="/app?tab=journey&focus=character">Design my Future Self <ArrowRight size={18}/></a>
         </section>
 
         <section className="lp-section lp-wrap lp-premium-section" id="premium">
@@ -507,10 +507,10 @@ export default function LandingPage() {
               <div className="lp-price-top"><span>PREMIUM</span><span className="lp-best-value">DEEPER REASONING</span></div>
               <h3>Turn a difficult choice into a tested direction.</h3>
               <p>For a fuller review now, followed by learning from what actually happens.</p>
-              <div className="lp-price-amount">{monthlyPrice} <small>/ month</small></div>
-              <div className="lp-annual-note">Or {annualPrice}/year · billed annually</div>
-              {premiumPricing.countryCode && (!premiumPricing.monthly.localized || !premiumPricing.annual.localized) && (
-                <p className="lp-regional-fallback-note">Dodo has no local-currency rule for every plan in this country; any plan shown in USD is billed in USD.</p>
+              <div className="lp-price-amount">{monthlyPrice} {monthlyPricingReady && <small>/ month</small>}</div>
+              <div className="lp-annual-note">{annualPricingReady ? `Or ${annualPrice}/year · billed annually` : premiumPricing.status === 'loading' ? 'Checking annual price…' : 'Annual price temporarily unavailable'}</div>
+              {premiumPricing.countryCode && ((monthlyPricingReady && !premiumPricing.monthly.localized) || (annualPricingReady && !premiumPricing.annual.localized)) && (
+                <p className="lp-regional-fallback-note">Dodo returned a USD quote for at least one available plan. Confirm the final currency and tax at checkout.</p>
               )}
               <ul>
                 <li><CheckCircle2 size={16} /> Deep Expert compares options and costs today</li>
@@ -518,7 +518,7 @@ export default function LandingPage() {
                 <li><CheckCircle2 size={16} /> Editable seven-day Strategy Lab experiment</li>
                 <li><CheckCircle2 size={16} /> Replay and Monthly Direction Review from real records</li>
               </ul>
-              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium · {monthlyPrice}/mo <ArrowRight size={16} /></a>
+              <a className="lp-btn lp-btn-primary lp-btn-full" href="/app?tab=premium">Explore Premium{monthlyPricingReady ? ` · ${monthlyPrice}/mo` : ''} <ArrowRight size={16} /></a>
               <small className="lp-price-disclaimer">Recurring subscription. Cancel or manage billing through the secure customer portal. AI requests have usage limits.</small>
             </article>
           </div>
@@ -536,7 +536,8 @@ export default function LandingPage() {
       <footer className="lp-footer lp-wrap">
         <a className="lp-wordmark" href="/" aria-label="Life Pulse home"><span className="lp-logo"><Activity size={20} /></span><span>life<span>pulse</span></span></a>
         <span>Feel lighter now. Build self-trust. Learn from real outcomes.</span>
-        <div><a href="/app">Open app</a><a href="#premium">Premium · {monthlyPrice}/mo</a></div>
+        <div><a href="/app">Open app</a><a href="#premium">Premium</a></div>
+        <nav className="legal-footer-links" aria-label="Site information"><a href="/about/">About</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/billing/">Billing & cancellation</a><a href="/contact/">Contact</a></nav>
       </footer>
       <AnalyticsConsentNotice />
     </div>
