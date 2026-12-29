@@ -251,9 +251,9 @@ def main():
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
     check("Do what matters. <span>Feel the progress. Become who you meant to be.</span>" in LANDING
-          and "catch the patterns that could keep another year looking like the last" in LANDING
+          and "Imagine closing one important loop" in LANDING
           and "monthlyPrice" in LANDING and "Make my first move" in LANDING,
-          "hero leads with immediate felt progress, future-self identity and an honest warning about repeating old patterns")
+          "hero leads with immediate felt progress and future-self identity before evidence-based protection")
     check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium · {monthlyPrice}/mo" in LANDING,
           "day-one Premium entry point is visible from the first screen and its live regional price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
@@ -279,7 +279,7 @@ def main():
           "Quick Reset produces a visual Park/Protect/Do-Next decision sized to the selected time window")
     check("sessionStorage.setItem('life-pulse-quick-reset-brief'" in LANDING and "remainingMinutes" in LANDING and "protectedOutcome" in LANDING,
           "recovery brief carries the protected outcome and chosen time window in same-tab session storage")
-    check("nextMove.trim() || suggestedNextMove" in LANDING and "Take this move to my planner" in LANDING,
+    check("nextMove.trim() || suggestedNextMove" in LANDING and "Save my next move" in LANDING,
           "blank optional text still carries the time-sized suggested action into the planner")
     check("EXAMPLE DATA · NOT A REAL USER" not in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in APP
           and "premium-example-report" not in APP,
@@ -317,8 +317,9 @@ def main():
           "first move hides priority configuration and keeps a compact responsive input row")
     check("saveDailyCheckIn('plan', 'Saved a move today')" in APP
           and "markTaskOutcome" in APP and "if (!firstUseDismissed)" in APP
-          and "setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP,
-          "recording the first honest outcome ends the first-use state; merely saving an intention does not")
+          and "setFirstUseDismissed(true)" in APP and "KEY + '-firstUseDismissed'" in APP
+          and "tasks.some(task => task.localDate === clockSnapshot.date)" in APP,
+          "first-use outcome is remembered; same-day compact view survives the first real outcome until seal")
     check("!isFirstUse && (" in APP and "((tasks.length > 0 || challengeDone) && pendingOutcomes === 0)" in APP,
           "first-use seal action appears only after there is a real move/challenge and no pending outcomes")
     check("isFirstUse && !(resetRequested && resetIntent)" not in APP and "first-reset-options" not in APP,
@@ -326,7 +327,7 @@ def main():
     check("Your first move is saved." in APP and "Your recovery move is ready." in APP
           and "Save the move if it fits, then go try it." in APP,
           "first-use handoff confirms the recovery decision and prompts action rather than another planning session")
-    check("{isFirstUse ? 'Use this move' : 'Add Mission'}" in APP and "Move added · the flute means the intention is saved." in APP
+    check("{isFirstUse ? 'Save my move' : 'Add Mission'}" in APP and "Move added · the flute means the intention is saved." in APP
           and "Complete it and record" in APP,
           "first move CTA distinguishes saved intentions from completed evidence")
     check("premium-monthly-review" in APP and "latestLifeMonth.sealedDays" in APP
@@ -387,7 +388,7 @@ def main():
           and 'aria-label="Primary navigation"' in header
           and "Today" in header and "Replay" in header and "Premium" in header
           and header.find('<nav className="top-actions"') < header.find('{isFirstUse ? ('),
-          "first-use header keeps Today, Replay and Premium navigation visible while deferring account controls")
+          "first-use header keeps Today, Replay and Premium navigation visible with compact account access")
     check("first-use-pulse-panel" in APP and "first-use-score-stack" in APP
           and "Life Score" in APP[APP.find("first-use-pulse-panel"):APP.find("first-use-pulse-panel") + 5000]
           and "Life Balance" in APP[APP.find("first-use-pulse-panel"):APP.find("first-use-pulse-panel") + 5000]
@@ -516,9 +517,9 @@ def main():
           and ".plan-points > span > span" in EXPERIENCE_CSS
           and "grid-column: 2" in EXPERIENCE_CSS
           and ".future-self-attribute-grid" in EXPERIENCE_CSS
-          and APP.index("premium-plans-modern") < APP.index("premium-decision-room")
+          and APP.index("premium-decision-room") < APP.index("premium-plans-modern")
           and "Privacy and AI use" in APP,
-          "Premium benefit text stays in the main mobile column and paid benefits precede the optional free Decision Room")
+          "Premium benefit text stays in the main mobile column and free decision value precedes paid plans")
     check("premium-home-signal" not in APP and "<PremiumInvite" not in APP
           and "premium-open-loop" in APP and "PREMIUM · THE DEEPER READ" in APP,
           "Today avoids a broad Premium invitation and keeps a compact, expandable paid-feature boundary")
@@ -536,8 +537,8 @@ def main():
     check("no streak threat" in POSITIONING.lower() and "willingness-to-pay evidence" in POSITIONING,
           "product thesis separates the positioning hypothesis from proven demand")
 
-    check("pulse-moment" in LANDING and "revealPulse" in LANDING and "One more spark" in LANDING,
-          "landing has a relief-first interactive Pulse Moment with replay")
+    check("pulse-moment" in LANDING and "revealPulse" in LANDING and "Turn this into my next move" in LANDING,
+          "landing has a relief-first interactive Pulse Moment that hands off to a practical action")
     check("life-pulse-landing-progress-v1" in LANDING and "completedAt: resetCompletedAt" in LANDING and "setResetCompletedAt(completedAt)" in LANDING,
           "landing preserves recovery choices and completed-first-visit state without saving private free text")
     check("!resetCompletedAt && <div className=\"lp-reset-layout\"" in LANDING and "lp-reset-returning-card" in LANDING and "lp-how-it-works" in LANDING,
@@ -562,7 +563,7 @@ def main():
     sync_guard = account_submit.find("if (!synced)", account_sync)
     checkout_after_sync = account_submit.find("if (checkout)", sync_guard)
     check(account_sync >= 0 and sync_guard > account_sync and "return;" in account_submit[sync_guard:checkout_after_sync]
-          and checkout_after_sync > sync_guard and "await executeCheckout(checkout)" in account_submit[checkout_after_sync:],
+          and checkout_after_sync > sync_guard and "await executeCheckout(checkout, user)" in account_submit[checkout_after_sync:],
           "newly authenticated checkout is held until account memory sync succeeds")
     check("pulseNeedMessages" in LANDING and "A confidence boost" in LANDING and "A moment of joy" in LANDING,
           "first Pulse Moment allows a one-tap user-selected emotional need")
