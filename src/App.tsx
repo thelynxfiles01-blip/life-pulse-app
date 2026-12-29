@@ -3504,7 +3504,7 @@ export default function App() {
         <header className="top glass">
           <div className="brand">
             <div className="eyebrow">LIFE PULSE</div>
-            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : todayTagline(daySeed() + history.length)}</h1>
+            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : tab === 'premium' ? 'Life Pulse Premium' : todayTagline(daySeed() + history.length)}</h1>
           </div>
           <>
               <nav className="top-actions" aria-label="Primary navigation">
@@ -3612,7 +3612,7 @@ export default function App() {
                   </label>
                 </div>
                 <h2>{dailyZinger}</h2>
-                <p className="return-brief" aria-label="Continue from your real progress">{sealedToday ? 'Your day is saved. Revisit your progress whenever you want.' : history.length > 0 ? 'Your record comes with you. Choose one useful move for today.' : 'One honest action gives your next day something to build on.'}</p>
+                <p className="return-brief" aria-label="Continue from your real progress">{sealedToday ? (sealedRecordForToday ? `${sealedRecordForToday.completed}/${sealedRecordForToday.total} moves completed · ${displayedTodayLanes.length}/7 lanes recorded. Your day is saved.` : 'Your day is saved.') : history.length > 0 ? 'Your record comes with you. Choose one useful move for today.' : 'One honest action gives your next day something to build on.'}</p>
               </div>
 
               <div ref={coverageDonutRef} className={`score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
@@ -3656,8 +3656,8 @@ export default function App() {
                   <div className="donut-core">
                     <b>{lifeCoverage.percentage}%</b>
                     <span>Life Balance</span>
-                    <small>{lifeCoverage.count}/7 lanes · last 7 days</small>
-                    <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
+                    <small>{lifeCoverage.count}/7 lanes</small>
+                    <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
                   </div>
                 </div>
               </div>
@@ -3733,7 +3733,7 @@ export default function App() {
               </section>
             )}
 
-            <section id="today-plan" className={`glass panel plan-panel ${isFirstUse ? 'first-use-plan-panel' : ''}`}>
+            {!sealedToday && <section id="today-plan" className={`glass panel plan-panel ${isFirstUse ? 'first-use-plan-panel' : ''}`}>
               <div className="section-head">
                 <div>
                   <div className="eyebrow">TODAY'S PLAN</div>
@@ -3806,7 +3806,7 @@ export default function App() {
                 </div>
               )}
 
-              {composerNudge && <div className="composer-nudge" role="status">{composerNudge}</div>}
+              {composerNudge && !sealedToday && <div className="composer-nudge" role="status">{composerNudge}</div>}
 
               {!sealedToday && <div className={`add-row ${futureSelf.profile.setupComplete ? "future-self-add-row" : ""}`}>
                 <div className="mission-input-shell">
@@ -3831,7 +3831,7 @@ export default function App() {
                     disabled={sealedToday}
                     aria-label="Your next real move"
                     className="mission-draft-input"
-                    placeholder="One thing I want to move forward…"
+                    placeholder="My next real move…"
                   />
                   <span className="typing-spark-layer" aria-hidden="true">
                     {typingSparks.map(spark => <span className="typing-spark" key={spark.id} style={{ left: `${spark.left}%` }}><b>{spark.character}</b><i>{spark.glyph}</i></span>)}
@@ -4017,7 +4017,7 @@ export default function App() {
                     </button>
                   </div>
                 ))}
-                {!tasks.length && (
+                {!tasks.length && !isFirstUse && !sealedToday && (
                   <div className="empty-state">
                     <Target size={24} />
                     <strong>{sealedToday ? 'Today is sealed.' : isFirstUse ? 'Your first win begins here.' : 'Nothing is scheduled yet.'}</strong>
@@ -4079,7 +4079,7 @@ export default function App() {
                   />}
                 </>
               )}
-            </section>
+            </section>}
             {!isFirstUse && (
               <details className="glass panel daily-deep-details" aria-label="Evidence and patterns">
                 <summary><span>Read my evidence &amp; patterns</span><small>{lifeCoverage.evidenceDays} sealed days</small></summary>
@@ -4206,8 +4206,8 @@ export default function App() {
                     <div className="donut-core">
                       <b>{lifeCoverage.percentage}%</b>
                       <span>Life Balance</span>
-                      <small>{lifeCoverage.count}/7 lanes · last 7 days</small>
-                      <small>{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
+                      <small>{lifeCoverage.count}/7 lanes</small>
+                      <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
                     </div>
                   </div>
                 </div>
@@ -5464,7 +5464,7 @@ export default function App() {
                 <article className="glass plan-card featured premium-plan-card">
                   <span className="plan-label">MONTHLY</span>
                   <h3>Premium, billed monthly</h3>
-                  <strong>{monthlyPrice}<span>/mo</span></strong>
+                  <strong className="plan-price"><span className="plan-price-amount">{monthlyPrice}</span><span className="plan-price-period">/mo</span></strong>
                   <p className="premium-plan-intro">Same full Premium access. Renews monthly unless cancelled.</p>
                   {premiumPricing.countryCode && !premiumPricing.monthly.localized && (
                     <small className="premium-region-price-note">Dodo currently quotes this monthly plan in USD for your country.</small>
@@ -5483,7 +5483,7 @@ export default function App() {
                 <article className="glass plan-card premium-plan-card">
                   <span className="plan-label">ANNUAL</span>
                   <h3>Premium, billed annually</h3>
-                  <strong>{annualPrice}<span>/year</span></strong>
+                  <strong className="plan-price"><span className="plan-price-amount">{annualPrice}</span><span className="plan-price-period">/year</span></strong>
                   <p className="premium-plan-intro">Same full Premium access. Renews annually unless cancelled.</p>{annualPricingReady && monthlyPricingReady && premiumPricing.annual.currency === premiumPricing.monthly.currency && premiumPricing.annual.amount < premiumPricing.monthly.amount * 12 && <small className="premium-savings">Save {Math.floor((1 - premiumPricing.annual.amount / (premiumPricing.monthly.amount * 12)) * 100)}% compared with 12 monthly payments.</small>}
                   {premiumPricing.countryCode && !premiumPricing.annual.localized && (
                     <small className="premium-region-price-note">Dodo currently quotes this annual plan in USD for your country.</small>
