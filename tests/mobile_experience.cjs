@@ -73,7 +73,8 @@ async function decline(page) {
       await measure(page, width, 'first-use', ['.top-actions', '#mission-first-input', '.mission-add-button', '.first-use-score-stack .donut-score', '.first-use-score-stack .balance-donut']);
       assert.ok(position < height + 120, 'First input is too far down the mobile page: ' + position + ' at ' + width);
       if (width !== 390) await input.fill('Draft a project outline');
-      assert.ok((await input.inputValue()).length > 0, 'First-use input must hold a real move');
+      const firstMoveText=(await input.inputValue()).trim();
+      assert.ok(firstMoveText.length > 0, 'First-use input must hold a real move');
       await page.getByRole('button', { name: 'Save my move', exact: true }).click();
       await page.getByRole('button', { name: /^Mark .* as did it$/ }).click();
       const keepGoing = page.getByRole('button', { name: 'Keep going', exact: true });
@@ -116,7 +117,7 @@ async function decline(page) {
       assert.equal(await page.locator('#future-self-module').getAttribute('open'),null);
       assert.match(await page.locator('.replay-card .replay-score').innerText(),/51.*\+1/s);
       await page.locator('.replay-record-disclosure summary').first().click();
-      assert.ok(await page.getByText('Draft a project outline',{exact:true}).first().isVisible());
+      await page.locator('.replay-record-disclosure').first().getByText(firstMoveText,{exact:true}).waitFor();
       await measure(page,width,'replay-outcomes',['.replay-record-disclosure','.replay-missions']);
       await page.locator('.replay-record-disclosure summary').first().click();
       await page.getByRole('button', { name: 'Premium', exact: true }).click();
@@ -141,10 +142,11 @@ async function decline(page) {
         await page.getByRole('button',{name:/Show older days/}).click();
         assert.equal(await page.locator('.replay-card').count(),12);
         await page.locator('.replay-filter-disclosure summary').click();
-        await page.getByLabel('Life lane').selectOption('Work');
-        await page.getByLabel('Outcome').selectOption('missed');
+        await page.locator('.replay-filters').getByLabel('Life lane').selectOption('Work');
+        await page.locator('.replay-filters').getByLabel('Outcome').selectOption('missed');
+        await page.getByText('No sealed days match these filters.',{exact:false}).waitFor();
         assert.equal(await page.locator('.replay-card').count(),0);
-        await page.getByLabel('Life lane').selectOption('Health');
+        await page.locator('.replay-filters').getByLabel('Life lane').selectOption('Health');
         assert.equal(await page.locator('.replay-card').count(),7);
         await page.locator('.replay-record-disclosure summary').first().click();
         assert.ok(await page.getByText('Go for a walk',{exact:true}).first().isVisible());
