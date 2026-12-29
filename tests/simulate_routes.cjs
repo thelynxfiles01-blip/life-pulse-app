@@ -52,6 +52,9 @@ new Function('exports', 'module', 'require', coreSyncCompiled)(coreSyncModule.ex
 const decisionBudgetPath = path.join(root, 'src', 'decisionTimeBudget.ts');
 const decisionBudgetModule = { exports: {} };
 new Function('exports', 'module', ts.transpileModule(fs.readFileSync(decisionBudgetPath, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText)(decisionBudgetModule.exports, decisionBudgetModule);
+const decisionEvidencePath = path.join(root, 'src', 'decisionEvidence.ts');
+const decisionEvidenceModule = { exports: {} };
+new Function('exports', 'module', ts.transpileModule(fs.readFileSync(decisionEvidencePath, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText)(decisionEvidenceModule.exports, decisionEvidenceModule);
 const compiled = ts.transpileModule(source, {
   fileName: sourcePath,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -64,6 +67,7 @@ new Function('exports', 'module', 'require', compiled.outputText)(moduleObj.expo
   if (request === '../../src/personality') return personalityModule.exports;
   if (request === '../../src/coreSync') return coreSyncModule.exports;
   if (request === '../../src/decisionTimeBudget') return decisionBudgetModule.exports;
+  if (request === '../../src/decisionEvidence') return decisionEvidenceModule.exports;
   throw new Error(`Unexpected module import in route simulation: ${request}`);
 });
 const onRequest = moduleObj.exports.onRequest;
@@ -906,6 +910,15 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   DB.entitlements.get('sim-user-1').access_until_at = null;
   r = await invoke(request('/api/expert/deep', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ question: 'Use my sealed evidence' }) }));
   check('active Premium account can use Deep Expert under the configured daily limits', r.status === 200 && (await r.json()).depth === 'deep');
+  const builtInQuestion = 'I have 90 minutes tonight. A work presentation due tomorrow needs 60 minutes. A certification course needs 45 minutes to keep my streak. I promised to call my sister for 15 minutes. What should I do?';
+  const builtInCallsBefore = providerCalls.length;
+  const noAiEnv={...env,GROQ_API_KEY:undefined,GONKAROUTER_API_KEY:undefined};
+  r=await onRequest({request:request('/api/expert/deep',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({question:builtInQuestion})}),env:noAiEnv,params:{},waitUntil(){},passThroughOnException(){}});
+  const builtInAnswer=await r.json();
+  check('authenticated paid built-in reasoning works without a provider and protects the exact time budget',r.status===200 && builtInAnswer.source==='built-in' && builtInAnswer.advice.includes('120 minutes') && builtInAnswer.advice.includes('30-minute shortfall') && providerCalls.length===builtInCallsBefore);
+  const freeLocalDB=new MockD1();
+  r=await onRequest({request:request('/api/expert/deep',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({question:builtInQuestion})}),env:{...noAiEnv,DB:freeLocalDB},params:{},waitUntil(){},passThroughOnException(){}});
+  check('built-in paid reasoning still requires the real entitlement',r.status===403 && providerCalls.length===builtInCallsBefore);
   // Modeled persona cases capture what is actually sent to the configured model.
   // Provider output is mocked, so these checks do not assert real-world advice quality.
   const personaCases = [
