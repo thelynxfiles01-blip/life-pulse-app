@@ -2611,7 +2611,12 @@ export default function App() {
       setToast('Your seven-day strategy is active and cannot be replaced yet. It remains in place until its original expiry.');
       return;
     }
-    const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
+    const result = buildWeeklyStrategy(tasks, carryoverTasks, history, strategyIntent || undefined);
+    if (!result.selectedTasks.length) {
+      setWeekPlan(weeklyPlanFromEvidence(result));
+      setToast('Add one real open commitment before starting a seven-day strategy. No plan was locked.');
+      return;
+    }
     if (weekPlanWindow) {
       setWeeklyPlanHistory(current => [
         weekPlanWindow,
@@ -3443,12 +3448,21 @@ export default function App() {
       setToast('Your current seven-day plan is locked until its original expiry. You can keep today flexible without resetting the strategy.');
       return;
     }
-    const result = buildWeeklyStrategy(tasks, carryoverTasks, history);
+    const now = new Date();
+    const result = buildWeeklyStrategy(tasks, carryoverTasks, history, selectedScenario);
     setStrategyIntent(selectedScenario);
     setWeekPlan(weeklyPlanFromEvidence(result));
     haptic(16);
-    setToast(`${selectedScenario} focus is set. Weekly actions still come from your recorded tasks.`);
-    setTab('today');
+    if (!result.selectedTasks.length) {
+      setToast(`${selectedScenario} direction saved. Add a real open commitment to start the seven-day experiment; nothing has been locked.`);
+      return;
+    }
+    if (weekPlanWindow) {
+      setWeeklyPlanHistory(current => [weekPlanWindow, ...current.filter(item => item.id !== weekPlanWindow.id)].slice(0, 30));
+    }
+    const allocations = createWeeklyPlanAllocations(clockSnapshot.date, result.selectedTasks, localTimezone);
+    setWeekPlanWindow(createWeeklyPlanWindow(uid(), now, clockSnapshot.date, localTimezone, 2, allocations));
+    setToast(`${selectedScenario} is active for seven days. Review your linked commitments in Weekly Strategy.`);
   };
 
   const continuity = calculateContinuity(history);
@@ -5048,7 +5062,7 @@ export default function App() {
             )}
 
             {(history.length >= 3 || activeWeeklyPlan || weekPlan.length > 0) && (
-            <details className="glass replay-module"><summary><span><strong>Weekly Strategy</strong><small>{activeWeeklyPlan ? weeklyPlanRemainingText : 'Choose priorities for seven days'}</small></span></summary>
+            <details id="weekly-strategy-module" className="glass replay-module"><summary><span><strong>Weekly Strategy</strong><small>{activeWeeklyPlan ? weeklyPlanRemainingText : 'Choose priorities for seven days'}</small></span></summary>
             <section className="glass panel">
               <div className="eyebrow">WEEKLY STRATEGY</div>
               <div className="section-head">
@@ -5238,7 +5252,7 @@ export default function App() {
                   <p>
                     {premiumActive
                       ? strategyIntent === selectedScenario
-                        ? 'Active across Today, Weekly Strategy and Deep Expert.'
+                        ? activeWeeklyPlan ? 'Your seven-day experiment is active. Deep Expert can use this direction.' : 'Direction saved. Add a real open commitment before starting a seven-day experiment.'
                         : 'Apply it when this is the direction you actually want the Engine to use.'
                       : 'Preview only in Free. Premium can apply the strategy.'}
                   </p>
@@ -5247,6 +5261,14 @@ export default function App() {
                   <Target size={17} /> {premiumActive ? 'Apply this strategy' : 'Unlock & apply'}
                 </button>
               </div>
+              {premiumActive && strategyIntent === selectedScenario && (activeWeeklyPlan ? (
+                <button className="secondary" onClick={() => {
+                  const weekly = document.getElementById('weekly-strategy-module') as HTMLDetailsElement | null;
+                  if (weekly) { weekly.open = true; weekly.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+                }}>Review seven-day experiment</button>
+              ) : (
+                <button className="secondary" onClick={() => setTab('today')}>Add a real commitment</button>
+              ))}
             </section>
             </details>
             )}
