@@ -252,8 +252,9 @@ def main():
     check(bool(icon_import and re.search(r"\bZap\b", icon_import.group(1)) and re.search(r"\bTrendingUp\b", icon_import.group(1))),
           "landing page imports every Lucide icon used by the first-visit experience")
     check("Do what matters. <span>Feel the progress.</span>" in LANDING
-          and "Imagine closing one important loop" in LANDING
-          and "monthlyPrice" in LANDING and "Make my first move" in LANDING,
+          and "Get one thing off your mind" in LANDING
+          and "monthlyPrice" in LANDING and "Find my first move" in LANDING
+          and LANDING.count("resetCompletedAt ? '/app' : '#pulse-moment'") == 2,
           "hero leads with immediate felt progress and future-self identity before evidence-based protection")
     check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium{monthlyPricingReady" in LANDING,
           "day-one Premium entry point is visible from the first screen and its live regional price is disclosed on the landing page")
