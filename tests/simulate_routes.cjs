@@ -631,6 +631,13 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/dodo/portal', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({}) }));
   check('billing portal cannot be opened before an entitlement has a verified customer link', r.status === 404 && calls.length === 2);
 
+  const callsBeforeUsdCheckout = calls.length;
+  r = await invoke(requestFromCountry('CA','/api/dodo/checkout',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({plan:'monthly'})}));
+  check('checkout explicitly requests USD for countries outside localized coverage',r.status === 200 && calls.length === callsBeforeUsdCheckout+1 && calls.at(-1).body.billing_country === undefined && calls.at(-1).body.billing_address.country === 'CA' && calls.at(-1).body.billing_currency === 'USD');
+  r = await onRequest({request:requestFromCountry('NG','/api/dodo/checkout',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({plan:'monthly'})}),env:{...env,DODO_ANNUAL_PRODUCT_ID:undefined},params:{},waitUntil(){},passThroughOnException(){}});
+  check('a configured monthly plan can create checkout even when annual is unconfigured',r.status === 200 && calls.at(-1).body.product_cart[0].product_id === 'pdt_monthly_test' && calls.at(-1).body.billing_currency === undefined);
+  r = await onRequest({request:requestFromCountry('NG','/api/dodo/checkout',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({plan:'annual'})}),env:{...env,DODO_ANNUAL_PRODUCT_ID:undefined},params:{},waitUntil(){},passThroughOnException(){}});
+  check('a checkout for an unconfigured product fails closed',r.status === 503);
   const activeEvent = { type: 'subscription.active', timestamp: new Date(Date.now() - 10000).toISOString(), data: { status: 'active', subscription_id: 'sub-new', product_id: 'pdt_monthly_test', customer: { customer_id: 'cus-sim' }, metadata: { app_user_id: 'sim-user-1', plan: 'monthly' } } };
   const activeRaw = body(activeEvent);
   r = await invoke(await signedWebhook(activeRaw, 'evt-active-1'));
@@ -814,8 +821,9 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   r = await invoke(request('/api/expert/pulse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'x'.repeat(25 * 1024) }));
   check('oversized AI prompt is rejected before any provider request', r.status === 413);
   env.GROQ_API_KEY = undefined;
+  const callsBeforeNoAi = calls.length;
   r = await invoke(request('/api/dodo/checkout', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ plan: 'monthly' }) }));
-  check('Premium checkout is blocked when no AI provider is configured, preventing an unusable paid first session', r.status === 503 && calls.length === 2 && (await r.json()).error.includes('AI provider'));
+  check('Premium checkout is blocked when no AI provider is configured, preventing an unusable paid first session', r.status === 503 && calls.length === callsBeforeNoAi && (await r.json()).error.includes('AI provider'));
   r = await invoke(request('/api/expert/pulse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body({ question: 'What next?' }) }));
   check('AI is unavailable without a provider key and responds cleanly instead of calling a provider', r.status === 503);
 
