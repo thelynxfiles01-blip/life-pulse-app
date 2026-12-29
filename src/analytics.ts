@@ -9,7 +9,8 @@ export type MetricEvent =
   | 'planner_opened' | 'planner_viewed'
   | 'move_saved' | 'first_move_saved' | 'move_completed' | 'move_missed'
   | 'day_sealed' | 'journey_viewed' | 'premium_viewed' | 'checkout_started'
-  | 'daily_checkin_saved' | 'decision_preview_used' | 'deep_expert_used';
+  | 'daily_checkin_saved' | 'decision_preview_used' | 'deep_expert_used'
+  | 'first_move_completed' | 'checkout_intent' | 'checkout_failed' | 'account_authenticated' | 'decision_preview_unavailable';
 
 type MetricProperties = {
   plan?: MetricPlan;
@@ -48,6 +49,8 @@ export function clearAnalyticsIdentifiers(): void {
   try {
     localStorage.removeItem(VISITOR_KEY);
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(SESSION_KEY + '-utc-date');
+    Object.keys(localStorage).filter(key => key.startsWith('life-pulse-metric-sent-') || key.startsWith('life-pulse-first-move-saved-')).forEach(key => localStorage.removeItem(key));
     const oldKeys = Object.keys(sessionStorage).filter(key => key.startsWith('life-pulse-metric-sent-'));
     oldKeys.forEach(key => sessionStorage.removeItem(key));
   } catch { /* Failure to clear identifiers never re-enables measurement. */ }
@@ -65,48 +68,52 @@ export function getAnalyticsVisitorId(): string | null {
 function getAnalyticsSessionId(): string | null {
   if (getAnalyticsConsent() !== 'accepted') return null;
   try {
+    const date = new Date().toISOString().slice(0, 10);
+    const dateKey = `${SESSION_KEY}-utc-date`;
     let value = sessionStorage.getItem(SESSION_KEY);
-    if (!value) { value = createId(); sessionStorage.setItem(SESSION_KEY, value); }
+    if (!value || sessionStorage.getItem(dateKey) !== date) {
+      value = createId(); sessionStorage.setItem(SESSION_KEY, value); sessionStorage.setItem(dateKey, date);
+    }
     return value;
   } catch { return null; }
 }
+
+const pendingMarkers = new Set<string>();
 
 export async function trackMetric(event: MetricEvent, properties: MetricProperties = {}): Promise<void> {
   const visitorId = getAnalyticsVisitorId();
   const sessionId = getAnalyticsSessionId();
   if (!visitorId || !sessionId) return;
-  const dedupeKey = `life-pulse-metric-sent-${sessionId}-${event}-${properties.plan || properties.checkInMode || properties.resetIntent || ''}`;
-  // Only one-off page/session events use this guard; repeated actions remain countable.
-  const oneOff = event === 'landing_view' || event === 'planner_viewed' || event === 'journey_viewed' || event === 'premium_viewed';
-  if (event === 'first_move_saved') {
-    const firstMoveMarker = `life-pulse-first-move-saved-${visitorId}`;
-    try { if (localStorage.getItem(firstMoveMarker)) return; localStorage.setItem(firstMoveMarker, '1'); }
-    catch { return; }
-  }
-  if (oneOff) {
-    try { if (sessionStorage.getItem(dedupeKey)) return; sessionStorage.setItem(dedupeKey, '1'); }
-    catch { return; }
+  const lifetime = event === 'first_move_saved' || event === 'first_move_completed';
+  const oneOff = ['session_started', 'landing_view', 'planner_viewed', 'journey_viewed', 'premium_viewed', 'pulse_to_action'].includes(event);
+  let storage: Storage;
+  try { storage = lifetime ? localStorage : sessionStorage; } catch { return; }
+  const marker = lifetime ? `life-pulse-metric-sent-${visitorId}-${event}` : oneOff ? `life-pulse-metric-sent-${sessionId}-${event}` : null;
+  let eventId = createId();
+  if (marker) {
+    try {
+      if (storage.getItem(marker) === '1' || pendingMarkers.has(marker)) return;
+      if (event === 'first_move_saved' && localStorage.getItem(`life-pulse-first-move-saved-${visitorId}`) === '1') return;
+      const prior = storage.getItem(marker);
+      if (prior) eventId = prior;
+      else storage.setItem(marker, eventId);
+      pendingMarkers.add(marker);
+    } catch { return; }
   }
   try {
-    await fetch('/api/metrics/event', {
+    const response = await fetch('/api/metrics/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ eventId: createId(), visitorId, sessionId, event, ...properties }),
+      body: JSON.stringify({ eventId, visitorId, sessionId, event, ...properties }),
       keepalive: true,
     });
+    if (response.ok && marker && getAnalyticsConsent() === 'accepted') storage.setItem(marker, '1');
   } catch { /* Optional measurement must never interrupt the product. */ }
+  finally { if (marker) pendingMarkers.delete(marker); }
 }
 
 export function trackSessionStartedOnce(): void {
-  const visitorId = getAnalyticsVisitorId();
-  const sessionId = getAnalyticsSessionId();
-  if (!visitorId || !sessionId) return;
-  const marker = `life-pulse-session-started-${sessionId}`;
-  try {
-    if (sessionStorage.getItem(marker)) return;
-    sessionStorage.setItem(marker, '1');
-  } catch { return; }
   void trackMetric('session_started');
 }
 
