@@ -47,7 +47,9 @@ async function decline(page) {
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(base);
       await decline(page);
-      await page.getByRole('link', { name: 'Make my first move', exact: true }).waitFor();
+      const firstEntry = page.getByRole('link', { name: 'Find my first move', exact: true });
+      await firstEntry.waitFor();
+      assert.equal(await firstEntry.getAttribute('href'), '#pulse-moment', 'Hero CTA must lead to the optional moment before reset');
       await measure(page, width, 'landing', ['.lp-hero-actions', '.lp-pulse-moment-card']);
       if (width === 320 || width === 390) {
         await page.goto(base + '/app?tab=journey');
@@ -58,7 +60,10 @@ async function decline(page) {
         await page.goto(base);
       }
       if (width === 390) {
+        await firstEntry.click();
+        await page.waitForURL(/#pulse-moment$/);
         await page.getByRole('button', { name: 'A confidence boost', exact: true }).click();
+        assert.match(await page.locator('.lp-pulse-message').innerText(), /real proof you can take another step/);
         await page.getByRole('link', { name: 'Turn this into my next move', exact: true }).click();
         await page.getByRole('textbox', { name: 'What matters most to you right now?' }).fill('Draft a project outline');
         await page.getByRole('button', { name: '5 MIN', exact: true }).click();
