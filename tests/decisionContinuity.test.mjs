@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {retainDecisionForCheckout, restoreCheckoutDecision, clearCheckoutDecision, decisionNextMove} from '../.test-build/decisionContinuity.js';
+const newStore=()=>{const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};};
+const store=newStore(), now=10_000_000;
+retainDecisionForCheckout('a','Compare these deadlines',store,now);
+assert.equal(restoreCheckoutDecision('a',store,now+10),'Compare these deadlines');
+assert.equal(restoreCheckoutDecision('a',store,now+10),null,'one-time restore');
+retainDecisionForCheckout('a','Private draft',store,now);
+assert.equal(restoreCheckoutDecision('b',store,now),null,'never restore another account');
+retainDecisionForCheckout('a','Old question',store,now);
+assert.equal(restoreCheckoutDecision('a',store,now+7200001),null,'expired draft');
+retainDecisionForCheckout('a','Delete me',store,now);
+clearCheckoutDecision(store); assert.equal(restoreCheckoutDecision('a',store,now),null);
+assert.equal(decisionNextMove('MY READ: choose carefully\n**NEXT MOVE:** Spend 35 minutes on the proposal.\nCHECKPOINT: Draft ready.'),'Spend 35 minutes on the proposal.');
+assert.equal(decisionNextMove('No explicit action in this answer.'),null);
+assert.equal(decisionNextMove('NEXT MOVE:'),null);
+console.log('Decision draft privacy, expiry, one-time restore and explicit action extraction passed.');

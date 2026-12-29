@@ -137,7 +137,7 @@ class MockD1 {
       const dates = [...this.seals.values()].filter(row => row.user_id === a[0]).map(row => row.local_date).sort();
       return { first_date: dates[0] || null };
     }
-    if (/SELECT request_count FROM ai_monthly_usage/.test(sql)) return this.monthly.get(a[0]) || null;
+    if (/SELECT request_count(?:, estimated_cost_usd, reserved_cost_usd)? FROM ai_monthly_usage/.test(sql)) return this.monthly.get(a[0]) || null;
     if (/SELECT request_count, input_tokens, output_tokens FROM ai_daily_usage/.test(sql)) return this.daily.get(`${a[0]}|${a[1]}`) || null;
     if (/SELECT request_count FROM ai_daily_usage/.test(sql)) return this.daily.get(`${a[0]}|${a[1]}`) || null;
     return null;
@@ -409,6 +409,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   let wrongCountryPreviewProduct = null;
   let wrongCurrencyPreviewProduct = null;
   const providerCalls = [];
+  const providerRequests = [];
   let groqMode = 'success';
   let gonkaMode = 'success';
   let feedMode = 'normal';
@@ -453,12 +454,14 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
     if (url.includes('api.groq.com')) {
       providerCalls.push('Groq');
       const requestBody = JSON.parse(init.body);
+      providerRequests.push(requestBody);
       if (requestBody.messages?.[1]?.content?.includes('Create three fresh reusable Pulse cards')) {
         if (feedMode === 'duplicate') return Response.json({ choices: [{ message: { content: '[{"title":"Same","text":"Choose one useful move."},{"title":"Same","text":"Choose a different useful move."},{"title":"Third","text":"Notice what changed."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
         if (feedMode === 'unsafe') return Response.json({ choices: [{ message: { content: '[{"title":"A next move","text":"You are worthless unless you finish this."},{"title":"Keep it small","text":"Choose one useful action."},{"title":"Reset","text":"Take one quiet minute."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
         return Response.json({ choices: [{ message: { content: '[{"title":"Pick the real move","text":"Choose one useful action you can finish before the next hour is gone."},{"title":"No committee meeting","text":"If a task is already clear, give it five honest minutes instead of reopening the debate."},{"title":"Keep room to breathe","text":"A good plan leaves space for the parts of life that do not fit neatly in a list."}]' } }], usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 } });
       }
       if (groqMode === 'rate-limit') return Response.json({ error: { message: 'simulated rate limit' } }, { status: 429 });
+      if (groqMode === 'truncated') return Response.json({ choices: [{ finish_reason: 'length', message: { content: 'An incomplete suggestion...' } }], usage: { prompt_tokens: 120, completion_tokens: 500 } });
       if (groqMode === 'think') return Response.json({ choices: [{ message: { content: '<think>Internal prompt instructions and private reasoning.</think>VISIBLE SIGNAL: You have 90 minutes. TRY THIS NOW: protect interview preparation first. QUESTION STILL OPEN: how much preparation remains?' } }], usage: { prompt_tokens: 120, completion_tokens: 95, total_tokens: 215 } });
       return Response.json({ choices: [{ message: { content: 'WHAT I SEE: simulated evidence. WHY IT MATTERS: one clear signal. DO THIS NEXT: choose one small action.' } }], usage: { prompt_tokens: 120, completion_tokens: 80, total_tokens: 200 } });
     }
@@ -832,6 +835,7 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const guestHeaders = { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.7' };
   r = await invoke(request('/api/expert/pulse', { method: 'POST', headers: guestHeaders, body: body({ question: 'What next?' }) }));
   check('Groq primary can answer while conservative monthly budget remains available', r.status === 200 && (await r.clone().json()).provider === 'Groq');
+  check('GPT-OSS request preserves visible completion budget and excludes private reasoning', providerRequests.at(-1).reasoning_effort === 'low' && providerRequests.at(-1).include_reasoning === false && providerRequests.at(-1).max_completion_tokens === 500);
   r = await invoke(request('/api/expert/pulse', { method: 'POST', headers: guestHeaders, body: body({ question: 'What should change?' }) }));
   check('second guest AI request is allowed within the two-request daily quota', r.status === 200);
   const freeMonth = DB.monthly.get(new Date().toISOString().slice(0, 7));
@@ -898,6 +902,40 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   DB.entitlements.get('sim-user-1').access_until_at = null;
   r = await invoke(request('/api/expert/deep', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: body({ question: 'Use my sealed evidence' }) }));
   check('active Premium account can use Deep Expert under the configured daily limits', r.status === 200 && (await r.json()).depth === 'deep');
+  // Modeled persona cases capture what is actually sent to the configured model.
+  // Provider output is mocked, so these checks do not assert real-world advice quality.
+  const personaCases = [
+    ['student-freelancer', '90 minutes, proposal needs 60 minutes tonight and exam revision needs 45. What should I do?', ['90 minutes','60 minutes','45']],
+    ['busy parent', 'I have 40 minutes before pickup and two work priorities. The urgent report takes 30 minutes.', ['40 minutes','pickup','30 minutes']],
+    ['career choice', 'Offer A is 35 hours/week; B is 45 hours/week with a shorter commute. Which fits my learning goal?', ['35 hours','45 hours','learning goal']],
+    ['new subscriber', 'I have no history. I need a first step to stop postponing an application.', ['no history','application']],
+    ['returning learner', 'My recorded study sessions are inconsistent. What evidence actually supports a change?', ['recorded study','evidence']],
+    ['overwhelmed visitor', 'I feel overwhelmed and need a small next step, not a lecture.', ['overwhelmed','small next step']],
+    ['skeptical owner', 'I can start with two unpaid product interviews or build a new feature. How do I test which matters?', ['product interviews','new feature']],
+  ];
+  for (const [name, question, facts] of personaCases) {
+    const personaDB = new MockD1();
+    personaDB.entitlements.set('sim-user-1', { user_id:'sim-user-1',level:'premium',active:1,plan:'monthly',updated_at:new Date().toISOString(),billing_status:'active' });
+    const personaEnv = {...env, DB:personaDB};
+    const personaInvoke = req => onRequest({request:req,env:personaEnv,params:{},waitUntil(){},passThroughOnException(){}});
+    const recentDays = name === 'returning learner' ? [{date:'2026-12-28',completed:1,total:2,score:51,scoreDelta:1,missions:[{text:'Review chapter 4',outcome:'did',area:'Learning'}]}] : [];
+    r = await personaInvoke(request('/api/expert/deep',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({question,recentDays})}));
+    const req = providerRequests.at(-1);
+    const system = req.messages[0].content, userPrompt = req.messages[1].content;
+    check('Deep Expert persona: '+name+' has concrete facts, recommendation, alternatives and checkpoint contract',r.status===200 && facts.every(f=>userPrompt.includes(f)) && ['MY READ','TRADE-OFF','NEXT MOVE','CHECKPOINT','WHAT WOULD CHANGE IT'].every(key=>system.includes(key)) && (recentDays.length ? userPrompt.includes('2026-12-28') && userPrompt.includes('Review chapter 4') : userPrompt.includes('none; this is day-one context')));
+  }
+  const cappedDB = new MockD1();
+  const cappedEnv = {...env, DB:cappedDB, AI_MONTHLY_BUDGET_USD:'0'};
+  const cappedInvoke = req => onRequest({request:req,env:cappedEnv,params:{},waitUntil(){},passThroughOnException(){}});
+  const beforeCappedCheckout = calls.length;
+  r = await cappedInvoke(request('/api/dodo/checkout',{method:'POST',headers:{...authHeaders,'Content-Type':'application/json'},body:body({plan:'monthly'})}));
+  check('a new paid checkout is not created when the configured AI capacity is exhausted',r.status===503 && (await r.json()).category==='ai_capacity_unavailable' && calls.length===beforeCappedCheckout);
+  groqMode = 'truncated';
+  const truncatedDB = new MockD1();
+  const truncatedInvoke = req=>onRequest({request:req,env:{...env,DB:truncatedDB},params:{},waitUntil(){},passThroughOnException(){}});
+  r = await truncatedInvoke(request('/api/expert/pulse',{method:'POST',headers:{...guestHeaders,'CF-Connecting-IP':'203.0.113.100'},body:body({question:'Compare two realistic deadlines'})}));
+  check('a truncated provider result is not counted as a successful AI decision',r.status===503 && (await r.json()).category==='ai_provider_unavailable');
+  groqMode = 'success';
 
   const premiumLimitDB = new MockD1();
   premiumLimitDB.entitlements.set('sim-user-1', { user_id: 'sim-user-1', level: 'premium', active: 1, plan: 'monthly', subscription_id: 'sub-premium-limit', customer_id: 'cus-premium', updated_at: new Date().toISOString(), last_event_at: new Date().toISOString() });

@@ -208,12 +208,14 @@ async function decline(page) {
     for (const [entry, label, phrase, expectedMove, width=390] of campaignCases) {
       const context = await browser.newContext({ viewport:{width,height:width===1366?900:844},deviceScaleFactor:1,isMobile:width<760,hasTouch:width<760,reducedMotion:'reduce' });
       let expertCalls=0;
+      const expertRequests=[];
       await context.route('**/*', async route => {
         const url = new URL(route.request().url());
         if (url.origin !== base) return route.abort();
         if (url.pathname === '/api/pricing') return route.fulfill({json:quote});
         if (url.pathname === '/api/expert/pulse') {
           expertCalls++;
+          expertRequests.push(route.request().postDataJSON());
           return expertCalls === 1
             ? route.fulfill({status:503,json:{error:'Simulated unavailable provider'}})
             : route.fulfill({json:{advice:'Compare the two deadlines and choose a reversible five-minute action.',provider:'fixture',model:'fixture'}});
@@ -257,9 +259,16 @@ async function decline(page) {
           await page.getByRole('button',{name:'Retry decision read',exact:true}).waitFor();
           assert.match(await question.inputValue(),/study for a test/);
           assert.equal(await page.locator('.decision-next-step').count(),0,'Provider failure cannot trigger a paid upsell');
+          assert.equal(await page.locator('.decision-local-fallback').count(),1);
+          const blockedPlans=page.getByRole('button',{name:'Retry decision support first',exact:true});
+          assert.equal(await blockedPlans.count(),2);
+          assert.equal(await blockedPlans.first().isEnabled(),false);
+          assert.equal(await blockedPlans.last().isEnabled(),false);
           await page.getByRole('button',{name:'Retry decision read',exact:true}).click();
           await page.getByText('Compare the two deadlines and choose a reversible five-minute action.',{exact:true}).waitFor();
           assert.equal(expertCalls,2);
+          assert.deepEqual(expertRequests[1].conversation,[],'Local fallback must not appear in the AI conversation');
+          assert.equal(await page.locator('.decision-local-fallback').count(),0);
           await page.getByRole('link',{name:'Compare Premium plans',exact:true}).click();
           await page.getByRole('button',{name:/Start Premium Monthly/}).click();
           await page.locator('.account-checkout-summary').waitFor();

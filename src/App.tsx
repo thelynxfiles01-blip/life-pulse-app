@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api } from './lib/api';
+import { retainDecisionForCheckout, restoreCheckoutDecision, clearCheckoutDecision, decisionNextMove } from './decisionContinuity';
 import { formatPremiumPrice, isPremiumPriceReady, usePremiumPricing } from './premiumPricing';
 import AnalyticsConsentNotice from './AnalyticsConsentNotice';
 import { ANALYTICS_CONSENT_EVENT, getAnalyticsVisitorId, trackMetric } from './analytics';
@@ -49,7 +50,7 @@ import {
 
 // Provider headings and emphasis are displayed as safe React text, not literal Markdown or injected HTML.
 function ExpertAdvice({ content }: { content: string }) {
-  return <div className="expert-answer-body">{content.split(/\n\s*\n/).filter(block => block.trim()).map((block, index) => <p key={index}>{block.split(/\*\*([^*\n]+)\*\*/g).map((part, innerIndex) => innerIndex % 2 === 1 ? <b key={innerIndex}>{part}</b> : part)}</p>)}</div>;
+  return <div className="expert-answer-body">{content.split(/\n+/).filter(block => block.trim()).map((block, index) => <p key={index}>{block.split(/\*\*([^*\n]+)\*\*/g).map((part, innerIndex) => innerIndex % 2 === 1 ? <b key={innerIndex}>{part}</b> : part)}</p>)}</div>;
 }
 
 type Area = typeof LIFE_AREAS[number];
@@ -1151,6 +1152,10 @@ export default function App() {
   const [expertTurns, setExpertTurns] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
   const [decisionReadSource, setDecisionReadSource] = useState<'ai' | 'local' | null>(null);
   const [decisionRoomDraft, setDecisionRoomDraft] = useState('');
+  const [decisionFailure, setDecisionFailure] = useState<{ kind: 'availability' | 'limit' | 'access'; text: string } | null>(null);
+  const [aiUnavailable, setAiUnavailable] = useState(false);
+  const [keepDecisionAfterCheckout, setKeepDecisionAfterCheckout] = useState(false);
+  const [restoredDecision, setRestoredDecision] = useState(false);
   const [optimizationNote, setOptimizationNote] = useState('');
   const [challenge, setChallenge] = useState<Challenge>(initialChallenge);
   const [challengeJoined, setChallengeJoined] = useState(
@@ -1350,8 +1355,14 @@ export default function App() {
         setChallengeStart(null);
         localStorage.removeItem(KEY + '-challengeStart');
         localStorage.removeItem(KEY + '-challenge');
+        clearCheckoutDecision();
         setExpertTurns([]);
         setExpertLoading(false);
+        setDecisionReadSource(null);
+        setDecisionFailure(null);
+        setAiUnavailable(false);
+        setKeepDecisionAfterCheckout(false);
+        setRestoredDecision(false);
         setExpertDraft('');
         setDecisionRoomDraft('');
         if (isSigningOut) localStorage.removeItem(KEY + '-accountOwner');
@@ -1478,6 +1489,12 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('status') !== 'success' || !authUser) return;
+    const restored = restoreCheckoutDecision(authUser.userId);
+    if (restored) {
+      setDecisionRoomDraft(current => current.trim() ? current : restored);
+      setRestoredDecision(true);
+      setTab('premium');
+    }
     window.history.replaceState({}, document.title, window.location.pathname);
     let alive = true;
     let attempts = 0;
@@ -2148,6 +2165,8 @@ export default function App() {
         : `Reordered ${open.length} open tasks. Start with: ${focusNames}. The remaining ${open.length - selected.length} stay available below without becoming urgent.`
     );
     setExpertTurns([]);
+    setDecisionFailure(null);
+    setDecisionReadSource(null);
     setExpertDraft('');
     setDecisionRoomDraft('');
     document.getElementById('today-plan')?.scrollIntoView({
@@ -2191,69 +2210,16 @@ export default function App() {
     setToast(`Protected: ${recommendedTask.text}`);
   };
 
-  const localExpertAnswer = (asked: string) => {
-    const lower = asked.toLowerCase();
-
-    if (!premiumActive) {
-      const latest = sealedToday && history[0] ? history[0] : null;
-      const open = tasks.filter(isPendingTask);
-      const protectedTasks = open.filter(task => task.protected);
-      const visibleSignal = latest
-        ? `Your last sealed day records ${latest.completed}/${latest.total} completed moves and ${latest.areas.length} lanes touched.`
-        : `${todayCompleted} completed, ${todayMissed} missed honestly, ${pendingOutcomes} pending and ${todayLanes.length} verified lanes are currently recorded.`;
-      const nextMove = latest
-        ? tomorrowPlan([], history, latest.scoreDelta, latest.areas, latest.total, latest.reflection)
-        : protectedTasks[0]?.text || open[0]?.text || decision.action;
-      if (lower.includes('score')) {
-        return `VISIBLE RECORD: Life Score is ${latest?.score ?? life.score}. ${latest ? `The latest sealed move was ${latest.scoreDelta >= 0 ? '+' : ''}${latest.scoreDelta}.` : todayImpact === 0 ? 'There is no projected movement yet.' : `Today is projected ${todayImpact >= 0 ? '+' : ''}${todayImpact} on seal.`} NEXT STEP: resolve each move honestly before sealing.`;
-      }
-      if (lower.includes('pattern')) {
-        return history.length >= 3
-          ? `VISIBLE SIGNAL: ${history.length} sealed days are available, with ${Math.round(completionRate * 100)}% recent recorded completion. That is a description, not an explanation. QUESTION STILL OPEN: is the result being shaped by timing, task size or competing priorities? Deep Expert compares the evidence; this free fallback will not guess the punchline.`
-          : `VISIBLE SIGNAL: ${history.length} sealed day${history.length === 1 ? '' : 's'} recorded so far. QUESTION STILL OPEN: what will repeat once there is enough real evidence to compare? A personal pattern is not ready yet.`;
-      }
-      return `VISIBLE SIGNAL: ${visibleSignal} TRY THIS NOW: ${nextMove} QUESTION STILL OPEN: what is the most important trade-off behind this choice? Deep Expert weighs the alternatives and the cost of each path.`;
-    }
-
-    if (sealedToday && history[0]) {
-      const last = history[0];
-      if (lower.includes('pattern')) {
-        return `WHAT I SEE: the latest sealed day moved Life Score ${last.scoreDelta >= 0 ? '+' : ''}${last.scoreDelta}, with ${last.completed}/${last.total} moves honored and ${last.areas.length} lanes touched. WHY IT MATTERS: the sealed record is now stronger evidence than an empty current canvas. DO THIS NEXT: ${tomorrowPlan([], history, last.scoreDelta, last.areas, last.total, last.reflection)}.`;
-      }
-      if (lower.includes('score')) {
-        return `WHAT I SEE: Life Score is ${last.score} after a sealed move of ${last.scoreDelta >= 0 ? '+' : ''}${last.scoreDelta}. WHY IT MATTERS: the result is committed and carries into tomorrow. DO THIS NEXT: ${tomorrowPlan([], history, last.scoreDelta, last.areas, last.total, last.reflection)}.`;
-      }
-      return `WHAT I SEE: ${last.completed}/${last.total} moves honored, ${last.areas.length} lanes touched, and Life Score ${last.scoreDelta >= 0 ? '+' : ''}${last.scoreDelta}. WHY IT MATTERS: this is the evidence Life Pulse will learn from; the blank task canvas is normal after a seal. DO THIS NEXT: ${tomorrowPlan([], history, last.scoreDelta, last.areas, last.total, last.reflection)}.`;
-    }
-
-    const open = tasks.filter(isPendingTask);
-    const protectedTasks = tasks.filter(task => task.protected && isPendingTask(task));
-    const laneText = todayLanes.length ? todayLanes.join(', ') : 'no verified lanes yet';
-    if (lower.includes('pattern')) {
-      return history.length >= 3
-        ? `WHAT I SEE: ${history.length} sealed days, ${Math.round(completionRate * 100)}% recent completion, and ${laneText}. WHY IT MATTERS: that is enough evidence to compare behavior, but not to treat every signal as permanent. DO THIS NEXT: repeat the smallest behavior that produced your strongest recent win.`
-        : `WHAT I SEE: this is still a baseline with ${history.length} sealed day${history.length === 1 ? '' : 's'}. WHY IT MATTERS: a pattern needs repeated evidence, not a guess from one day. DO THIS NEXT: create and seal a few real days so the Expert can compare what actually works.`;
-    }
-    if (lower.includes('score')) {
-      return todayImpact === 0
-        ? `WHAT I SEE: Life Score is ${life.score}/100 and there is no projected movement yet. WHY IT MATTERS: only explicit outcomes create score movement at close. DO THIS NEXT: record one Did it or an honest Didn't do it outcome, then seal when every move is resolved.`
-        : `WHAT I SEE: ${todayCompleted} did, ${todayMissed} missed honestly, and the projected move is ${todayImpact >= 0 ? '+' : ''}${todayImpact}. WHY IT MATTERS: the score is protected from premature credit until sealing. DO THIS NEXT: resolve every remaining move, then seal.`;
-    }
-    if (lower.includes('next')) {
-      return open.length
-        ? `WHAT I SEE: ${open.length} unresolved move${open.length === 1 ? '' : 's'}, ${load} open-load points, ${protectedTasks.length} protected, and ${todayCompleted} did today. WHY IT MATTERS: the next decision should reduce friction, not add another task. DO THIS NEXT: ${protectedTasks[0]?.text || decision.action}.`
-        : `WHAT I SEE: every move has an outcome. WHY IT MATTERS: the day is ready for an honest close. DO THIS NEXT: review the evidence once, then seal the day.`;
-    }
-    return `WHAT I SEE: ${todayCompleted} did, ${todayMissed} missed honestly, ${pendingOutcomes} pending, and ${todayLanes.length} verified lanes. WHY IT MATTERS: the Engine is balancing workload, execution, balance and strategy rather than mood alone. DO THIS NEXT: ${pendingOutcomes ? 'resolve every move honestly before sealing' : decision.action}.`;
-  };
-
   const askExpert = async (question?: string, scrollToExpert = false) => {
-    const asked = (typeof question === 'string' ? question : '').trim() || 'What should I do next?';
+    if (expertLoading) return;
+    const asked = ((typeof question === 'string' ? question : '').trim() || 'What should I do next?').slice(0, premiumActive ? 1000 : 500);
     const depth = premiumActive ? 'deep' : 'standard';
     const requestEpoch = privateStateEpochRef.current;
     haptic(10);
     setExpertLoading(true);
-    setToast(premiumActive ? 'Pulse Expert is reasoning across your full history…' : 'Evidence Read is using your live signal…');
+    setDecisionFailure(null);
+    setRestoredDecision(false);
+    setToast(premiumActive ? 'Deep Expert is comparing your decision and available evidence…' : 'Evidence Read is considering your decision…');
     if (scrollToExpert) document.querySelector('.expert-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
       const requestToken = authUser ? await authTokenFor(authUser) : null;
@@ -2271,15 +2237,17 @@ export default function App() {
         strategyIntent,
         selectedScenario,
         depth,
-        conversation: expertTurns.slice(-8),
-        tasks: tasks.map(task => ({
-          text: task.text,
+        conversation: expertTurns.slice(-8).map(turn => ({ role: turn.role, content: turn.content.slice(0, 900) })),
+        tasks: tasks.slice(0, 14).map(task => ({
+          text: task.text.slice(0, 180),
           area: task.area,
           priority: task.priority,
           outcome: task.outcome,
           done: isDidTask(task),
         })),
-        recentDays: (premiumActive ? history.slice(0, 30) : []).map(day => ({
+        recentDays: (premiumActive ? history.slice(0, 30) : []).map((day, index) => ({
+          date: day.date,
+          ...(index < 5 ? { missions: (day.missions || []).filter(mission => mission.outcome === 'did' || mission.outcome === 'missed').slice(0, 2).map(mission => ({ text: mission.text.slice(0, 110), outcome: mission.outcome, area: mission.area })) } : {}),
           score: day.score,
           scoreDelta: day.scoreDelta,
           completed: day.completed,
@@ -2291,10 +2259,12 @@ export default function App() {
       }, requestToken);
       if (requestEpoch !== privateStateEpochRef.current) return;
       const providerAdvice = response.data?.advice;
-      setDecisionReadSource(typeof providerAdvice === 'string' && providerAdvice.trim() ? 'ai' : 'local');
-      if (typeof providerAdvice === 'string' && providerAdvice.trim()) void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
-      else if (!premiumActive) void trackMetric('decision_preview_unavailable');
-      const finalAdvice = typeof providerAdvice === 'string' && providerAdvice.trim() ? providerAdvice.trim() : localExpertAnswer(asked);
+      if (typeof providerAdvice !== 'string' || !providerAdvice.trim()) throw new Error('The decision service returned no answer.');
+      setDecisionReadSource('ai');
+      setDecisionFailure(null);
+      setAiUnavailable(false);
+      void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
+      const finalAdvice = providerAdvice.trim();
       setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: finalAdvice }].slice(-12));
       setExpertDraft('');
       setDecisionRoomDraft('');
@@ -2320,17 +2290,19 @@ export default function App() {
             : todayImpact === 0
               ? `Life Score is ${life.score}. There is no projected movement yet because no explicit outcome has been recorded.`
               : `Life Score is ${life.score}. Today is projected ${todayImpact >= 0 ? '+' : ''}${todayImpact} on seal. Resolve every move before closing.`
-          : sealedToday && history[0]
-            ? `The latest sealed record is ${history[0].completed}/${history[0].total} honored, ${history[0].areas.length} lanes and ${history[0].scoreDelta >= 0 ? '+' : ''}${history[0].scoreDelta} Life Score.`
-            : `${todayCompleted} did, ${todayMissed} missed honestly, ${pendingOutcomes} pending and ${load} open-load points give the Engine its current context.`;
-      setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: fallback }].slice(-12));
-      setExpertDraft('');
+          : 'The decision service could not complete a review. While it is unavailable, list each option, its non-negotiable constraint, what you give up, and one reversible step that could clarify the choice. This is a local worksheet, not a paid AI recommendation.';
+      // Do not feed a local worksheet back to the provider as a successful AI turn.
+      setExpertDraft(asked);
       setDecisionRoomDraft(asked);
       const failure = cause as { status?: number; message?: string };
       const failureMessage = (failure.message || '').toLowerCase();
-      if (failure.status === 429 || failureMessage.includes('daily ai limit') || failureMessage.includes('monthly ai')) {
+      const kind = failure.status === 429 || failureMessage.includes('daily ai limit') || failureMessage.includes('monthly ai') ? 'limit' : failure.status === 401 || failure.status === 403 ? 'access' : 'availability';
+      setDecisionFailure({ kind, text: fallback });
+      if (kind === 'availability') setAiUnavailable(true);
+      if (kind === 'limit') {
+        void refreshAIUsage();
         setToast('AI usage limit reached. Your saved plan and local evidence still work; AI access resets or resumes when the configured limit allows.');
-      } else if (failure.status === 401 || failure.status === 403) {
+      } else if (kind === 'access') {
         setToast('Sign in or confirm active Premium access to use Deep Expert. Your local evidence remains available.');
       } else {
         setToast(premiumActive ? 'Deep Expert is temporarily unavailable; showing your local evidence fallback.' : 'AI is temporarily unavailable; showing your local evidence read instead.');
@@ -2338,6 +2310,21 @@ export default function App() {
     } finally {
       if (requestEpoch === privateStateEpochRef.current) setExpertLoading(false);
     }
+  };
+
+  const selectedExpertMove = premiumActive && decisionReadSource === 'ai' && !expertLoading && !decisionFailure ? decisionNextMove(expertTurns[expertTurns.length - 1]?.content || '') : null;
+  const useExpertMove = () => {
+    if (!selectedExpertMove || sealedToday) return;
+    if (draft.trim()) { setToast('Your existing draft is safe. Save or clear it before bringing this recommendation into Today.'); return; }
+    setDraft(selectedExpertMove);
+    setTab('today');
+    setToast('Recommendation copied into your editable draft. Choose its life lane, then save only if it fits.');
+    requestAnimationFrame(() => document.getElementById('today-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  const startNewDecision = () => {
+    if (expertLoading) return;
+    setExpertTurns([]); setDecisionFailure(null); setDecisionReadSource(null); setExpertDraft(''); setDecisionRoomDraft(''); setRestoredDecision(false); setKeepDecisionAfterCheckout(false);
+    document.getElementById('life-pulse-decision-room-input')?.focus();
   };
 
   const completeChallenge = () => {
@@ -2580,6 +2567,8 @@ export default function App() {
     setMood(null);
     setOptimizationNote('');
     setExpertTurns([]);
+    setDecisionFailure(null);
+    setDecisionReadSource(null);
     setExpertDraft('');
     setDecisionRoomDraft('');
     setChallengeProof('');
@@ -3145,6 +3134,10 @@ export default function App() {
       const response = await api.post('/api/dodo/checkout', { plan, ...(visitorId ? { visitorId } : {}) }, token);
       const checkoutUrl = response.data?.checkoutUrl;
       if (checkoutUrl) {
+        // Explicit opt-in; this same-tab draft is never sent to Dodo.
+        const lastQuestion = decisionRoomDraft.trim() || [...expertTurns].reverse().find(turn => turn.role === 'user')?.content || '';
+        if (keepDecisionAfterCheckout && lastQuestion) retainDecisionForCheckout(profile.userId, lastQuestion);
+        else clearCheckoutDecision();
         void trackMetric('checkout_started', { plan });
         window.location.assign(checkoutUrl);
         return;
@@ -3184,6 +3177,7 @@ export default function App() {
 
   const startCheckout = async (plan: 'monthly' | 'annual') => {
     if (checkoutPlan || checkoutRequestInFlightRef.current) return;
+    if (aiUnavailable || expertLoading) { setToast('Finish or retry your decision read before purchasing. We want you to experience working decision support first.'); return; }
     void trackMetric('checkout_intent', { plan });
     const planPricingReady = plan === 'monthly' ? monthlyPricingReady : annualPricingReady;
     if (!planPricingReady) {
@@ -4411,7 +4405,7 @@ export default function App() {
                   </div>
                   <form className="expert-chat-compose" onSubmit={event => { event.preventDefault(); void askExpert(expertDraft, true); }}>
                     <label htmlFor="life-pulse-expert-question">Continue the conversation</label>
-                    <textarea id="life-pulse-expert-question" rows={2} maxLength={500} value={expertDraft} onChange={event => setExpertDraft(event.target.value)} placeholder="Add a constraint, challenge the recommendation, or ask a follow-up…" />
+                    <textarea id="life-pulse-expert-question" rows={2} maxLength={premiumActive ? 1000 : 500} value={expertDraft} onChange={event => setExpertDraft(event.target.value)} placeholder="Add a constraint, challenge the recommendation, or ask a follow-up…" />
                     <button className="primary" type="submit" disabled={!expertDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through it…' : expertTurns.length ? 'Send follow-up' : 'Ask Pulse Expert'}</button>
                   </form>
                   <div className="button-row">
@@ -4419,6 +4413,7 @@ export default function App() {
                       Optimize My Day
                     </button>
                   </div>
+                  {decisionFailure && <div className="decision-local-fallback" role="status"><strong>{decisionFailure.kind === 'limit' ? 'AI usage limit reached' : 'AI review not completed'}</strong><p>{decisionFailure.text}</p><small>Local worksheet · your question is still editable.</small></div>}
                   <div className="expert-lockline">
                     <span className={premiumActive ? 'status-dot active' : 'status-dot'} />
                     {premiumActive
@@ -5356,13 +5351,15 @@ export default function App() {
                 </div>
               </div>
 
+              {restoredDecision && <p className="decision-resume-note" role="status">Your saved decision is ready. Review or edit it, then ask Deep Expert when Premium is active. Nothing is sent automatically.</p>}
               <form className="premium-decision-form" onSubmit={event => { event.preventDefault(); void askExpert(decisionRoomDraft); }}>
                 <label htmlFor="life-pulse-decision-room-input">What decision are you trying to make?</label>
-                <textarea id="life-pulse-decision-room-input" rows={3} maxLength={500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes and three important priorities. Which should move first, and what can wait?'} />
+                <textarea id="life-pulse-decision-room-input" rows={3} maxLength={premiumActive ? 1000 : 500} value={decisionRoomDraft} onChange={event => setDecisionRoomDraft(event.target.value)} placeholder={expertTurns.length ? 'Ask a follow-up or add a new constraint…' : 'Example: I have 90 minutes, a deadline tomorrow and another priority. What should I protect first?'} />
                 <div className="premium-decision-actions">
                   <button className="primary" type="submit" disabled={!decisionRoomDraft.trim() || expertLoading}>{expertLoading ? 'Thinking through the decision…' : decisionReadSource === 'local' ? 'Retry decision read' : expertTurns.length ? 'Ask a follow-up' : premiumActive ? 'Ask Deep Expert' : 'Get my free decision read'}</button>
                   {!premiumActive && <span>Free · no account required for this current-decision read</span>}
-                  {premiumActive && <span>Deep Expert · uses your recent sealed history where available</span>}
+                  {premiumActive && <span>Deep Expert · compares your options and uses recorded evidence where available</span>}
+                  {(expertTurns.length > 0 || decisionFailure) && <button type="button" className="secondary decision-new" disabled={expertLoading} onClick={startNewDecision}>Start a new decision</button>}
                 </div>
               </form>
               <details className="premium-decision-disclosure">
@@ -5380,10 +5377,12 @@ export default function App() {
                   {expertLoading && <article className="premium-chat-turn assistant"><strong>LIFE PULSE</strong><p>Thinking through your follow-up and the context you already shared…</p></article>}
                 </div>
               )}
-              {expertTurns.length > 0 && !premiumActive && (
+              {decisionFailure && <div className="decision-local-fallback" role="status"><strong>{decisionFailure.kind === 'limit' ? 'AI usage limit reached' : decisionFailure.kind === 'access' ? 'Account access needs attention' : 'The AI response is temporarily unavailable'}</strong><p>{decisionFailure.text}</p><small>Your question is kept above. This is a local worksheet, not an AI answer.</small></div>}
+              {selectedExpertMove && !sealedToday && <div className="decision-next-step"><strong>Put the recommendation to work.</strong><p>{selectedExpertMove}</p><button className="primary" type="button" onClick={useExpertMove}>Use as my next move</button><small>Editable draft only. No XP is awarded until you complete and record the move.</small></div>}
+              {expertTurns.length > 0 && !premiumActive && !decisionFailure && (
                 <>
                   <p className="premium-first-read-note">{decisionReadSource === 'local' ? 'AI reasoning is temporarily unavailable; this is your local evidence read, not a Deep Expert review. Your planner remains available.' : 'This is a first-pass read of the decision you shared and today’s available signal—not a proven personal pattern.'}</p>
-                  {decisionReadSource === 'ai' && <div className="decision-next-step"><strong>Take this decision one step deeper.</strong><p>Compare alternatives and turn the recommendation into a seven-day experiment.</p><a className="primary" href="#premium-plans">Compare Premium plans</a></div>}
+                  {decisionReadSource === 'ai' && <div className="decision-next-step"><strong>Want a fuller decision review?</strong><p>Compare the alternatives, identify their costs and build a concrete next step with a measurable checkpoint.</p><a className="primary" href="#premium-plans">Compare Premium plans</a></div>}
                 </>
               )}
             </section>
@@ -5409,6 +5408,8 @@ export default function App() {
 
             {!premiumActive && (
               <section id="premium-plans" className="premium-plans premium-plans-modern">
+                {aiUnavailable && <p className="decision-checkout-note" role="status">Decision support did not complete your last request. Please retry above before purchasing; your free planner remains available.</p>}
+                {!aiUnavailable && expertTurns.some(turn => turn.role === 'user') && <label className="decision-checkout-note decision-keep-question"><input type="checkbox" checked={keepDecisionAfterCheckout} onChange={event => setKeepDecisionAfterCheckout(event.target.checked)} /> Keep my last decision as an editable draft after checkout (this tab only).</label>}
                 <article className="glass plan-card featured premium-plan-card">
                   <span className="plan-label">MONTHLY</span>
                   <h3>Premium, billed monthly</h3>
@@ -5423,8 +5424,8 @@ export default function App() {
                     <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
                     <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
                   </div>
-                  <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
-                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : monthlyPricingReady ? `Start Premium Monthly · ${monthlyPrice}/mo` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Monthly price unavailable'}
+                  <button className="primary" disabled={expertLoading || aiUnavailable || !monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
+                    {aiUnavailable ? 'Retry decision support first' : checkoutPlan === 'monthly' ? 'Opening checkout…' : monthlyPricingReady ? `Start Premium Monthly · ${monthlyPrice}/mo` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Monthly price unavailable'}
                   </button>
                 </article>
 
@@ -5442,8 +5443,8 @@ export default function App() {
                     <span><span><b>Pattern Replay</b> tests what keeps repeating as your record grows.</span></span>
                     <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
                   </div>
-                  <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
-                    {checkoutPlan === 'annual' ? 'Opening checkout…' : annualPricingReady ? `Start Premium Annual · ${annualPrice}/year` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Annual price unavailable'}
+                  <button className="primary" disabled={expertLoading || aiUnavailable || !annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
+                    {aiUnavailable ? 'Retry decision support first' : checkoutPlan === 'annual' ? 'Opening checkout…' : annualPricingReady ? `Start Premium Annual · ${annualPrice}/year` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Annual price unavailable'}
                   </button>
                 </article>
               </section>

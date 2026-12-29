@@ -2125,3 +2125,17 @@ html {
   .premium-hero-entry { display: grid; gap: 8px; }
   .premium-hero-entry .premium-price-jump { justify-content: center; }
 }
+
+/* Decision continuity and service status. No overlays: keep the recovery and payment controls separate. */
+.app .decision-local-fallback, .app .decision-resume-note, .app .decision-checkout-note {
+  padding: 13px 15px; border: 1px solid rgba(167, 222, 213, .24); border-radius: 14px;
+  background: rgba(9, 29, 37, .78); color: #cde5e5; font-size: 13px; line-height: 1.55;
+}
+.app .decision-local-fallback { display: grid; gap: 6px; margin-top: 14px; }
+.app .decision-local-fallback p, .app .decision-resume-note, .app .decision-checkout-note { margin: 0; }
+.app .decision-local-fallback small, .app .decision-next-step small { display: block; line-height: 1.4; color: #9ebcc2; }
+.app .decision-checkout-note { grid-column: 1 / -1; }
+.app .decision-keep-question { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
+.app .decision-keep-question input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: #8ee7c9; }
+.app .decision-new { min-height: 44px; }
+.app .decision-next-step { overflow-wrap: anywhere; }
