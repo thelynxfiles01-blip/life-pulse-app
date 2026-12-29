@@ -605,6 +605,29 @@ def main():
     check("new Map" in CONTINUITY and "Math.min(window.length, 12)" in CONTINUITY and "Math.min(weekKeys.size, 4)" in CONTINUITY,
           "Continuity deduplicates dates and caps day and week credits")
 
+    # Live first-session QA regressions.
+    check("isFirstUse={isFirstUse && !tasks.length && !recoveryBrief}" in APP
+          and "compact-reset-receipt" in APP and "setRecoveryBrief(null)" in APP
+          and "recoveryBrief && !tasks.length" in APP,
+          "landing handoff avoids duplicated onboarding, keeps reset details collapsible and removes them after mission save")
+    check("displayedTodayLanes = sealedRecordForToday?.areas || todayLanes" in APP
+          and "{displayedTodayLanes.length}/7 life areas registered" in APP
+          and "displayedTodayLanes.includes(item)" in APP
+          and "if (sealedToday) { setToast('This day is sealed." in APP
+          and "disabled={sealedToday || challengeDone" in APP,
+          "sealed-day lanes use saved evidence, and challenge rewards cannot be claimed after day lock")
+    check("developmentAttribute: CHARACTER_ATTRIBUTES.find(attribute => attribute.id === item.developmentAttribute)?.id" in APP,
+          "task normalization preserves recorded character-development attribution")
+    check("const dailyZinger = resetRecordedLine ||" in APP and "first-win-voice-control" in APP
+          and "setRoastMode(normalizeRoastMode(event.target.value))" in APP and "vulnerability: hasVulnerabilitySignal" in APP,
+          "first-win and daily voice use selected evidence-based personality with vulnerability protection")
+    check("badgeCelebration.length > 0 && !sealResult" in APP and "seal-earned-badges" in APP,
+          "day seal and milestone celebrations are presented together instead of as competing dialogs")
+    check("function ExpertAdvice" in APP and "turn.role === 'assistant' ? <ExpertAdvice" in APP
+          and "dangerouslySetInnerHTML" not in APP and "decisionReadSource === 'ai'" in APP
+          and "Compare Premium plans" in APP,
+          "expert formatting stays safe and a successful free AI read has a contextual upgrade path")
+
     print("\nSIMULATION SUMMARY: all local schema/query/source-invariant checks passed.")
     print("LIMITATION: this is not live D1, Firebase, Dodo, provider, browser, build, or load testing.")
 

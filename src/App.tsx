@@ -47,6 +47,11 @@ import {
   X,
 } from 'lucide-react';
 
+// Provider headings and emphasis are displayed as safe React text, not literal Markdown or injected HTML.
+function ExpertAdvice({ content }: { content: string }) {
+  return <div className="expert-answer-body">{content.split(/\n\s*\n/).filter(block => block.trim()).map((block, index) => <p key={index}>{block.split(/\*\*([^*\n]+)\*\*/g).map((part, innerIndex) => innerIndex % 2 === 1 ? <b key={innerIndex}>{part}</b> : part)}</p>)}</div>;
+}
+
 type Area = typeof LIFE_AREAS[number];
 
 type Priority = 'low' | 'medium' | 'high';
@@ -649,6 +654,8 @@ const normalizeTasks = (raw: unknown): Task[] => {
         timezone: typeof item.timezone === 'string' ? item.timezone : undefined,
         localDate: typeof item.localDate === 'string' ? item.localDate : undefined,
         localTime: typeof item.localTime === 'string' ? item.localTime : undefined,
+        developmentAttribute: CHARACTER_ATTRIBUTES.find(attribute => attribute.id === item.developmentAttribute)?.id
+          || classifyFutureSelfTask(item.text.trim(), areas.includes(item.area) ? item.area : 'Work').attribute,
       };
     });
 };
@@ -1124,7 +1131,7 @@ export default function App() {
     return params.get('mode') === 'reset' && isResetIntent(intent) ? intent : null;
   });
   const [resetRequested, setResetRequested] = useState(() => new URLSearchParams(window.location.search).get('mode') === 'reset');
-  const [recoveryBrief] = useState(readQuickResetBrief);
+  const [recoveryBrief, setRecoveryBrief] = useState(readQuickResetBrief);
   const [firstUseDismissed, setFirstUseDismissed] = useState(() => read(KEY + '-firstUseDismissed', false));
   const [draft, setDraft] = useState(readQuickResetDraft);
   useEffect(() => { clearQuickResetHandoff(); }, []);
@@ -1152,6 +1159,7 @@ export default function App() {
   const [expertLoading, setExpertLoading] = useState(false);
   const [expertDraft, setExpertDraft] = useState('');
   const [expertTurns, setExpertTurns] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+  const [decisionReadSource, setDecisionReadSource] = useState<'ai' | 'local' | null>(null);
   const [decisionRoomDraft, setDecisionRoomDraft] = useState('');
   const [optimizationNote, setOptimizationNote] = useState('');
   const [challenge, setChallenge] = useState<Challenge>(initialChallenge);
@@ -1735,14 +1743,19 @@ export default function App() {
       write(KEY + '-dailyInsight', liveDaily);
     }
   }, [liveDaily.fingerprint, liveDaily.title, liveDaily.detail, savedDaily?.fingerprint]);
+  const sealedToday = isSealedToday(today(), Boolean(authUser), serverSealStatus, history[0]?.date);
+  const sealedRecordForToday = sealedToday && history[0]?.date === clockSnapshot.date ? history[0] : null;
+  const displayedTodayLanes = sealedRecordForToday?.areas || todayLanes;
+  const displayedTodayCompleted = sealedRecordForToday?.completed ?? todayCompleted;
+  const displayedTodayMissed = sealedRecordForToday ? Math.max(0, sealedRecordForToday.total - sealedRecordForToday.completed) : todayMissed;
   const resetRecordedLine = lifePulseRecordedLine(roastMode, {
-    completed: todayCompleted,
-    missed: todayMissed,
-    pending: tasks.filter(isPendingTask).length,
+    completed: displayedTodayCompleted,
+    missed: displayedTodayMissed,
+    pending: sealedToday ? 0 : tasks.filter(isPendingTask).length,
     sealedDays: history.length,
     load: currentLoad(tasks),
+    vulnerability: hasVulnerabilitySignal(mood, [reflection, sealedRecordForToday?.reflection || '', ...tasks.map(task => task.text), ...carryoverTasks.map(task => task.text), ...(sealedRecordForToday?.missions || []).map(mission => mission.text)].join(' ')),
   });
-  const sealedToday = isSealedToday(today(), Boolean(authUser), serverSealStatus, history[0]?.date);
   const timezoneSealBlocked = Boolean(
     authUser && serverSealStatus?.date === today() && serverSealStatus.timezoneChangeBlocked
   );
@@ -1820,17 +1833,19 @@ export default function App() {
   );
   const scoreTrendPath = scoreTrendPoints.map(point => `${point.x},${point.y}`).join(' ');
   const balanceTrendPath = balanceTrendPoints.map(point => `${point.x},${point.y}`).join(' ');
-  const dailyZinger = carryoverTasks.length
+  const dailyZinger = resetRecordedLine || (sealedRecordForToday
+    ? `${sealedRecordForToday.completed} of ${sealedRecordForToday.total} moves recorded. Tomorrow builds on that real result.`
+    : carryoverTasks.length
     ? `“${carryoverTasks[carryoverTasks.length - 1].text}” has appeared in an earlier plan. Make its first step smaller—or decide it no longer matters.`
     : todayMissed
-      ? `The plan changed shape: ${todayMissed} move${todayMissed === 1 ? '' : 's'} recorded as missed. No courtroom drama; choose a more workable next step.`
+      ? `The plan changed shape: ${todayMissed} move${todayMissed === 1 ? '' : 's'} recorded as missed. Choose a more workable next step.`
       : todayCompleted
         ? `${todayCompleted} action${todayCompleted === 1 ? '' : 's'} moved from intention to recorded follow-through today.`
         : lifeCoverage.evidenceDays >= 3
           ? `${lifeCoverage.count} of seven lanes have a completed action in the last seven local days. That's coverage evidence, not a verdict on your life.`
-          : 'The pattern is still forming. One honest action gives tomorrow something real to learn from.';
+          : 'The pattern is still forming. One honest action gives tomorrow something real to learn from.');
   const dailyReceipt = history.length || todayCompleted || todayMissed
-    ? `${lifeCoverage.count}/7 distinct lanes with completed actions across the last seven local dates; ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in that window. Today: ${todayCompleted} completed, ${todayMissed} missed, ${pendingOutcomes} still open.`
+    ? `${lifeCoverage.count}/7 distinct lanes with completed actions across the last seven local dates; ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in that window. Today: ${displayedTodayCompleted} completed, ${displayedTodayMissed} missed, ${sealedToday ? 0 : pendingOutcomes} still open.`
     : 'No completed mission or sealed day is recorded yet. Life Pulse will not infer a personal pattern before there is evidence.';
   const dailyOpenLoop = lifeCoverage.evidenceDays < 3
     ? `There are only ${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in this seven-day window. That is too early to call a pattern. As real days accumulate, one question becomes clearer: what keeps getting protected, and what keeps being pushed aside?`
@@ -2288,6 +2303,7 @@ export default function App() {
       }, requestToken);
       if (requestEpoch !== privateStateEpochRef.current) return;
       const providerAdvice = response.data?.advice;
+      setDecisionReadSource(typeof providerAdvice === 'string' && providerAdvice.trim() ? 'ai' : 'local');
       if (typeof providerAdvice === 'string' && providerAdvice.trim()) void trackMetric(premiumActive ? 'deep_expert_used' : 'decision_preview_used');
       else if (!premiumActive) void trackMetric('decision_preview_unavailable');
       const finalAdvice = typeof providerAdvice === 'string' && providerAdvice.trim() ? providerAdvice.trim() : localExpertAnswer(asked);
@@ -2298,6 +2314,7 @@ export default function App() {
       setToast(premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
     } catch (cause) {
       if (requestEpoch !== privateStateEpochRef.current) return;
+      setDecisionReadSource('local');
       if (!premiumActive) void trackMetric('decision_preview_unavailable');
       const fallback = asked.toLowerCase().includes('pattern')
         ? premiumActive
@@ -2334,6 +2351,7 @@ export default function App() {
   };
 
   const completeChallenge = () => {
+    if (sealedToday) { setToast('This day is sealed. The next challenge unlocks on your next local day.'); return; }
     if (challengeDone) return;
 
     if (!challengeJoined) {
@@ -2415,6 +2433,7 @@ export default function App() {
 
   const clearResetRoute = () => {
     setResetRequested(false);
+    setRecoveryBrief(null);
     const params = new URLSearchParams(window.location.search);
     params.delete('mode');
     params.delete('intent');
@@ -3477,6 +3496,7 @@ export default function App() {
 
   const closeSeal = () => {
     setSealResult(null);
+    setBadgeCelebration([]);
     setTab('today');
   };
 
@@ -3558,7 +3578,7 @@ export default function App() {
             <DailyCheckInHub
               pulseMessage={activeDailyPulseMessage || 'You can pause here. Today does not have to become a project.'}
               pulseRevealed={dailyMomentIndex >= 0}
-              isFirstUse={isFirstUse && !tasks.length}
+              isFirstUse={isFirstUse && !tasks.length && !recoveryBrief}
               currentDate={clockSnapshot.date}
               dayNumber={lifePulseDayNumber}
               onLift={revealDailyMoment}
@@ -3590,7 +3610,7 @@ export default function App() {
             )}
             {!isFirstUse && history.length > 0 && (
               <section className="return-brief glass panel" aria-label="Continue from your real progress">
-                <div><span className="micro">YOUR PROGRESS CARRIES FORWARD</span><h3>{sealedToday ? 'Your record is saved.' : 'Pick up from the evidence you earned.'}</h3><p>{history[0].completed} of {history[0].total} moves completed on {history[0].date}. {history[0].areas.length} life lanes recorded. {sealedToday ? 'Return when a new day begins.' : 'Choose one useful next action from where you are now.'}</p></div>
+                <div><span className="micro">YOUR PROGRESS CARRIES FORWARD</span><h3>{sealedToday ? 'Your record is saved.' : 'Pick up from the evidence you earned.'}</h3><p>{history[0].completed} of {history[0].total} moves completed on {history[0].date}. {history[0].areas.length} life lane{history[0].areas.length === 1 ? '' : 's'} recorded. {sealedToday ? 'Return when a new day begins.' : 'Choose one useful next action from where you are now.'}</p></div>
                 <button className="secondary" onClick={() => sealedToday ? setTab('journey') : document.getElementById('mission-first-input')?.focus()}>{sealedToday ? 'Review my progress' : 'Choose my next move'}</button>
               </section>
             )}
@@ -3737,10 +3757,9 @@ export default function App() {
             </section>
             )}
 
-            {isFirstUse && recoveryBrief && (
-              <section className="first-use-recovery glass panel" aria-label="Your three-part recovery decision">
-                <div className="eyebrow"><Sparkles size={16} /> YOUR RESET IS READY</div>
-                {resetRecordedLine && <p className="reset-recorded-line">{resetRecordedLine}</p>}
+            {isFirstUse && recoveryBrief && !tasks.length && (
+              <details className="first-use-recovery glass panel compact-reset-receipt" aria-label="Your three-part recovery decision">
+                <summary><span className="eyebrow"><Sparkles size={16} /> YOUR RESET IS READY · {recoveryBrief.remainingMinutes} MIN</span><strong>{recoveryBrief.protect}</strong><small>View your Park / Protect / Do Next decision</small></summary>
                 <div className="first-use-recovery-grid">
                   <article className="park">
                     <span className="first-use-recovery-icon"><RotateCcw size={28} /></span>
@@ -3759,7 +3778,7 @@ export default function App() {
                   </article>
                 </div>
                 <p>Your move is ready below. Save it if it fits, then go try it.</p>
-              </section>
+              </details>
             )}
 
             {!isFirstUse && (closeWindow || sealedToday) && (
@@ -3842,8 +3861,11 @@ export default function App() {
                 <section className="first-win-receipt" aria-label="Your first progress receipt" aria-live="polite">
                   <div className="first-win-icon"><Trophy size={27} /></div>
                   <div><span className="micro">PROOF, NOT A PROMISE</span><h3>{todayCompleted === 1 ? 'You showed up for yourself.' : `${todayCompleted} real wins today.`}</h3>
-                    <p>“{tasks.filter(isDidTask)[todayCompleted - 1]?.text}” is recorded. You earned {tasks.filter(task => isDidTask(task) && xpLedger.rewardedTaskIds.includes(task.id)).length * XP_PER_COMPLETED_MOVE} XP from today's completed missions and built practice in {todayLanes.join(', ') || 'your chosen lane'}.</p>
+                    <p><b>Recorded:</b> {tasks.filter(isDidTask)[todayCompleted - 1]?.text}</p>
+                    <p>You earned {tasks.filter(task => isDidTask(task) && xpLedger.rewardedTaskIds.includes(task.id)).length * XP_PER_COMPLETED_MOVE} XP from today's completed missions and built practice in {todayLanes.join(', ') || 'your chosen lane'}.</p>
+                    {resetRecordedLine && <p className="first-win-voice">{resetRecordedLine}</p>}
                     <strong>{pendingOutcomes ? 'Resolve the remaining moves honestly when you are ready.' : 'When your day is truly done, seal it. Tomorrow starts with this evidence—not from scratch.'}</strong>
+                    <label className="first-win-voice-control"><span>Life Pulse voice</span><select aria-label="Life Pulse personality" value={roastMode} onChange={event => setRoastMode(normalizeRoastMode(event.target.value))}><option value="off">Calm</option><option value="playful">Playful</option><option value="sharp">Sharp</option></select></label>
                   </div>
                 </section>
               )}
@@ -3851,7 +3873,7 @@ export default function App() {
               <div className="xp-onramp" aria-label="Your XP and level progress">
                 <div className="xp-onramp-top">
                   <span>LEVEL {level}</span>
-                  <strong>{xp.toLocaleString()} / {XP_PER_LEVEL} XP</strong>
+                  <strong>{(xp % XP_PER_LEVEL).toLocaleString()} / {XP_PER_LEVEL} XP</strong>
                 </div>
                 <div className="xp-onramp-track"><i style={{ width: `${levelProgress}%` }} /></div>
                 <div className="xp-onramp-bottom">
@@ -3955,6 +3977,7 @@ export default function App() {
                       if (event.key === 'Enter') add();
                     }}
                     id="mission-first-input"
+                    disabled={sealedToday}
                     aria-label="Your next real move"
                     className="mission-draft-input"
                     placeholder="What is one real thing you want to move forward today?"
@@ -3988,7 +4011,7 @@ export default function App() {
                     <option value="high">Critical</option>
                   </select>
                 )}
-                <button key={addAnimationKey} className={`primary mission-add-button ${missionAddGlowLevel ? 'mission-add-button-lit' : ''}`} style={{ boxShadow: `0 0 ${18 + missionAddGlowLevel * 4}px rgba(89, 221, 255, ${0.12 + missionAddGlowLevel * 0.055}), 0 0 ${12 + missionAddGlowLevel * 2}px rgba(92, 230, 178, ${0.12 + missionAddGlowLevel * 0.025})` }} onClick={add}>
+                <button key={addAnimationKey} disabled={sealedToday} className={`primary mission-add-button ${missionAddGlowLevel ? 'mission-add-button-lit' : ''}`} style={{ boxShadow: `0 0 ${18 + missionAddGlowLevel * 4}px rgba(89, 221, 255, ${0.12 + missionAddGlowLevel * 0.055}), 0 0 ${12 + missionAddGlowLevel * 2}px rgba(92, 230, 178, ${0.12 + missionAddGlowLevel * 0.025})` }} onClick={add}>
                   <Plus size={18} />
                   {isFirstUse ? 'Save my move' : 'Add Mission'}
                 </button>
@@ -4115,16 +4138,17 @@ export default function App() {
                   <div className="plan-footer">
                     <div>
                       <span className="micro">TODAY'S SIGNAL</span>
-                      <strong>{todayLanes.length}/7 life areas registered a verified signal</strong>
+                      <strong>{displayedTodayLanes.length}/7 life areas registered a verified signal{sealedToday ? ' in the sealed record' : ''}</strong>
                     </div>
                     <div className="coverage-dots" aria-label="Today's life area coverage">
                       {areas.map(item => (
-                        <span key={item} className={todayLanes.includes(item) ? 'covered' : ''} title={item} />
+                        <span key={item} className={displayedTodayLanes.includes(item) ? 'covered' : ''} title={item} />
                       ))}
                     </div>
                     <p>You do <b>not</b> need all seven every day. Life Pulse watches the week so important parts of life do not quietly disappear.</p>
                   </div>
                   <textarea
+                    disabled={sealedToday}
                     value={reflection}
                     onChange={event => setReflection(event.target.value)}
                     placeholder="End-of-day reflection (optional): what worked, what changed, what should tomorrow learn?"
@@ -4277,10 +4301,10 @@ export default function App() {
 
                   <button
                     className="secondary"
-                    disabled={challengeDone || (challengeJoined && challenge.minutes > 0 && challengeRemaining > 0)}
+                    disabled={sealedToday || challengeDone || (challengeJoined && challenge.minutes > 0 && challengeRemaining > 0)}
                     onClick={completeChallenge}
                   >
-                    {challengeDone
+                    {sealedToday ? 'Day sealed · challenge closed' : challengeDone
                       ? 'Completed today'
                       : !challengeJoined
                         ? challenge.minutes
@@ -4416,7 +4440,7 @@ export default function App() {
                       {expertTurns.slice(-2).map((turn, index) => (
                         <article className={turn.role === 'user' ? 'expert-chat-message user' : 'expert-chat-message assistant'} key={`${turn.role}-${index}`}>
                           <span>{turn.role === 'user' ? 'YOU' : 'LIFE PULSE'}</span>
-                          <p>{turn.content}</p>
+                          {turn.role === 'assistant' ? <ExpertAdvice content={turn.content} /> : <p>{turn.content}</p>}
                         </article>
                       ))}
                       {expertLoading && <article className="expert-chat-message assistant"><span>LIFE PULSE</span><p>Thinking through your follow-up and the context you already shared…</p></article>}
@@ -5410,16 +5434,17 @@ export default function App() {
                   {expertTurns.slice(-2).map((turn, index) => (
                     <article className={turn.role === 'user' ? 'premium-chat-turn user' : 'premium-chat-turn assistant'} key={index}>
                       <strong>{turn.role === 'user' ? 'YOU' : 'LIFE PULSE'}</strong>
-                      <p>{turn.content}</p>
+                      {turn.role === 'assistant' ? <ExpertAdvice content={turn.content} /> : <p>{turn.content}</p>}
                     </article>
                   ))}
                   {expertLoading && <article className="premium-chat-turn assistant"><strong>LIFE PULSE</strong><p>Thinking through your follow-up and the context you already shared…</p></article>}
                 </div>
               )}
               {expertTurns.length > 0 && !premiumActive && (
-                <p className="premium-first-read-note">
-                  This is a first-pass read of the decision you shared and today's available signal—not a proven personal pattern. As you record real days, Life Pulse can compare what repeats and where your choices keep getting stuck.
-                </p>
+                <>
+                  <p className="premium-first-read-note">{decisionReadSource === 'local' ? 'AI reasoning is temporarily unavailable; this is your local evidence read, not a Deep Expert review. Your planner remains available.' : 'This is a first-pass read of the decision you shared and today’s available signal—not a proven personal pattern.'}</p>
+                  {decisionReadSource === 'ai' && <div className="decision-next-step"><strong>Take this decision one step deeper.</strong><p>Compare the alternatives, surface their costs, and turn the recommendation into a practical seven-day experiment. As your sealed record grows, your review gains more personal context.</p><a className="primary" href="#premium-plans">Compare Premium plans</a></div>}
+                </>
               )}
             </section>
 
@@ -5556,7 +5581,7 @@ export default function App() {
           Observe → understand → recommend → adapt → measure → repeat.
         </footer>
 
-        {badgeCelebration.length > 0 && (
+        {badgeCelebration.length > 0 && !sealResult && (
           <div className="badge-overlay" role="dialog" aria-modal="true" aria-labelledby="badge-celebration-title">
             <div className="badge-celebration-card glass">
               <button type="button" className="close-seal icon-button" aria-label="Close badge celebration" onClick={() => setBadgeCelebration([])}><X size={18} /></button>
@@ -5610,6 +5635,7 @@ export default function App() {
                   {!premiumActive && <button className="secondary" onClick={() => { closeSeal(); setTab('premium'); }}>See what deeper reading adds</button>}
                 </div>
               )}
+              {badgeCelebration.length > 0 && <div className="seal-earned-badges"><span className="micro">MILESTONE UNLOCKED</span>{badgeCelebration.map(badge => <div className="badge-unlock-item" key={badge.id}><span>{badge.icon}</span><div><strong>{badge.name}</strong><small>{badge.description}</small></div><CheckCircle2 size={18} /></div>)}</div>}
               <div className="seal-xp-reward"><Sparkles size={18} /><div><strong>+{XP_PER_SEALED_DAY} XP day-close bonus</strong><small>{sealResult.xpEarned} XP earned across real move outcomes, challenge and seal</small></div></div>
               <div className="tomorrow-card">
                 <span className="micro">TOMORROW'S HANDOFF</span>
