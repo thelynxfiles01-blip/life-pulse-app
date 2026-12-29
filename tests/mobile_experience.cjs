@@ -80,10 +80,25 @@ async function decline(page) {
       assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
       assert.equal(await page.locator('.daily-deep-details').getAttribute('open'), null);
       assert.equal(await page.locator('#mission-first-input').count(), 0, 'A sealed day must not offer a writable composer');
-      await measure(page, width, 'returning', ['.daily-return-hero', '.daily-return-hero .donut-score', '.daily-return-hero .balance-donut', '.return-status-line', '.hero-decision', '.daily-deep-details']);
       await page.reload();
       await page.locator('.return-status-line').waitFor();
       assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
+      await measure(page, width, 'returning', ['.daily-return-hero', '.daily-return-hero .donut-score', '.daily-return-hero .balance-donut', '.return-status-line', '.hero-decision', '.daily-deep-details']);
+      const rings = await page.locator('.daily-return-hero .score-stack .donut').evaluateAll(els => els.map(e => {
+        const ring = e.getBoundingClientRect();
+        const core = e.querySelector('.donut-core').getBoundingClientRect();
+        return { w: ring.width, h: ring.height, coreW: core.width, coreH: core.height };
+      }));
+      for (const ring of rings) {
+        assert.ok(Math.abs(ring.w - ring.h) <= 2, 'Progress ring is not circular: ' + JSON.stringify(ring));
+        assert.ok(ring.coreW <= ring.w - 12 && ring.coreH <= ring.h - 12, 'Ring content is overflowing: ' + JSON.stringify(ring));
+      }
+      await page.clock.setFixedTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
+      await page.reload();
+      await page.getByRole('textbox', { name: 'Your next real move' }).waitFor();
+      assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
+      await page.getByRole('button', { name: 'Do this next', exact: true }).waitFor();
+      await measure(page, width, 'next-day', ['.daily-return-hero', '.hero-decision', '#mission-first-input']);
       await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await page.locator('#replay-history').waitFor();
       await measure(page, width, 'replay', ['.top-actions', '#replay-history']);
@@ -92,6 +107,7 @@ async function decline(page) {
       assert.match(await page.getByRole('button', { name: /Start Premium Monthly/ }).innerText(), /6,900/);
       assert.match(await page.getByRole('button', { name: /Start Premium Annual/ }).innerText(), /51,900/);
       assert.equal(await page.locator('.premium-example-preview').getAttribute('open'), null);
+      for (const period of await page.locator('.plan-price-period').evaluateAll(els => els.map(e => getComputedStyle(e).whiteSpace))) assert.equal(period, 'nowrap');
       await measure(page, width, 'premium', ['.premium-hero-cta', '#life-pulse-decision-room-input', '.premium-plan-card', '.premium-plan-card > button']);
       assert.deepEqual(errors, [], 'Unexpected browser runtime errors');
       await context.close();
