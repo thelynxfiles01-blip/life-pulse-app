@@ -3,3 +3,16 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+
+/app
+  X-Robots-Tag: noindex, nofollow
+
+/app/*
+  X-Robots-Tag: noindex, nofollow
+
+/metrics
+  X-Robots-Tag: noindex, nofollow
+
+/metrics/*
+  X-Robots-Tag: noindex, nofollow

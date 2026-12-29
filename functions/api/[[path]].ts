@@ -248,7 +248,8 @@ const supportedPremiumPriceCurrencies: Record<string, string> = {
   EG: 'EGP',
 };
 
-type PremiumPlanQuote = { amount: number; currency: string; localized: boolean };
+type PremiumPlanQuote = { amount: number; currency: string; localized: boolean; available?: boolean };
+const unavailablePremiumQuote: PremiumPlanQuote = { amount: 0, currency: 'USD', localized: false, available: false };
 
 async function previewDodoPlanPrice(
   env: Env,
@@ -292,8 +293,8 @@ async function previewDodoPlanPrice(
     const amountCandidate = line?.discounted_price ?? line?.og_price;
     const amount = typeof amountCandidate === 'number' ? amountCandidate : Number(amountCandidate);
 
-    if (billingCountry !== countryCode
-      || currencyCandidate !== expectedCurrency
+    if (!line || billingCountry !== countryCode
+      || (currencyCandidate !== expectedCurrency && currencyCandidate !== 'USD')
       || !Number.isSafeInteger(amount)
       || amount <= 0) {
       console.warn('Dodo regional checkout preview did not match the expected country currency.', {
@@ -305,7 +306,7 @@ async function previewDodoPlanPrice(
       return null;
     }
 
-    return { amount, currency: currencyCandidate, localized: true };
+    return { amount, currency: currencyCandidate, localized: currencyCandidate === expectedCurrency };
   } catch (error) {
     console.warn('Dodo regional checkout preview could not be completed.', {
       productId,
@@ -728,7 +729,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     const dodoBase = getDodoBase(env);
-    if (!dodoBase || !env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) {
+    if (!dodoBase || !env.DODO_PAYMENTS_API_KEY) {
       console.warn('Dodo regional price preview is missing required product or environment configuration.', {
         environmentConfigured: Boolean(dodoBase),
         apiKeyConfigured: Boolean(env.DODO_PAYMENTS_API_KEY),
@@ -737,21 +738,21 @@ async function handle(request: Request, env: Env): Promise<Response> {
       });
       return json({
         countryCode,
-        monthly: { amount: 799, currency: 'USD', localized: false },
-        annual: { amount: 5999, currency: 'USD', localized: false },
+        monthly: unavailablePremiumQuote,
+        annual: unavailablePremiumQuote,
       }, 200, { 'Cache-Control': 'no-store' });
     }
 
     const expectedCurrency = supportedPremiumPriceCurrencies[countryCode];
     const [monthly, annual] = await Promise.all([
-      previewDodoPlanPrice(env, env.DODO_PREMIUM_PRODUCT_ID, countryCode, expectedCurrency, dodoBase),
-      previewDodoPlanPrice(env, env.DODO_ANNUAL_PRODUCT_ID, countryCode, expectedCurrency, dodoBase),
+      env.DODO_PREMIUM_PRODUCT_ID ? previewDodoPlanPrice(env, env.DODO_PREMIUM_PRODUCT_ID, countryCode, expectedCurrency, dodoBase) : Promise.resolve(null),
+      env.DODO_ANNUAL_PRODUCT_ID ? previewDodoPlanPrice(env, env.DODO_ANNUAL_PRODUCT_ID, countryCode, expectedCurrency, dodoBase) : Promise.resolve(null),
     ]);
 
     return json({
       countryCode,
-      monthly: monthly || { amount: 799, currency: 'USD', localized: false },
-      annual: annual || { amount: 5999, currency: 'USD', localized: false },
+      monthly: monthly || unavailablePremiumQuote,
+      annual: annual || unavailablePremiumQuote,
     }, 200, { 'Cache-Control': 'no-store' });
   }
 
@@ -1315,7 +1316,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === '/api/dodo/checkout' && request.method === 'POST') {
     const authResult = await requireUser(request, env);
     if (isResponse(authResult)) return authResult;
-    if (!env.DODO_PAYMENTS_API_KEY || !env.DODO_PREMIUM_PRODUCT_ID || !env.DODO_ANNUAL_PRODUCT_ID) return error('Dodo is not configured yet. Add the API key and both recurring product IDs in Cloudflare Pages settings.', 503);
+    if (!env.DODO_PAYMENTS_API_KEY) return error('Dodo is not configured yet. Add the API key in Cloudflare Pages settings.', 503);
     const dodoBase = getDodoBase(env);
     if (!dodoBase) return error('DODO_ENVIRONMENT must be explicitly set to test_mode or live_mode.', 503);
     // Do not accept a paid subscription while its defining Premium AI service is unavailable.
@@ -1333,6 +1334,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return error('Premium is already active on this account. Open Premium to manage your subscription instead of starting another checkout.', 409);
     }
     const productId = input.plan === 'annual' ? env.DODO_ANNUAL_PRODUCT_ID : env.DODO_PREMIUM_PRODUCT_ID;
+    if (!productId) return error('This Premium plan is temporarily unavailable.', 503);
     const origin = getAppBase(env, url.origin);
     // Cloudflare's edge-derived country pre-fills Dodo's editable billing-country field.
     // Never accept a country supplied in the browser body or trust a forwarded client header.
@@ -1342,6 +1344,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       /^[A-Z]{2}$/.test(detectedCountry) && detectedCountry !== 'XX' && detectedCountry !== 'T1'
       ? { country: detectedCountry }
       : undefined;
+    const localizedMarket = billingAddress && Object.prototype.hasOwnProperty.call(supportedPremiumPriceCurrencies, billingAddress.country);
     try {
       const response = await fetch(`${dodoBase}/checkouts`, {
         method: 'POST',
@@ -1350,6 +1353,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           product_cart: [{ product_id: productId, quantity: 1 }],
           customer: authResult.email ? { email: authResult.email, name: authResult.name || undefined } : undefined,
           ...(billingAddress ? { billing_address: billingAddress } : {}),
+          ...(!localizedMarket ? { billing_currency: 'USD' } : {}),
           metadata: { app_user_id: authResult.uid, plan: input.plan, ...(typeof input.visitorId === 'string' && metricUuidPattern.test(input.visitorId) ? { visitor_id: input.visitorId } : {}) },
           return_url: `${origin}/app?status=success&plan=${input.plan}&tab=premium`,
         }),

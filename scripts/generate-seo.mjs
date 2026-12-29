@@ -1,9 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { publicPages, renderPublicPage } from './public-pages.mjs';
 
 const outputDir = path.resolve(process.env.BUILD_OUT_DIR || 'dist');
 const inputOrigin = process.env.SITE_URL || process.env.VITE_SITE_URL || '';
-const explicitNoindex = /^(1|true|yes)$/i.test(process.env.NOINDEX || '');
+const explicitIndex = /^(0|false|no)$/i.test(process.env.NOINDEX || '');
+const operator = (process.env.PUBLIC_OPERATOR_NAME || '').trim();
+const supportEmail = (process.env.PUBLIC_SUPPORT_EMAIL || '').trim();
+const refundPolicy = (process.env.PUBLIC_REFUND_POLICY || '').trim();
+const legalReady = Boolean(operator && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(supportEmail) && refundPolicy && process.env.LEGAL_PAGES_APPROVED === 'true');
+const isPreview = Boolean(process.env.CF_PAGES_BRANCH && process.env.CF_PAGES_BRANCH !== 'main');
 let origin = '';
 
 if (inputOrigin.trim()) {
@@ -26,7 +32,7 @@ if (inputOrigin.trim()) {
 }
 
 // Fail closed for indexing until the owner explicitly configures a public origin.
-const noindex = explicitNoindex || !origin;
+const noindex = !explicitIndex || !origin || !legalReady || isPreview;
 fs.mkdirSync(outputDir, { recursive: true });
 const robotsLines = [
   'User-agent: *',
@@ -40,7 +46,7 @@ const sitemapPath = path.join(outputDir, 'sitemap.xml');
 if (origin && !noindex) {
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    `  <url><loc>${origin}/</loc></url>\n` +
+    ['/', ...publicPages.map(page => `/${page.slug}/`)].map(url => `  <url><loc>${origin}${url}</loc></url>\n`).join('') +
     `</urlset>\n`;
   fs.writeFileSync(sitemapPath, sitemap, 'utf8');
 } else if (fs.existsSync(sitemapPath)) {
@@ -65,8 +71,14 @@ if (fs.existsSync(indexPath)) {
   fs.writeFileSync(indexPath, html, 'utf8');
 }
 
+for (const page of publicPages) {
+  const directory = path.join(outputDir, page.slug);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'index.html'), renderPublicPage(page, { origin, noindex, operator, supportEmail, refundPolicy, legalReady }), 'utf8');
+}
+
 if (noindex) {
-  console.warn('[SEO] Search indexing is disabled until SITE_URL is set and NOINDEX is false. Configure both in Cloudflare Pages Production settings only when the public site is ready.');
+  console.warn('[SEO] Search indexing is disabled until SITE_URL is set, NOINDEX is false, and operator/contact/refund information is approved. Configure production only when the public site is ready.');
 } else {
   console.log(`[SEO] Generated robots.txt, sitemap.xml and absolute canonical metadata for ${origin}`);
 }

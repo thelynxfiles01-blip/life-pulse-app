@@ -49,6 +49,14 @@ async function decline(page) {
       await decline(page);
       await page.getByRole('link', { name: 'Make my first move', exact: true }).waitFor();
       await measure(page, width, 'landing', ['.lp-hero-actions', '.lp-pulse-moment-card']);
+      if (width === 320 || width === 390) {
+        await page.goto(base + '/app?tab=journey');
+        await page.getByRole('button', { name:'Make my first move', exact:true }).waitFor();
+        assert.equal(await page.locator('.replay-filter-disclosure').count(),0);
+        assert.equal(await page.locator('#future-self-module').getAttribute('open'),null);
+        await measure(page,width,'replay-first',['#replay-history','#future-self-module']);
+        await page.goto(base);
+      }
       if (width === 390) {
         await page.getByRole('button', { name: 'A confidence boost', exact: true }).click();
         await page.getByRole('link', { name: 'Turn this into my next move', exact: true }).click();
@@ -65,7 +73,8 @@ async function decline(page) {
       await measure(page, width, 'first-use', ['.top-actions', '#mission-first-input', '.mission-add-button', '.first-use-score-stack .donut-score', '.first-use-score-stack .balance-donut']);
       assert.ok(position < height + 120, 'First input is too far down the mobile page: ' + position + ' at ' + width);
       if (width !== 390) await input.fill('Draft a project outline');
-      assert.ok((await input.inputValue()).length > 0, 'First-use input must hold a real move');
+      const firstMoveText=(await input.inputValue()).trim();
+      assert.ok(firstMoveText.length > 0, 'First-use input must hold a real move');
       await page.getByRole('button', { name: 'Save my move', exact: true }).click();
       await page.getByRole('button', { name: /^Mark .* as did it$/ }).click();
       const keepGoing = page.getByRole('button', { name: 'Keep going', exact: true });
@@ -103,7 +112,14 @@ async function decline(page) {
       await measure(page, width, 'next-day', ['.daily-return-hero', '.hero-decision', '#mission-first-input']);
       await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await page.locator('#replay-history').waitFor();
-      await measure(page, width, 'replay', ['.top-actions', '#replay-history']);
+      await measure(page, width, 'replay', ['.top-actions', '#replay-history','.replay-card']);
+      assert.equal(await page.locator('.replay-record-disclosure[open]').count(),0);
+      assert.equal(await page.locator('#future-self-module').getAttribute('open'),null);
+      assert.match(await page.locator('.replay-card .replay-score').innerText(),/51.*\+1/s);
+      await page.locator('.replay-record-disclosure summary').first().click();
+      await page.locator('.replay-record-disclosure').first().getByText(firstMoveText,{exact:true}).waitFor();
+      await measure(page,width,'replay-outcomes',['.replay-record-disclosure','.replay-missions']);
+      await page.locator('.replay-record-disclosure summary').first().click();
       await page.getByRole('button', { name: 'Premium', exact: true }).click();
       await page.getByRole('button', { name: /Start Premium Monthly/ }).waitFor();
       assert.match(await page.getByRole('button', { name: /Start Premium Monthly/ }).innerText(), /6,900/);
@@ -111,6 +127,48 @@ async function decline(page) {
       assert.equal(await page.locator('.premium-example-preview').getAttribute('open'), null);
       for (const period of await page.locator('.plan-price-period').evaluateAll(els => els.map(e => getComputedStyle(e).whiteSpace))) assert.equal(period, 'nowrap');
       await measure(page, width, 'premium', ['.premium-hero-cta', '#life-pulse-decision-room-input', '.premium-plan-card', '.premium-plan-card > button']);
+      if (width === 390) {
+        // Synthetic local history: validate pagination and intersection filters, never a real user's data.
+        await page.evaluate(() => {
+          const key='life-pulse-engine-v8-history';
+          const result=JSON.parse(localStorage.getItem(key));
+          const history=Array.from({length:12},(_,i)=>({...result[0],id:'fixture-'+i,date:new Date(Date.now()-(i+1)*86400000).toISOString().slice(0,10),score:60-i,scoreDelta:1,completed:1,total:2,missed:1,areas:['Work'],coverage:1,missions:[{id:'work-'+i,text:'Complete proposal',area:'Work',priority:'medium',outcome:'did'},{id:'health-'+i,text:'Go for a walk',area:'Health',priority:'low',outcome:'missed'}]}));
+          localStorage.setItem(key,JSON.stringify(history));
+          localStorage.removeItem('life-pulse-engine-v8-state');
+        });
+        await page.goto(base+'/app?tab=journey');
+        await page.locator('.replay-card').first().waitFor();
+        // The synthetic twelve-day history can legitimately unlock milestones. Dismiss the real dialog before testing the underlying UI.
+        const celebration=page.getByRole('button',{name:'Close badge celebration',exact:true});
+        if (await celebration.waitFor({state:'visible',timeout:1500}).then(()=>true).catch(()=>false)) await celebration.click();
+        assert.equal(await page.locator('.replay-card').count(),7);
+        await page.getByRole('button',{name:/Show older days/}).click();
+        assert.equal(await page.locator('.replay-card').count(),12);
+        await page.locator('.replay-filter-disclosure summary').click();
+        await page.locator('.replay-filters').getByLabel('Life lane').selectOption('Work');
+        await page.locator('.replay-filters').getByLabel('Outcome').selectOption('missed');
+        await page.getByText('No sealed days match these filters.',{exact:false}).waitFor();
+        assert.equal(await page.locator('.replay-card').count(),0);
+        await page.locator('.replay-filters').getByLabel('Life lane').selectOption('Health');
+        assert.equal(await page.locator('.replay-card').count(),7);
+        await page.locator('.replay-record-disclosure summary').first().click();
+        await page.locator('.replay-record-disclosure').first().getByText('Go for a walk',{exact:true}).waitFor();
+        assert.equal(await page.getByText('Complete proposal',{exact:true}).count(),0);
+        await measure(page,width,'replay-filtered',['.replay-filters','.replay-record-disclosure','.replay-missions']);
+        await page.getByRole('button',{name:'Clear filters'}).click();
+        const weekly=page.locator('.replay-module').filter({has:page.locator('summary strong',{hasText:'Weekly Strategy'})});
+        await weekly.locator('summary').first().click();
+        assert.ok(await page.getByRole('button',{name:'Build My Week',exact:true}).isVisible());
+        await page.goto(base+'/app?tab=journey&focus=character');
+        await page.locator('#future-self-title').waitFor();
+        assert.equal(await page.locator('#future-self-module').getAttribute('open'),'');
+        await measure(page,width,'replay-character',['#future-self-module','.future-self-panel']);
+        await page.goto(base+'/privacy/');
+        await page.getByRole('heading',{name:'Privacy notice',exact:true}).waitFor();
+        assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/);
+        assert.ok(await page.getByRole('link',{name:'Billing & cancellation'}).isVisible());
+        await measure(page,width,'privacy',['main','footer']);
+      }
       assert.deepEqual(errors, [], 'Unexpected browser runtime errors');
       await context.close();
     }

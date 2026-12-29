@@ -4,6 +4,7 @@ export type PremiumPriceQuote = {
   amount: number;
   currency: string;
   localized: boolean;
+  available?: boolean;
 };
 
 export type PremiumPricing = {
@@ -30,6 +31,8 @@ const countryLocales: Record<string, string> = {
 function isPriceQuote(value: unknown): value is PremiumPriceQuote {
   if (!value || typeof value !== 'object') return false;
   const quote = value as Record<string, unknown>;
+  if (quote.available === false) return quote.amount === 0 && quote.currency === 'USD' && quote.localized === false;
+  if (quote.available !== undefined && quote.available !== true) return false;
   return Number.isSafeInteger(quote.amount) && Number(quote.amount) > 0
     && typeof quote.currency === 'string' && /^[A-Z]{3}$/.test(quote.currency)
     && typeof quote.localized === 'boolean';
@@ -83,12 +86,13 @@ export function isPremiumPriceReady(pricing: PremiumPricing, plan: 'monthly' | '
   const quote = pricing[plan];
   // A supported country with no Dodo by-country override falls back to the real
   // product base price in USD. That is still a valid, purchasable quote.
-  return !pricing.countryCode || quote.localized || quote.currency === 'USD';
+  return quote.available !== false && (!pricing.countryCode || quote.localized || quote.currency === 'USD');
 }
 
 /** Dodo checkout preview amounts use hundredths, matching the Localized Pricing editor. */
 export function formatPremiumPrice(quote: PremiumPriceQuote, countryCode: string | null): string {
-  const locale = countryCode ? countryLocales[countryCode] || 'en-US' : 'en-US';
+  if (quote.available === false) return 'Price unavailable';
+  const locale = quote.currency === 'USD' ? 'en-US' : countryCode ? countryLocales[countryCode] || 'en-US' : 'en-US';
   try {
     return new Intl.NumberFormat(locale, {
       style: 'currency',

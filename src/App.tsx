@@ -26,7 +26,7 @@ import {
 } from './weeklyPlan';
 import { DEFAULT_ROAST_MODE, hasVulnerabilitySignal, lifePulseRecordedLine, normalizeRoastMode, recordedCompletionInsight, type RoastMode } from './personality';
 import { CHARACTER_ATTRIBUTES, challengeDevelopment as getChallengeDevelopment, classifyFutureSelfTask, createFutureSelfState, describeFutureSelfTarget, getFutureSelfAttributeProgress, futureSelfOpportunityCost, isFutureSelfState, normalizeFutureSelfState, recordFutureSelfEvidence, recordFutureSelfOutcome, type FutureSelfAttributeId, type FutureSelfState } from './futureSelf';
-import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
+import { buildDailyPulseCoach, buildDottedTrend, buildPulseLearningProfile, calculatePulseImpact, applyPulseImpact, matchesReplayDay, matchesReplayMission, explainLifeBalance, explainLifeScore, explainStreak, explainXp, readMissionIntent } from './pulseEngine';
 import {
   BarChart3,
   CalendarDays,
@@ -403,18 +403,6 @@ const seededPick = <T,>(items: T[], seed: number): T =>
 const daySeed = () =>
   Number(today().replaceAll('-', '')) || new Date().getDate();
 
-const todayTagline = (seed: number) =>
-  seededPick(
-    [
-      'Make one good move. Let the system learn from it.',
-      'Use today as evidence, not another empty checklist.',
-      'Your next move gets smarter when the day gets real.',
-      'Plan what matters. Show up. Let tomorrow adapt.',
-      'Turn what you do today into a better decision tomorrow.',
-    ],
-    seed
-  );
-
 const dailyBrief = (
   history: Day[],
   tasks: Task[],
@@ -514,7 +502,7 @@ const dailyBrief = (
 };
 
 const handoffHeadline = (delta: number, lanes: string[], seed: number) => {
-  if (delta >= 6) {
+  if (delta >= 3) {
     return seededPick(['Protect what worked.', 'Keep the winning shape.', 'Carry the useful pattern forward.'], seed);
   }
   if (delta < 0) {
@@ -1013,7 +1001,7 @@ const tomorrowPlan = (
   if (reflectionSignal(sealedReflection) === 'friction') {
     return 'Tomorrow starts smaller because your reflection flagged friction today. Keep the first win easy to reach, then rebuild from there.';
   }
-  if (scoreDelta >= 6) {
+  if (scoreDelta >= 3) {
     return seededPick(
       lanes.length >= 3
         ? [
@@ -1125,6 +1113,8 @@ export default function App() {
   const [replayOutcomeFilter, setReplayOutcomeFilter] = useState<ReplayOutcomeFilter>('all');
   const [replayDateFilter, setReplayDateFilter] = useState('');
   const [replayTimeFilter, setReplayTimeFilter] = useState<ReplayTimeFilter>('all');
+  const [replayVisibleCount, setReplayVisibleCount] = useState(7);
+  const [futureSelfOpen, setFutureSelfOpen] = useState(() => new URLSearchParams(window.location.search).get('focus') === 'character');
   const [resetIntent] = useState<ResetIntent>(() => {
     const params = new URLSearchParams(window.location.search);
     const intent = params.get('intent');
@@ -1855,7 +1845,7 @@ export default function App() {
   }, [coverageDonutVisible, lifeCoverage.percentage]);
   const lastSeal = sealedToday ? history[0] || null : null;
   const closeWindow = new Date().getHours() >= 19;
-  const todayImpact = dailyImpact(tasks, challengeDone, history);
+  const todayImpact = applyPulseImpact(life.score, dailyImpact(tasks, challengeDone, history)).scoreDelta;
   const load = currentLoad(tasks);
   const weeklyAverage = history.length
     ? Math.round(
@@ -2469,14 +2459,14 @@ export default function App() {
     try {
     const sealBonus = xpLedger.sealedDates.includes(today()) ? 0 : XP_PER_SEALED_DAY;
     const dayXpEarned = todayCompleted * XP_PER_COMPLETED_MOVE + (challengeDone ? XP_PER_CHALLENGE_COMPLETION : 0) + sealBonus;
-    const scoreDelta = dailyImpact(tasks, challengeDone, history);
+    const { nextScore, scoreDelta } = applyPulseImpact(life.score, dailyImpact(tasks, challengeDone, history));
     const lanes = [...new Set([
       ...tasks.filter(isDidTask).map(task => task.area),
       ...(challengeDone && challenge.area !== 'Balance' ? [challenge.area] : []),
     ])];
-    const nextScore = clamp(life.score + scoreDelta);
     const previousBalance = calculateLifeCoverage(history, clockSnapshot.date, []).percentage;
-    const nextBalance = calculateLifeCoverage(history, clockSnapshot.date, lanes).percentage;
+    const nextCoverage = calculateLifeCoverage(history, clockSnapshot.date, lanes);
+    const nextBalance = nextCoverage.percentage;
     const balanceDelta = nextBalance - previousBalance;
     const sealedAt = new Date().toISOString();
     const dayNumber = calendarDayNumber(pulseStartedOn, clockSnapshot.date);
@@ -2503,7 +2493,7 @@ export default function App() {
       reflection,
       protectedCount: tasks.filter(task => task.protected).length,
       xpEarned: dayXpEarned,
-      coverage: lifeCoverage.count,
+      coverage: nextCoverage.count,
       missions: tasks.map(task => ({
         id: task.id,
         text: task.text,
@@ -2573,7 +2563,7 @@ export default function App() {
       lanes,
       tomorrow: tomorrowPlan(tasks, nextHistory, scoreDelta, lanes, tasks.length, reflection),
       xpEarned: dayXpEarned,
-      coverage: lifeCoverage.count,
+      coverage: nextCoverage.count,
       firstSeal: history.length === 0 && life.totalSeals === 0,
       localTime: day.localTime || clockSnapshot.time,
       timezone: day.timezone || localTimezone,
@@ -3461,26 +3451,15 @@ export default function App() {
   };
 
   const continuity = calculateContinuity(history);
-  const replayHistory = useMemo(() => history.filter(day => {
-    if (replayDateFilter && day.date !== replayDateFilter) return false;
-    if (replayTimeFilter !== 'all') {
-      const hour = Number(day.localTime?.slice(0, 2));
-      if (!day.localTime || !Number.isFinite(hour)) return false;
-      const period: ReplayTimeFilter = hour >= 5 && hour < 12
-        ? 'morning'
-        : hour >= 12 && hour < 17
-          ? 'afternoon'
-          : hour >= 17 && hour < 21
-            ? 'evening'
-            : 'night';
-      if (period !== replayTimeFilter) return false;
+  const replayFilters = useMemo(() => ({ lane: replayLaneFilter, outcome: replayOutcomeFilter, date: replayDateFilter, time: replayTimeFilter }), [replayLaneFilter, replayOutcomeFilter, replayDateFilter, replayTimeFilter]);
+  const replayHistory = useMemo(() => history.filter(day => matchesReplayDay(day, replayFilters)), [history, replayFilters]);
+  const hasReplayFilters = replayLaneFilter !== 'all' || replayOutcomeFilter !== 'all' || Boolean(replayDateFilter) || replayTimeFilter !== 'all';
+  useEffect(() => setReplayVisibleCount(7), [replayFilters]);
+  useEffect(() => {
+    if (tab === 'journey' && new URLSearchParams(window.location.search).get('focus') === 'character') {
+      document.getElementById('future-self-module')?.scrollIntoView({ block: 'start' });
     }
-    if (replayLaneFilter !== 'all' && !day.areas.includes(replayLaneFilter) &&
-      !day.missions?.some(mission => mission.area === replayLaneFilter)) return false;
-    if (replayOutcomeFilter === 'all') return true;
-    if (day.missions?.length) return day.missions.some(mission => mission.outcome === replayOutcomeFilter);
-    return replayOutcomeFilter === 'did' ? day.completed > 0 : day.completed < day.total;
-  }), [history, replayDateFilter, replayTimeFilter, replayLaneFilter, replayOutcomeFilter]);
+  }, [tab]);
   const activeWeeklyPlan = isWeeklyPlanActive(weekPlanWindow, clockNow);
   const weeklyPlanRemainingMs = activeWeeklyPlan && weekPlanWindow
     ? Math.max(0, Date.parse(weekPlanWindow.expiresAt) - clockNow.getTime())
@@ -3504,7 +3483,7 @@ export default function App() {
         <header className="top glass">
           <div className="brand">
             <div className="eyebrow">LIFE PULSE</div>
-            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : tab === 'premium' ? 'Life Pulse Premium' : todayTagline(daySeed() + history.length)}</h1>
+            <h1>{isFirstUse ? 'Start from where you are.' : tab === 'today' ? 'Your progress, in motion.' : tab === 'premium' ? 'Life Pulse Premium' : 'Your Replay'}</h1>
           </div>
           <>
               <nav className="top-actions" aria-label="Primary navigation">
@@ -4582,101 +4561,64 @@ export default function App() {
 
         {tab === 'journey' && (
           <main className="stack">
-            <section className="journey-hero glass">
+            {history.length > 0 && <section className="journey-hero glass replay-lead">
               <div>
-                <span className="pill">YOUR REPLAY</span>
-                <h2>{history.length ? "See what Life Pulse is learning." : "Your first day starts your Replay."}</h2>
-                <p>
-                  {history.length
-                    ? "Replay shows the evidence behind each change. Future Self is the direction you choose to build toward."
-                    : "Your first sealed day starts the record. Replay shows what actually happened; Future Self below lets you choose where you want those actions to lead."}
-                </p>
+                <h2>{history[0].completed > 0 ? `${history[0].completed} real move${history[0].completed === 1 ? '' : 's'}. Proof you're moving.` : history[0].challengeCompleted ? 'One challenge completed.' : 'You recorded what really happened.'}</h2>
               </div>
-              {history.length > 0 && (
-                <div className="journey-stats">
-                  <div><b>{weeklyAverage}</b><span>7-day average</span></div>
-                  <div><b>{life.bestScore}</b><span>best score</span></div>
-                  <div><b>{streak}</b><span>current streak</span></div>
-                </div>
-              )}
-            </section>
+              <div className="journey-stats">
+                <div><b>{history[0].score}</b><span>Life Score</span></div>
+                <div><b>{xp.toLocaleString()}</b><span>earned XP</span></div>
+                <div><b>{life.totalSeals}</b><span>sealed days</span></div>
+              </div>
+            </section>}
 
             <section className="glass panel" id="replay-history">
-              <div className="eyebrow">LIFE REPLAY</div>
               <div className="section-head">
-                <div>
-                  <h3>Your days become a story, not a spreadsheet.</h3>
-                  <p>
-                    Each sealed day records what you actually completed, what lane
-                    it touched, and whether your Life Score moved.
-                  </p>
-                </div>
-                <button className="secondary" onClick={() => share('pulse')}>
-                  <Share2 size={16} /> Share progress
-                </button>
+                <div><h3>{history.length ? 'Your recorded days' : 'Your Replay starts here'}</h3></div>
               </div>
-
-              <div className="replay-filters" aria-label="Filter Replay">
-                <label>Life lane
-                  <select value={replayLaneFilter} onChange={event => setReplayLaneFilter(event.target.value as Area | 'all')}>
-                    <option value="all">All lanes</option>
-                    {areas.map(item => <option key={item} value={item}>{item}</option>)}
-                  </select>
-                </label>
-                <label>Outcome
-                  <select value={replayOutcomeFilter} onChange={event => setReplayOutcomeFilter(event.target.value as ReplayOutcomeFilter)}>
-                    <option value="all">All outcomes</option>
-                    <option value="did">Completed</option>
-                    <option value="missed">Missed</option>
-                  </select>
-                </label>
-                <label>Sealed date
-                  <input type="date" value={replayDateFilter} onChange={event => setReplayDateFilter(event.target.value)} />
-                </label>
-                <label>Time of day
-                  <select value={replayTimeFilter} onChange={event => setReplayTimeFilter(event.target.value as ReplayTimeFilter)}>
-                    <option value="all">Any time</option>
-                    <option value="morning">Morning · 5 AM–noon</option>
-                    <option value="afternoon">Afternoon · noon–5 PM</option>
-                    <option value="evening">Evening · 5–9 PM</option>
-                    <option value="night">Night · 9 PM–5 AM</option>
-                  </select>
-                </label>
-              </div>
+              {history.length > 0 && (
+                <details className="replay-filter-disclosure">
+                  <summary>Filter records {hasReplayFilters ? '· active' : ''}</summary>
+                  <div className="replay-filters" aria-label="Filter Replay">
+                    <label>Life lane
+                      <select value={replayLaneFilter} onChange={event => setReplayLaneFilter(event.target.value as Area | 'all')}>
+                        <option value="all">All lanes</option>{areas.map(item => <option key={item} value={item}>{item}</option>)}
+                      </select>
+                    </label>
+                    <label>Outcome
+                      <select value={replayOutcomeFilter} onChange={event => setReplayOutcomeFilter(event.target.value as ReplayOutcomeFilter)}>
+                        <option value="all">All outcomes</option><option value="did">Completed</option><option value="missed">Missed</option>
+                      </select>
+                    </label>
+                    <label>Sealed date<input type="date" value={replayDateFilter} onChange={event => setReplayDateFilter(event.target.value)} /></label>
+                    <label>Seal time
+                      <select value={replayTimeFilter} onChange={event => setReplayTimeFilter(event.target.value as ReplayTimeFilter)}>
+                        <option value="all">Any time</option><option value="morning">Morning · 5 AM–noon</option><option value="afternoon">Afternoon · noon–5 PM</option><option value="evening">Evening · 5–9 PM</option><option value="night">Night · 9 PM–5 AM</option>
+                      </select>
+                    </label>
+                  </div>
+                  {hasReplayFilters && <button type="button" className="secondary" onClick={() => { setReplayLaneFilter('all'); setReplayOutcomeFilter('all'); setReplayDateFilter(''); setReplayTimeFilter('all'); }}>Clear filters</button>}
+                  <small>{replayHistory.length} matching record{replayHistory.length === 1 ? '' : 's'}. Older seals with no mission detail cannot match a combined lane and outcome.</small>
+                </details>
+              )}
 
               {replayHistory.length ? (
                 <div className="replay-list">
-                  {replayHistory.map(day => (
+                  {replayHistory.slice(0, replayVisibleCount).map(day => (
                     <article key={day.id} className="replay-card">
-                      <div className="replay-date">
-                        <b>{day.date}</b>
-                        <span>{day.mode}</span>
-                        {typeof day.lifePulseDayNumber === 'number' && <small>Life Pulse day {day.lifePulseDayNumber}</small>}
-                        {day.localTime && <small title={day.timezone || undefined}>Sealed at {day.localTime}{day.timezone ? ` · ${day.timezone}` : ''}</small>}
-                      </div>
-                      <div className="replay-score">
-                        <strong>{day.score}</strong>
-                        <span className={day.scoreDelta >= 0 ? 'up' : 'down'}>
-                          {day.scoreDelta >= 0 ? '+' : ''}
-                          {day.scoreDelta}
-                        </span>
-                      </div>
+                      <div className="replay-date"><b>{day.date}</b><span>{day.mode}</span>{typeof day.lifePulseDayNumber === 'number' && <small>Life Pulse day {day.lifePulseDayNumber}</small>}</div>
+                      <div className="replay-score"><strong>{day.score}</strong><span className={day.scoreDelta > 0 ? 'up' : day.scoreDelta < 0 ? 'down' : 'muted'}>{day.scoreDelta > 0 ? '+' : ''}{day.scoreDelta}</span></div>
                       <div className="replay-detail">
                         <span>{day.completed}/{day.total} completed</span>
-                        <span>{day.areas.length}/7 lanes</span>
                         {typeof day.coverage === 'number' && <span>{day.coverage}/7 seven-day coverage</span>}
-                        <span>
-                          Historical Balance {day.balanceDelta >= 0 ? '+' : ''}
-                          {day.balanceDelta}
-                        </span>
-                        {day.challengeCompleted && <span>Challenge win</span>}
+                        {day.challengeCompleted && <span>Challenge completed</span>}
                       </div>
-                      {day.missions?.length ? (
-                        <ul className="replay-missions">
-                          {day.missions
-                            .filter(mission => replayLaneFilter === 'all' || mission.area === replayLaneFilter)
-                            .filter(mission => replayOutcomeFilter === 'all' || mission.outcome === replayOutcomeFilter)
-                            .map(mission => (
+                      <details className="replay-record-disclosure" key={`${day.id}-${replayLaneFilter}-${replayOutcomeFilter}`}>
+                        <summary>View recorded outcomes</summary>
+                        {day.localTime && <small title={day.timezone || undefined}>Sealed at {day.localTime}{day.timezone ? ` · ${day.timezone}` : ''}</small>}
+                        {day.missions?.length ? (
+                          <ul className="replay-missions">
+                            {day.missions.filter(mission => matchesReplayMission(mission, replayFilters)).map(mission => (
                               <li key={mission.id} className={`replay-mission replay-mission-${mission.outcome}`}>
                                 <span className="replay-mission-lane"><i aria-hidden="true">{laneIcons[mission.area]}</i>{mission.area}</span>
                                 <strong>{mission.text}</strong>
@@ -4684,39 +4626,27 @@ export default function App() {
                                 {mission.intendedTime && <small>Intended {mission.intendedTime}</small>}
                               </li>
                             ))}
-                        </ul>
-                      ) : (
-                        <p className="replay-history-limit">Mission-level details were not retained for this older seal; no timestamps have been reconstructed.</p>
-                      )}
-                      <p>
-                        {day.reflection ||
-                          `Life Pulse logged ${day.completed} meaningful win${day.completed === 1 ? '' : 's'} and carried that signal forward.`}
-                      </p>
+                          </ul>
+                        ) : <p className="replay-history-limit">Mission-level details were not retained for this older seal; no timestamps have been reconstructed.</p>}
+                        {day.missions?.length && !day.missions.some(mission => matchesReplayMission(mission, replayFilters)) && <p>Coverage recorded for this lane; no matching mission detail.</p>}
+                        {day.reflection && <p className="replay-reflection">{day.reflection}</p>}
+                      </details>
                     </article>
                   ))}
+                  {replayHistory.length > replayVisibleCount && <button className="secondary replay-more" onClick={() => setReplayVisibleCount(count => count + 7)}>Show older days · {replayHistory.length - replayVisibleCount} remaining</button>}
                 </div>
               ) : history.length ? (
-                <div className="replay-empty">No sealed days match these filters. Change a lane or outcome to see the rest of your record.</div>
+                <div className="replay-empty">No sealed days match these filters. Try clearing one of them.</div>
               ) : (
                 <div className="replay-empty">
-                  <div className="replay-preview-hero">
-                    <BarChart3 size={30} />
-                    <strong>Your first day creates your first story.</strong>
-                    <p>
-                      Seal one real day and Replay will start showing movement,
-                      lane coverage and decisions. It is empty because you have not
-                      created evidence yet — not because the feature is missing.
-                    </p>
-                  </div>
-                  <div className="replay-preview-grid">
-                    <div><b>DAY 1</b><strong>Baseline</strong><span>What actually happened.</span></div>
-                    <div><b>DAY 7</b><strong>Rhythm</strong><span>What keeps repeating.</span></div>
-                    <div><b>DAY 30+</b><strong>Patterns</strong><span>What is becoming trustworthy.</span></div>
-                  </div>
+                  <div className="replay-preview-hero"><BarChart3 size={30} /><strong>Your first day creates your first story.</strong><p>Complete one meaningful move, then seal your day. Replay will show what you did and how the evidence changed.</p><button className="primary" onClick={() => setTab('today')}>Make my first move</button></div>
                 </div>
               )}
+              {history.length > 0 && <div className="replay-next-action"><button className="primary" onClick={() => setTab('today')}>Choose my next move</button><button className="secondary" onClick={() => share('pulse')}><Share2 size={16} /> Share progress</button></div>}
             </section>
 
+            <details className="glass replay-module" id="future-self-module" open={futureSelfOpen} onToggle={event => setFutureSelfOpen(event.currentTarget.open)}>
+              <summary><span><strong>Future Self</strong><small>{futureSelf.profile.setupComplete ? 'Your character, practice and environment' : 'Choose the person you want to become'}</small></span></summary>
             <section className="glass panel future-self-panel" aria-labelledby="future-self-title">
               {!futureSelf.profile.setupComplete ? (
                 <>
@@ -4962,7 +4892,10 @@ export default function App() {
               </>
             )}
 
+            </details>
+
             {continuity.recordedDays > 0 && (
+            <details className="glass replay-module"><summary><span><strong>Continuity</strong><small>{continuity.recordedDays} recorded days in the last 30</small></span></summary>
             <section className="glass panel continuity-panel" aria-labelledby="continuity-title">
               <div className="continuity-heading">
                 <div>
@@ -4997,9 +4930,11 @@ export default function App() {
               <p className="continuity-footnote">Your detailed Replay currently retains up to 90 sealed-day records. Lifetime sealed-day and XP totals are kept separately, so older milestones remain part of your record.</p>
             </section>
 
+            </details>
             )}
 
             {life.totalSeals > 0 && (
+            <details className="glass replay-module"><summary><span><strong>Life History</strong><small>Monthly summaries · {life.totalSeals.toLocaleString()} lifetime sealed days</small></span></summary>
             <section className="glass panel life-history-archive" aria-labelledby="life-history-title">
               <div className="eyebrow">YOUR LIFE HISTORY · BUILT OVER TIME</div>
               <div className="section-head">
@@ -5020,9 +4955,11 @@ export default function App() {
               <p className="continuity-footnote">Monthly summaries are stored separately from the recent detailed Replay and included in account sync. Earlier lifetime totals remain counted even when older detail was not available to reconstruct.</p>
             </section>
 
+            </details>
             )}
 
             {weeklyPlanHistory.length > 0 && (
+            <details className="glass replay-module"><summary><span><strong>Past weekly plans</strong><small>{weeklyPlanHistory.length} saved plan{weeklyPlanHistory.length === 1 ? '' : 's'}</small></span></summary>
             <section className="glass panel weekly-plan-history" aria-labelledby="weekly-plan-history-title">
               <div className="eyebrow">WEEKLY PLAN HISTORY</div>
               <div className="section-head">
@@ -5064,6 +5001,7 @@ export default function App() {
               )}
             </section>
 
+            </details>
             )}
 
 
@@ -5086,7 +5024,7 @@ export default function App() {
                   </button>
                 )}
               </div>
-              <div className="intelligence-grid">
+              {premiumActive && <div className="intelligence-grid">
                 <div>
                   <span className="micro">WHAT CHANGED</span>
                   <strong>{premiumActive ? pattern.headline : 'Compare recent and previous windows'}</strong>
@@ -5102,12 +5040,13 @@ export default function App() {
                   <strong>{premiumActive ? pattern.nextMove : 'A clearer next move'}</strong>
                   <small>{premiumActive && pattern.volatility !== null ? `Average daily score movement: ${pattern.volatility}.` : 'Unlock the full reasoning layer.'}</small>
                 </div>
-              </div>
+              </div>}
             </section>
 
             )}
 
-            {history.length >= 3 || activeWeeklyPlan || weekPlan.length > 0 && (
+            {(history.length >= 3 || activeWeeklyPlan || weekPlan.length > 0) && (
+            <details className="glass replay-module"><summary><span><strong>Weekly Strategy</strong><small>{activeWeeklyPlan ? weeklyPlanRemainingText : 'Choose priorities for seven days'}</small></span></summary>
             <section className="glass panel">
               <div className="eyebrow">WEEKLY STRATEGY</div>
               <div className="section-head">
@@ -5247,9 +5186,11 @@ export default function App() {
               </div>
             </section>
 
+            </details>
             )}
 
-            {premiumActive || history.length >= 3 && (
+            {(premiumActive || history.length >= 3) && (
+            <details className="glass replay-module"><summary><span><strong>Strategy Lab</strong><small>{premiumActive ? 'Choose a direction to test' : 'Preview Premium strategy'}</small></span></summary>
             <section className="glass panel strategy-lab-panel">
               <div className="section-head">
                 <div>
@@ -5305,6 +5246,7 @@ export default function App() {
                 </button>
               </div>
             </section>
+            </details>
             )}
 
           </main>
@@ -5465,9 +5407,9 @@ export default function App() {
                 <article className="glass plan-card featured premium-plan-card">
                   <span className="plan-label">MONTHLY</span>
                   <h3>Premium, billed monthly</h3>
-                  <strong className="plan-price"><span className="plan-price-amount">{monthlyPrice}</span><span className="plan-price-period">/mo</span></strong>
+                  <strong className="plan-price"><span className="plan-price-amount">{monthlyPrice}</span>{monthlyPricingReady && <span className="plan-price-period">/mo</span>}</strong>
                   <p className="premium-plan-intro">Same full Premium access. Renews monthly unless cancelled.</p>
-                  {premiumPricing.countryCode && !premiumPricing.monthly.localized && (
+                  {premiumPricing.countryCode && monthlyPricingReady && !premiumPricing.monthly.localized && (
                     <small className="premium-region-price-note">Dodo currently quotes this monthly plan in USD for your country.</small>
                   )}
                   <div className="plan-points">
@@ -5477,16 +5419,16 @@ export default function App() {
                     <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
                   </div>
                   <button className="primary" disabled={!monthlyPricingReady || checkoutPlan === 'monthly'} onClick={() => void startCheckout('monthly')}>
-                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : `Start Premium Monthly · ${monthlyPrice}/mo`}
+                    {checkoutPlan === 'monthly' ? 'Opening checkout…' : monthlyPricingReady ? `Start Premium Monthly · ${monthlyPrice}/mo` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Monthly price unavailable'}
                   </button>
                 </article>
 
                 <article className="glass plan-card premium-plan-card">
                   <span className="plan-label">ANNUAL</span>
                   <h3>Premium, billed annually</h3>
-                  <strong className="plan-price"><span className="plan-price-amount">{annualPrice}</span><span className="plan-price-period">/year</span></strong>
+                  <strong className="plan-price"><span className="plan-price-amount">{annualPrice}</span>{annualPricingReady && <span className="plan-price-period">/year</span>}</strong>
                   <p className="premium-plan-intro">Same full Premium access. Renews annually unless cancelled.</p>{annualPricingReady && monthlyPricingReady && premiumPricing.annual.currency === premiumPricing.monthly.currency && premiumPricing.annual.amount < premiumPricing.monthly.amount * 12 && <small className="premium-savings">Save {Math.floor((1 - premiumPricing.annual.amount / (premiumPricing.monthly.amount * 12)) * 100)}% compared with 12 monthly payments.</small>}
-                  {premiumPricing.countryCode && !premiumPricing.annual.localized && (
+                  {premiumPricing.countryCode && annualPricingReady && !premiumPricing.annual.localized && (
                     <small className="premium-region-price-note">Dodo currently quotes this annual plan in USD for your country.</small>
                   )}
                   <div className="plan-points">
@@ -5496,7 +5438,7 @@ export default function App() {
                     <span><span><b>Monthly Direction Review</b> tracks change from your own sealed history.</span></span>
                   </div>
                   <button className="primary" disabled={!annualPricingReady || checkoutPlan === 'annual'} onClick={() => void startCheckout('annual')}>
-                    {checkoutPlan === 'annual' ? 'Opening checkout…' : `Start Premium Annual · ${annualPrice}/year`}
+                    {checkoutPlan === 'annual' ? 'Opening checkout…' : annualPricingReady ? `Start Premium Annual · ${annualPrice}/year` : premiumPricing.status === 'loading' ? 'Checking price…' : 'Annual price unavailable'}
                   </button>
                 </article>
               </section>
@@ -5591,6 +5533,7 @@ export default function App() {
         <footer>
           <Sparkles size={15} />
           Observe → understand → recommend → adapt → measure → repeat.
+          <nav className="legal-footer-links" aria-label="Site information"><a href="/about/">About</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/billing/">Billing & cancellation</a><a href="/contact/">Contact</a></nav>
         </footer>
 
         {badgeCelebration.length > 0 && !sealResult && (

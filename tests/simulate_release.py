@@ -183,7 +183,8 @@ def main():
     check("days.length >= 3 && hasRecordedLaneActivity" in APP
           and "const hasLaneEvidence = history.length >= 3 && areas.some(area => counts[area] > 0)" in APP
           and "const measuredBalance = lifeCoverage.evidenceDays >= 3 ? lifeCoverage.percentage : null" in APP
-          and "const nextBalance = calculateLifeCoverage(history, clockSnapshot.date, lanes).percentage" in APP
+          and "const nextCoverage = calculateLifeCoverage(history, clockSnapshot.date, lanes)" in APP
+          and "const nextBalance = nextCoverage.percentage" in APP and "coverage: nextCoverage.count" in APP
           and "lifeCoverage.percentage" in APP
           and "not measured yet; no sealed-day evidence" in API,
           "Life Balance begins at zero and is now the seven-day distinct-lane measure; strategy confidence still requires three sealed days")
@@ -254,7 +255,7 @@ def main():
           and "Imagine closing one important loop" in LANDING
           and "monthlyPrice" in LANDING and "Make my first move" in LANDING,
           "hero leads with immediate felt progress and future-self identity before evidence-based protection")
-    check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium · {monthlyPrice}/mo" in LANDING,
+    check('href="#premium">See Premium</a>' in LANDING and "monthlyPrice" in LANDING and "Explore Premium{monthlyPricingReady" in LANDING,
           "day-one Premium entry point is visible from the first screen and its live regional price is disclosed on the landing page")
     check('<details className="lp-section lp-wrap lp-how-it-works"' in LANDING and "EXAMPLE DATA · NOT A REAL USER" not in LANDING,
           "longer product explanation is collapsed and illustrative stats are kept off the public landing page")
@@ -441,7 +442,7 @@ def main():
           and "status: 'error'" in PRICING and "isPremiumPriceReady" in PRICING
           and "quote.currency === 'USD'" in PRICING
           and "Dodo currently quotes this monthly plan in USD" in APP
-          and "any plan shown in USD is billed in USD" in LANDING,
+          and "Dodo returned a USD quote" in LANDING and "unavailablePremiumQuote" in API and "quote.available !== false" in PRICING,
           "regional pricing uses Dodo previews, keeps legitimate USD fallback purchasable and identifies its currency")
     check("usePremiumPricing" in LANDING and "monthlyPrice" in LANDING and "annualPrice" in LANDING
           and "usePremiumPricing" in APP and "monthlyPrice" in APP and "annualPrice" in APP,
