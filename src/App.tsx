@@ -1397,6 +1397,7 @@ export default function App() {
       setServerSealStatus(null);
       return;
     }
+    setServerSealStatus(null);
     let active = true;
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     let lastCheck = 0;
@@ -3027,6 +3028,7 @@ export default function App() {
   useEffect(() => {
     if (!authUser || syncReadyUserId !== authUser.userId || syncBusy || signOutInProgressRef.current) return;
     const snapshot = buildCoreSnapshot();
+    setSyncStatus('syncing');
     const timer = window.setTimeout(() => {
       if (saveTimerRef.current === timer) saveTimerRef.current = null;
       const saving = (async () => {
