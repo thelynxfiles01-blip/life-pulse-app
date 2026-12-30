@@ -10,35 +10,17 @@ permissions:
 jobs:
   dependencies:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm ci --ignore-scripts
-      - name: Report installed dependency advisories
+          node-version: '24.22.1'
+      - run: npm ci --no-audit --no-fund
+      - name: Audit committed dependency versions
+        run: npm audit --audit-level=high
+      - name: Validate committed dependencies and capacity
         run: |
-          npm audit --json > audit.json || true
-          npm audit --omit=dev --json > runtime-audit.json || true
-          node -e 'for (const p of ["audit.json","runtime-audit.json"]){const a=require("./"+p); if(a.error) throw Error(JSON.stringify(a.error)); console.log(p, JSON.stringify(a.metadata)); for(const [name,v] of Object.entries(a.vulnerabilities||{})) console.log("ADVISORY",name,JSON.stringify(v));}'
-      - name: Generate a non-forced candidate lockfile
-        run: |
-          npm install firebase@13.5.1 --save-exact --package-lock-only --ignore-scripts
-          npm audit fix --package-lock-only --ignore-scripts || true
-          npm audit --json > candidate-audit.json || true
-          node -e 'const a=require("./candidate-audit.json"); if(a.error) throw Error(JSON.stringify(a.error)); console.log("CANDIDATE",JSON.stringify(a.metadata)); for(const [n,v] of Object.entries(a.vulnerabilities||{})) console.log("REMAINING",n,JSON.stringify(v)); console.log("CANDIDATE_PACKAGE "+JSON.stringify(require("./package.json"))); const p=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<p.length;i+=4000) console.log("CANDIDATE_LOCK "+(i/4000)+" "+p.slice(i,i+4000));'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dependency-audit-candidate
-          path: |
-            audit.json
-            runtime-audit.json
-            candidate-audit.json
-            package-lock.json
-      - name: Validate proposed dependency set and capacity
-        run: |
-          npm ci
-          npm audit --audit-level=high
           npm run typecheck
           npm run typecheck:cloudflare
           npm run test:release
