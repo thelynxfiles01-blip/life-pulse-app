@@ -2155,6 +2155,7 @@ html {
   display: block; position: relative; isolation: isolate; box-sizing: border-box;
   width: 100%; max-width: 150px; min-width: 0; height: auto; min-height: 0;
   aspect-ratio: 1 / 1; padding: 0; margin: 0; align-self: start;
+  container-type: inline-size;
   background: #07111d; border-radius: 50%; overflow: hidden;
 }
 .app .score-stack .donut.metric-ring::before,
@@ -2169,15 +2170,19 @@ html {
 .coverage-donut .metric-ring-progress { stroke: #5ce6b2; }
 .app .score-stack .donut.metric-ring .donut-core {
   position: absolute; inset: 14%; width: auto; min-width: 0; min-height: 0;
-  display: grid; align-content: center; justify-items: center; gap: 4px; text-align: center;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: 4px; text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .app .score-stack .donut.metric-ring .donut-core b {
-  font-size: 38px; font-size: clamp(23px, 8vw, 38px);
-  line-height: 1.06; letter-spacing: -.055em; white-space: nowrap;
+  font-size: 30px; font-size: clamp(22px, 24cqi, 36px);
+  line-height: 1.06; letter-spacing: -.055em; white-space: nowrap; max-width: 100%;
+}
+.app .score-stack .donut.metric-ring.coverage-donut .donut-core b {
+  font-size: 26px; font-size: clamp(20px, 20cqi, 30px);
 }
 .app .score-stack .donut.metric-ring .donut-core span {
   font-size: 10px; line-height: 1.25; letter-spacing: .075em;
-  white-space: normal; overflow-wrap: normal;
+  white-space: normal; overflow-wrap: anywhere; max-width: 100%;
 }
 .app .score-stack .meter-caption {
   display: grid; gap: 3px; width: 100%; max-width: 150px;

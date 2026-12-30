@@ -30,11 +30,13 @@ async function assertPulseRingGeometry(page, label) {
     const caption = element.closest('.meter-unit').querySelector('.meter-caption').getBoundingClientRect();
     return { w: ring.width, h: ring.height, coreW: core.width, coreH: core.height,
       graphicW: graphic.width, graphicH: graphic.height, ringBottom: ring.bottom, captionTop: caption.top,
+      textBounds: Array.from(element.querySelectorAll('.donut-core > *')).map(child => ({text:child.textContent,w:child.getBoundingClientRect().width,h:child.getBoundingClientRect().height,scrollW:child.scrollWidth,clientW:child.clientWidth})),
       coreTextFits: Array.from(element.querySelectorAll('.donut-core > *')).every(child => {
         const text = child.getBoundingClientRect();
-        return text.left >= core.left - 1 && text.right <= core.right + 1 && text.top >= core.top - 1 && text.bottom <= core.bottom + 1;
+        return text.left >= core.left - 1 && text.right <= core.right + 1 && text.top >= core.top - 1 && text.bottom <= core.bottom + 1 && child.scrollWidth <= child.clientWidth + 1;
       }) };
   }));
+  console.log('RING_GEOMETRY',label,JSON.stringify(rings));
   assert.equal(rings.length, 2, label + ': both meters should be present');
   for (const ring of rings) {
     assert.ok(Math.abs(ring.w - ring.h) <= 1, label + ': progress meter is not circular: ' + JSON.stringify(ring));
