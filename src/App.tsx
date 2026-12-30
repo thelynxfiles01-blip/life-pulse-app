@@ -395,6 +395,10 @@ const localChallenges: Challenge[] = [
   },
 ];
 
+// Same daily seed and challenge IDs as the legacy API, but no request.
+const challengeForLocalDate = (date: string): Challenge =>
+  localChallenges[[...date].reduce((sum, char) => sum + char.charCodeAt(0), 0) % localChallenges.length];
+
 const weights = { low: 1, medium: 2, high: 3 };
 
 const uid = () =>
@@ -1049,26 +1053,12 @@ const tomorrowPlan = (
 };
 
 export default function App() {
-  const premiumPricing = usePremiumPricing();
-  const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
-  const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
-  const unavailablePriceLabel = premiumPricing.status === 'loading'
-    ? 'Checking regional price…'
-    : 'Regional price unavailable';
-  const monthlyPrice = monthlyPricingReady
-    ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode)
-    : unavailablePriceLabel;
-  const annualPrice = annualPricingReady
-    ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode)
-    : unavailablePriceLabel;
   const initialHistory = getStoredHistory();
   const firstSealedDate = initialHistory
     .map(day => day.date)
     .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date))
     .sort()[0];
-  const initialChallengeIndex =
-    Math.abs(new Date().getDate() + new Date().getMonth()) % localChallenges.length;
-  const initialChallenge = localChallenges[initialChallengeIndex];
+  const initialChallenge = challengeForLocalDate(today());
   const initialChallengeProgress = read<ChallengeProgress | null>(
     KEY + '-challenge',
     null
@@ -1112,6 +1102,18 @@ export default function App() {
     const requestedTab = new URLSearchParams(window.location.search).get('tab');
     return requestedTab === 'premium' || requestedTab === 'journey' ? requestedTab : 'today';
   });
+  const premiumPricing = usePremiumPricing(tab === 'premium');
+  const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
+  const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
+  const unavailablePriceLabel = premiumPricing.status === 'loading'
+    ? 'Checking regional price…'
+    : 'Regional price unavailable';
+  const monthlyPrice = monthlyPricingReady
+    ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode)
+    : unavailablePriceLabel;
+  const annualPrice = annualPricingReady
+    ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode)
+    : unavailablePriceLabel;
   const [replayLaneFilter, setReplayLaneFilter] = useState<Area | 'all'>('all');
   const [replayOutcomeFilter, setReplayOutcomeFilter] = useState<ReplayOutcomeFilter>('all');
   const [replayDateFilter, setReplayDateFilter] = useState('');
@@ -1397,7 +1399,12 @@ export default function App() {
     }
     let active = true;
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let lastCheck = 0;
+    let inFlight = false;
     const refresh = async () => {
+      if (document.visibilityState !== 'visible' || inFlight || Date.now() - lastCheck < 5 * 60_000) return;
+      lastCheck = Date.now();
+      inFlight = true;
       try {
         const token = await authTokenFor(authUser);
         const response = await api.get(`/api/seal/status?timezone=${encodeURIComponent(timezone)}`, token);
@@ -1411,16 +1418,20 @@ export default function App() {
           });
         }
       } catch {
-        if (active) setServerSealStatus(null);
-      }
+        // Preserve the last confirmed status. The seal endpoint is authoritative.
+      } finally { inFlight = false; }
     };
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 60_000);
+    const timer = window.setInterval(() => { void refresh(); }, 10 * 60_000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [authUser]);
+  }, [authUser, today()]);
 
   useEffect(() => {
     if (!authUser) {
@@ -1458,7 +1469,12 @@ export default function App() {
   useEffect(() => {
     if (!authUser) return;
     let alive = true;
+    let lastCheck = Date.now();
+    let inFlight = false;
     const refreshBillingState = async () => {
+      if (document.visibilityState !== 'visible' || inFlight || Date.now() - lastCheck < 120_000) return;
+      lastCheck = Date.now();
+      inFlight = true;
       try {
         const token = await authTokenFor(authUser);
         const response = await api.get('/api/premium/status', token);
@@ -1474,7 +1490,7 @@ export default function App() {
         });
       } catch {
         // Keep the last verified UI state; backend authorization still enforces expiry.
-      }
+      } finally { inFlight = false; }
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') void refreshBillingState();
@@ -1535,36 +1551,19 @@ export default function App() {
     };
   }, [authUser]);
 
+  const challengeDate = today();
   useEffect(() => {
-    void (async () => {
-      try {
-        const response = await api.get(
-          `/api/challenge/today?date=${encodeURIComponent(today())}`
-        );
-        const remote = response.data?.challenge as Challenge | undefined;
-        if (remote?.id && remote?.title) {
-          setChallenge(remote);
-          const remoteDate = remote.date || today();
-          const stored = read<ChallengeProgress | null>(
-            KEY + '-challenge',
-            null
-          );
-          const current =
-            stored?.date === remoteDate && stored.challengeId === remote.id
-              ? stored
-              : null;
-          setChallengeJoined(Boolean(current?.joined));
-          setChallengeDone(Boolean(current?.completed));
-          setChallengeProof(current?.proof || '');
-          setChallengeStart(current?.start ?? null);
-          localStorage.removeItem(KEY + '-challengeDone');
-          localStorage.removeItem(KEY + '-challengeStart');
-        }
-      } catch {
-        // Local deterministic challenge keeps the daily loop usable in preview.
-      }
-    })();
-  }, []);
+    const currentChallenge = challengeForLocalDate(challengeDate);
+    setChallenge(currentChallenge);
+    const stored = read<ChallengeProgress | null>(KEY + '-challenge', null);
+    const current = stored?.date === challengeDate && stored.challengeId === currentChallenge.id ? stored : null;
+    setChallengeJoined(Boolean(current?.joined));
+    setChallengeDone(Boolean(current?.completed));
+    setChallengeProof(current?.proof || '');
+    setChallengeStart(current?.start ?? null);
+    localStorage.removeItem(KEY + '-challengeDone');
+    localStorage.removeItem(KEY + '-challengeStart');
+  }, [challengeDate]);
 
   useEffect(() => {
     if (!challengeStart || challengeDone || !challenge.minutes) return;
@@ -1630,6 +1629,7 @@ export default function App() {
       setAiUsage(null);
       return;
     }
+    if (tab !== 'premium') return;
     let alive = true;
     void (async () => {
       try {
@@ -1641,39 +1641,38 @@ export default function App() {
       }
     })();
     return () => { alive = false; };
-  }, [authUser, premiumLevel]);
+  }, [authUser, premiumLevel, tab]);
 
+  // Optional inspiration is local-first. These prompts are not generated from
+  // private history and never spend an AI request or a D1 read.
   useEffect(() => {
-    if (tab !== 'today' || history.length === 0) return;
-    let alive = true;
-    void api.get('/api/pulse/feed')
-      .then(response => {
-        const data = response.data as Partial<SharedPulseFeed>;
-        if (!alive || !Array.isArray(data.cards)) return;
-        const cards = data.cards.filter((card): card is { title: string; text: string } =>
-          Boolean(card && typeof card.title === 'string' && typeof card.text === 'string')
-        ).slice(0, 3);
-        if (cards.length === 3) setSharedPulseFeed({
-          date: typeof data.date === 'string' ? data.date : today(),
-          cards,
-          source: typeof data.source === 'string' ? data.source : 'local',
-          generated: data.generated === true,
-        });
-      })
-      .catch(() => {
-        if (alive) setSharedPulseFeed({
-          date: today(),
-          source: 'local',
-          generated: false,
-          cards: [
-            { title: 'Find the next signal', text: 'Which small thing would make the next hour feel more deliberate?' },
-            { title: 'Keep it human-sized', text: 'A useful reset does not need to solve the whole week. Choose one move you can actually finish.' },
-            { title: 'Notice what changed', text: 'Look for one real thing that is different now, then decide what deserves your attention next.' },
-          ],
-        });
-      });
-    return () => { alive = false; };
-  }, [tab, history.length]);
+    if (history.length === 0 || tab !== 'today') return;
+    const date = today();
+    const dailyCards = [
+      [
+        { title: 'Find the next signal', text: 'Which small thing would make the next hour feel more deliberate?' },
+        { title: 'Keep it human-sized', text: 'A useful reset does not need to solve the whole week. Choose one move you can actually finish.' },
+        { title: 'Notice what changed', text: 'Look for one real thing that is different now, then decide what deserves your attention next.' },
+      ],
+      [
+        { title: 'Protect a little time', text: 'Choose one thing to finish before an interruption. Give it a small, realistic time block.' },
+        { title: 'Look back without judgment', text: 'Name one past move that helped. What part of it could you repeat today?' },
+        { title: 'Make tomorrow lighter', text: 'Put one useful item in place now so the next step takes less effort.' },
+      ],
+      [
+        { title: 'Shrink the starting line', text: 'If a move feels too big, identify the first two minutes of it and start there.' },
+        { title: 'Choose a real trade-off', text: 'What can wait today so something important gets your full attention?' },
+        { title: 'Notice an earned change', text: 'Check your recorded outcomes. Choose one completed action worth repeating.' },
+      ],
+      [
+        { title: 'A deliberate pause', text: 'Before choosing another move, ask what you need to make the next one sustainable.' },
+        { title: 'Keep a promise to yourself', text: 'Choose one specific action that can be finished and recorded today.' },
+        { title: 'Make the evidence useful', text: 'Compare a planned action with what actually happened. What would you change next time?' },
+      ],
+    ];
+    const dayNumber = Math.floor(Date.parse(date + 'T00:00:00Z') / 86400000);
+    setSharedPulseFeed({ date, cards: dailyCards[dayNumber % dailyCards.length], source: 'built-in', generated: false });
+  }, [tab, history.length, challengeDate]);
 
   const refreshAIUsage = async () => {
     if (!authUser) return;
@@ -3049,7 +3048,7 @@ export default function App() {
       void saving.finally(() => {
         if (autoSaveInFlightRef.current === saving) autoSaveInFlightRef.current = null;
       });
-    }, 700);
+    }, 3000);
     saveTimerRef.current = timer;
     return () => {
       window.clearTimeout(timer);
@@ -4151,9 +4150,9 @@ export default function App() {
                   <div>
                     <div className="eyebrow">SHARED PULSE FEED</div>
                     <h3>A fresh signal for today</h3>
-                    <p>{sharedPulseFeed.generated ? 'One shared feed, generated and cached for everyone today.' : 'Local prompts are available while shared generation is unavailable.'}</p>
+                    <p>Three optional reflection prompts from Life Pulse’s built-in daily engine.</p>
                   </div>
-                  <small>{sharedPulseFeed.generated ? `Generated · ${sharedPulseFeed.source}` : 'Local fallback'}</small>
+                  <small>Built-in · no AI allowance used</small>
                 </div>
                 <div className="shared-pulse-feed-grid">
                   {sharedPulseFeed.cards.map(card => (
