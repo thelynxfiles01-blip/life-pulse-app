@@ -82,6 +82,24 @@ try {
   assert.equal(branchRun.status,0,branchRun.stderr);
   assert.equal(fs.existsSync(path.join(branchPreview,'sitemap.xml')),false);
   console.log('PASS Preview NOINDEX=true prevents accidental search indexing even if SITE_URL is set.');
+  // The owner supplied public launch details; only the actual production branch
+  // defaults to them. An explicit environment override remains authoritative.
+  const productionDefaults = path.join(temp, 'production-defaults');
+  const clean = { ...process.env };
+  for (const key of ['SITE_URL','VITE_SITE_URL','NOINDEX','PUBLIC_OPERATOR_NAME','PUBLIC_SUPPORT_EMAIL','PUBLIC_REFUND_POLICY','LEGAL_PAGES_APPROVED']) delete clean[key];
+  const launchRun = spawnSync(process.execPath, [generator], { cwd: root, env: { ...clean, CF_PAGES_BRANCH: 'main', BUILD_OUT_DIR: productionDefaults }, encoding: 'utf8' });
+  assert.equal(launchRun.status, 0, launchRun.stderr);
+  assert.match(fs.readFileSync(path.join(productionDefaults,'sitemap.xml'),'utf8'), /https:\/\/life-pulse-app\.pages\.dev/);
+  const billing = fs.readFileSync(path.join(productionDefaults,'billing','index.html'),'utf8');
+  assert.match(billing,/Wealth sam/);
+  assert.match(billing,/hello\.lifepulse@gmail\.com/);
+  assert.match(billing,/14 calendar days/);
+  assert.match(billing,/mandatory consumer protections/);
+  const launchPreview = path.join(temp,'launch-preview');
+  const launchPreviewRun = spawnSync(process.execPath,[generator],{cwd:root,env:{...clean,CF_PAGES_BRANCH:'qa/launch-readiness',BUILD_OUT_DIR:launchPreview},encoding:'utf8'});
+  assert.equal(launchPreviewRun.status,0,launchPreviewRun.stderr);
+  assert.equal(fs.existsSync(path.join(launchPreview,'sitemap.xml')),false);
+  console.log('PASS approved production defaults publish contact and refund terms; non-main builds stay noindex.');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }
