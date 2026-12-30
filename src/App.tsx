@@ -2223,8 +2223,11 @@ export default function App() {
     setToast(premiumActive ? 'Deep Expert is comparing your decision and available evidence…' : 'Evidence Read is considering your decision…');
     if (scrollToExpert) document.querySelector('.expert-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
-      const requestToken = authUser ? await authTokenFor(authUser) : null;
-      const response = await api.post(depth === 'deep' ? '/api/expert/deep' : '/api/expert/pulse', {
+      const localEvidence = !premiumActive && expertTurns.length === 0 ? builtInTimeEvidence(asked) : null;
+      const requestToken = !localEvidence && authUser ? await authTokenFor(authUser) : null;
+      const response = localEvidence
+        ? { data: { advice: localEvidence + ' Before committing, mark which tasks have a non-negotiable deadline. If the time does not fit, shorten or defer a flexible task rather than quietly dropping a promise. Choose one first move.', source: 'built-in' }, status: 200 }
+        : await api.post(depth === 'deep' ? '/api/expert/deep' : '/api/expert/pulse', {
         question: asked,
         mode: sealedToday && history[0] ? history[0].mode : mode,
         mood: sealedToday && history[0] ? history[0].mood : mood,
@@ -2270,7 +2273,7 @@ export default function App() {
       setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: finalAdvice }].slice(-12));
       setExpertDraft('');
       setDecisionRoomDraft('');
-      void refreshAIUsage();
+      if (!builtInRead) void refreshAIUsage();
       setToast(builtInRead ? 'Life Pulse resolved this using its built-in evidence check.' : premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
     } catch (cause) {
       if (requestEpoch !== privateStateEpochRef.current) return;
