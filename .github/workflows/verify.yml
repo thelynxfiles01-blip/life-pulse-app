@@ -2,6 +2,7 @@ name: Life Pulse release verification
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -26,7 +27,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '24.22.1'
 
       - name: Install dependencies reproducibly
         run: |

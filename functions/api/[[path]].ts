@@ -774,7 +774,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     cacheUrl.searchParams.set('monthly', env.DODO_PREMIUM_PRODUCT_ID || '');
     cacheUrl.searchParams.set('annual', env.DODO_ANNUAL_PRODUCT_ID || '');
     const cacheKey = new Request(cacheUrl.toString());
-    const priceCache = typeof caches !== 'undefined' ? caches.default : undefined;
+    // Cloudflare provides a nonstandard default cache in addition to the DOM CacheStorage API.
+    const priceCache = typeof caches !== 'undefined' ? (caches as CacheStorage & { readonly default?: Cache }).default : undefined;
     if (priceCache && env.DODO_PREMIUM_PRODUCT_ID && env.DODO_ANNUAL_PRODUCT_ID) {
       try {
         const cached = await priceCache.match(cacheKey);
