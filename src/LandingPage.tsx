@@ -127,7 +127,8 @@ const faqs = [
 ];
 
 export default function LandingPage() {
-  const premiumPricing = usePremiumPricing();
+  const [priceVisible, setPriceVisible] = useState(false);
+  const premiumPricing = usePremiumPricing(priceVisible);
   const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
   const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
   const monthlyPrice = monthlyPricingReady
@@ -142,6 +143,20 @@ export default function LandingPage() {
   const [protectedOutcome, setProtectedOutcome] = useState('');
   const [remainingMinutes, setRemainingMinutes] = useState<5 | 15 | 30>(initialLandingProgress.minutes);
   const [resetCompletedAt, setResetCompletedAt] = useState<string | null>(initialLandingProgress.completedAt);
+  // A landing-only campaign visitor need not spend a backend request unless
+  // the regional price (or the returning visitor's price link) is approaching view.
+  useEffect(() => {
+    if (priceVisible) return;
+    if (typeof IntersectionObserver === 'undefined') { setPriceVisible(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setPriceVisible(true); observer.disconnect(); }
+    }, { rootMargin: '400px' });
+    for (const selector of ['#premium', '.lp-reset-returning-card']) {
+      const target = document.querySelector(selector);
+      if (target) observer.observe(target);
+    }
+    return () => observer.disconnect();
+  }, [priceVisible, resetCompletedAt]);
   const [pulseRevealed, setPulseRevealed] = useState(false);
   const [pulseNeed, setPulseNeed] = useState<PulseNeed | null>(null);
   const [campaignEntry] = useState(readCampaignEntry);
