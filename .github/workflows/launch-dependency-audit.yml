@@ -1,8 +1,10 @@
 name: Launch dependency audit
 on:
-  push:
-    branches: [qa/launch-readiness-20261229]
   pull_request:
+  workflow_dispatch:
+concurrency:
+  group: launch-dependencies-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -33,3 +35,13 @@ jobs:
             runtime-audit.json
             candidate-audit.json
             package-lock.json
+      - name: Validate proposed dependency set and capacity
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run typecheck
+          npm run typecheck:cloudflare
+          npm run test:release
+          node tests/capacity-local.test.mjs
+          npm run build
+          node scripts/check-landing-bundle.mjs
