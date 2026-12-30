@@ -127,8 +127,23 @@ async function decline(page) {
       await page.locator('.first-win-receipt').waitFor();
       assert.match(await page.locator('.first-win-receipt').innerText(), /15 XP/);
       await measure(page, width, 'first-win', ['.first-win-receipt', '.xp-onramp', '.task-copy', '.seal-action']);
-      const outcomeLayout = await page.locator('.tasks .task').evaluate(el => ({ width: el.getBoundingClientRect().width, copy: el.querySelector('.task-copy').getBoundingClientRect().width }));
-      assert.ok(outcomeLayout.copy >= outcomeLayout.width - 35, 'Task title is squeezed into a narrow column');
+      const outcomeLayout = await page.locator('.tasks .task').evaluate(el => {
+        const row=el.getBoundingClientRect(), copy=el.querySelector('.task-copy').getBoundingClientRect();
+        const title=el.querySelector('.task-copy strong'), css=getComputedStyle(el);
+        const controls=Array.from(el.querySelectorAll('.outcome-button')).filter(b=>b.getBoundingClientRect().width>0).map(b=>{const r=b.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width};});
+        const padding=parseFloat(css.paddingLeft)+parseFloat(css.paddingRight)+parseFloat(css.borderLeftWidth)+parseFloat(css.borderRightWidth);
+        const gap=parseFloat(css.columnGap)||0;
+        return {width:row.width,copy:copy.width,copyLeft:copy.left,copyRight:copy.right,padding,gap,controls,titleFits:title.scrollWidth<=title.clientWidth+1};
+      });
+      assert.ok(outcomeLayout.titleFits, 'Task title overflow: '+JSON.stringify(outcomeLayout));
+      if(width<=760) {
+        assert.ok(outcomeLayout.copy>=outcomeLayout.width-35,'Mobile task title is squeezed into a narrow column: '+JSON.stringify(outcomeLayout));
+      } else {
+        const available=outcomeLayout.width-outcomeLayout.padding-outcomeLayout.controls.reduce((sum,b)=>sum+b.width,0)-2*outcomeLayout.gap;
+        assert.ok(outcomeLayout.copy>=available-2 && outcomeLayout.copy>=outcomeLayout.width*.55,'Desktop task title is squeezed into a narrow column: '+JSON.stringify(outcomeLayout));
+        assert.ok(outcomeLayout.controls.every(b=>b.right<=outcomeLayout.copyLeft+1||b.left>=outcomeLayout.copyRight-1),'Desktop outcome control overlaps the title.');
+      }
+      console.log('TASK_LAYOUT_PASS',width,JSON.stringify(outcomeLayout));
       await page.getByRole('button', { name: 'Seal My Day', exact: true }).click();
       await page.getByRole('button', {name:'Try a free decision read',exact:true}).waitFor();
       await page.getByRole('button', { name: 'Back to Today', exact: true }).click();
