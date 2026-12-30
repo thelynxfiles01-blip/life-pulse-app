@@ -22,6 +22,27 @@ async function measure(page, width, label, selectors = []) {
   console.log(width, label, JSON.stringify(dimensions));
   await page.screenshot({ path: snapshots + '/' + width + '-' + label + '.png', fullPage: true, animations: 'disabled' });
 }
+async function assertPulseRingGeometry(page, label) {
+  const rings = await page.locator('.score-stack .metric-ring').evaluateAll(elements => elements.map(element => {
+    const ring = element.getBoundingClientRect();
+    const core = element.querySelector('.donut-core').getBoundingClientRect();
+    const graphic = element.querySelector('.metric-ring-svg').getBoundingClientRect();
+    const caption = element.closest('.meter-unit').querySelector('.meter-caption').getBoundingClientRect();
+    return { w: ring.width, h: ring.height, coreW: core.width, coreH: core.height,
+      graphicW: graphic.width, graphicH: graphic.height, ringBottom: ring.bottom, captionTop: caption.top,
+      coreTextFits: Array.from(element.querySelectorAll('.donut-core > *')).every(child => {
+        const text = child.getBoundingClientRect();
+        return text.left >= core.left - 1 && text.right <= core.right + 1 && text.top >= core.top - 1 && text.bottom <= core.bottom + 1;
+      }) };
+  }));
+  assert.equal(rings.length, 2, label + ': both meters should be present');
+  for (const ring of rings) {
+    assert.ok(Math.abs(ring.w - ring.h) <= 1, label + ': progress meter is not circular: ' + JSON.stringify(ring));
+    assert.ok(Math.abs(ring.graphicW - ring.w) <= 1 && Math.abs(ring.graphicH - ring.h) <= 1, label + ': track size differs from meter: ' + JSON.stringify(ring));
+    assert.ok(ring.coreW <= ring.w - 12 && ring.coreH <= ring.h - 12 && ring.coreTextFits, label + ': meter reading overflows: ' + JSON.stringify(ring));
+    assert.ok(ring.captionTop >= ring.ringBottom, label + ': caption overlaps meter: ' + JSON.stringify(ring));
+  }
+}
 async function assertPulseStarterLayout(page) {
   const custom = page.getByRole('link', {name:'Make my own reset',exact:true});
   await custom.scrollIntoViewIfNeeded();
@@ -45,9 +66,9 @@ async function decline(page) {
   await fs.mkdir(snapshots, { recursive: true });
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const width of [320, 360, 390, 430]) {
-      const height = width === 320 ? 740 : width === 360 ? 800 : width === 390 ? 844 : 932;
-      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+    for (const width of [320, 360, 390, 430, 1366]) {
+      const height = width === 320 ? 740 : width === 360 ? 800 : width === 390 ? 844 : width === 1366 ? 900 : 932;
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: width < 760, hasTouch: width < 760, reducedMotion: 'reduce' });
       await context.route('**/*', async route => {
         const url = new URL(route.request().url());
         if (url.origin !== base) return route.abort();
@@ -91,6 +112,7 @@ async function decline(page) {
       await input.waitFor();
       const position = await input.evaluate(el => el.getBoundingClientRect().top + scrollY);
       await measure(page, width, 'first-use', ['.top-actions', '#mission-first-input', '.mission-add-button', '.first-use-score-stack .donut-score', '.first-use-score-stack .balance-donut']);
+      await assertPulseRingGeometry(page, 'first use');
       assert.ok(position < height + 120, 'First input is too far down the mobile page: ' + position + ' at ' + width);
       if (width !== 390) await input.fill('Draft a project outline');
       const firstMoveText=(await input.inputValue()).trim();
@@ -116,21 +138,14 @@ async function decline(page) {
       await page.locator('.return-status-line').waitFor();
       assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
       await measure(page, width, 'returning', ['.daily-return-hero', '.daily-return-hero .donut-score', '.daily-return-hero .balance-donut', '.return-status-line', '.hero-decision', '.daily-deep-details']);
-      const rings = await page.locator('.daily-return-hero .score-stack .donut').evaluateAll(els => els.map(e => {
-        const ring = e.getBoundingClientRect();
-        const core = e.querySelector('.donut-core').getBoundingClientRect();
-        return { w: ring.width, h: ring.height, coreW: core.width, coreH: core.height };
-      }));
-      for (const ring of rings) {
-        assert.ok(Math.abs(ring.w - ring.h) <= 2, 'Progress ring is not circular: ' + JSON.stringify(ring));
-        assert.ok(ring.coreW <= ring.w - 12 && ring.coreH <= ring.h - 12, 'Ring content is overflowing: ' + JSON.stringify(ring));
-      }
+      await assertPulseRingGeometry(page, 'sealed returning');
       await page.clock.setFixedTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
       await page.reload();
       await page.getByRole('textbox', { name: 'Your next real move' }).waitFor();
       assert.match(await page.locator('.return-status-line').innerText(), /40 XP/);
       await page.getByRole('button', { name: 'Do this next', exact: true }).waitFor();
       await measure(page, width, 'next-day', ['.daily-return-hero', '.hero-decision', '#mission-first-input']);
+      await assertPulseRingGeometry(page, 'unsealed returning');
       await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await page.locator('#replay-history').waitFor();
       await measure(page, width, 'replay', ['.top-actions', '#replay-history','.replay-card']);
@@ -325,3 +340,4 @@ async function decline(page) {
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });
+

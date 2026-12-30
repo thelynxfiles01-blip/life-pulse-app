@@ -50,6 +50,31 @@ import {
   X,
 } from 'lucide-react';
 
+// One shared, content-independent circular meter for day-one and returning users.
+function PulseMetricRing({ value, label, progress, tone, caption, detail, visible }: {
+  value: string | number; label: string; progress: number; tone: 'score' | 'balance';
+  caption: string; detail: string; visible: boolean;
+}) {
+  const percent = Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0));
+  return (
+    <div className="meter-unit">
+      <div className={`donut metric-ring ${tone === 'balance' ? 'coverage-donut balance-donut' : 'donut-score'} ${visible ? 'donut-in-view' : ''}`}>
+        <svg className="metric-ring-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+          <circle className="metric-ring-track" cx="50" cy="50" r="44" fill="none" strokeWidth="8" />
+          <circle className="metric-ring-progress" cx="50" cy="50" r="44" fill="none" strokeWidth="8"
+            strokeLinecap="round" pathLength="100" strokeDasharray={`${percent} 100`}
+            opacity={percent > 0 ? 1 : 0} transform="rotate(-90 50 50)" />
+        </svg>
+        <div className="donut-core">
+          <b>{value}</b>
+          <span>{label}</span>
+        </div>
+      </div>
+      <div className="meter-caption"><small>{caption}</small><small>{detail}</small></div>
+    </div>
+  );
+}
+
 // Provider headings and emphasis are displayed as safe React text, not literal Markdown or injected HTML.
 function ExpertAdvice({ content }: { content: string }) {
   return <div className="expert-answer-body">{content.split(/\n+/).filter(block => block.trim()).map((block, index) => <p key={index}>{block.split(/\*\*([^*\n]+)\*\*/g).map((part, innerIndex) => innerIndex % 2 === 1 ? <b key={innerIndex}>{part}</b> : part)}</p>)}</div>;
@@ -3620,50 +3645,18 @@ export default function App() {
               </div>
 
               <div ref={coverageDonutRef} className={`score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
-                <div
-                  key={`score-donut-${visualPulse}`}
-                  className={`donut donut-score ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                  style={
-                    {
-                      '--progress': `${life.score}%`,
-                      '--progress-angle': `${life.score * 3.6}deg`,
-                      '--cap-opacity': life.score > 0 ? 1 : 0,
-                    } as CSSProperties
-                  }
-                >
-                  <span className="donut-fluid" aria-hidden="true" />
-                  <div className="donut-core">
-                    <b>{life.score}</b>
-                    <span>Life Score</span>
-                    <small>
-                      {lastSeal
-                        ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}`
-                        : todayCompleted || todayMissed || challengeDone
-                          ? todayImpact === 0
-                            ? 'No projected movement'
-                            : `${todayImpact >= 0 ? '+' : ''}${todayImpact} projected on seal`
-                          : 'No score movement yet'}
-                    </small>
-                    <small className="score-meaning">Follow-through, not a grade of you</small>
-                  </div>
-                </div>
-                <div
-                  className={`donut coverage-donut balance-donut ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                  style={
-                    {
-                      '--coverage-angle': `${displayCoverageAngle}deg`,
-                      '--cap-opacity': lifeCoverage.count > 0 ? 1 : 0,
-                    } as CSSProperties
-                  }
-                >
-                  <span className="donut-fluid" aria-hidden="true" />
-                  <div className="donut-core">
-                    <b>{lifeCoverage.percentage}%</b>
-                    <span>Life Balance</span>
-                    <small>{lifeCoverage.count}/7 lanes</small>
-                    <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
-                  </div>
-                </div>
+                <PulseMetricRing tone="score" key={visualPulse} value={life.score} label="Life Score" progress={life.score}
+                  visible={coverageDonutVisible}
+                  caption={lastSeal
+                    ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}`
+                    : todayCompleted || todayMissed || challengeDone
+                      ? todayImpact === 0 ? 'No projected movement' : `${todayImpact >= 0 ? '+' : ''}${todayImpact} projected on seal`
+                      : 'No score movement yet'}
+                  detail="Follow-through, not a grade of you" />
+                <PulseMetricRing tone="balance" value={`${lifeCoverage.percentage}%`} label="Life Balance"
+                  progress={displayCoverageAngle / 3.6} visible={coverageDonutVisible}
+                  caption={`${lifeCoverage.count}/7 lanes`}
+                  detail={`${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in window`} />
               </div>
               <div className="return-status-line" aria-label="Your earned progress">
                 <span><Trophy size={16} aria-hidden="true" /><b>{xp.toLocaleString()} XP</b><small>Level {level}</small></span>
@@ -4179,42 +4172,14 @@ export default function App() {
                   </div>
                 </div>
                 <div ref={coverageDonutRef} className={`score-stack first-use-score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
-                  <div
-                    key={`first-use-score-donut-${visualPulse}`}
-                    className={`donut donut-score ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                    style={
-                      {
-                        '--progress': `${life.score}%`,
-                        '--progress-angle': `${life.score * 3.6}deg`,
-                        '--cap-opacity': life.score > 0 ? 1 : 0,
-                      } as CSSProperties
-                    }
-                  >
-                    <span className="donut-fluid" aria-hidden="true" />
-                    <div className="donut-core">
-                      <b>{life.score}</b>
-                      <span>Life Score</span>
-                      <small>{lastSeal ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}` : 'Starting baseline'}</small>
-                      <small className="score-meaning">Follow-through, not a grade of you</small>
-                    </div>
-                  </div>
-                  <div
-                    className={`donut coverage-donut balance-donut ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                    style={
-                      {
-                        '--coverage-angle': `${displayCoverageAngle}deg`,
-                        '--cap-opacity': lifeCoverage.count > 0 ? 1 : 0,
-                      } as CSSProperties
-                    }
-                  >
-                    <span className="donut-fluid" aria-hidden="true" />
-                    <div className="donut-core">
-                      <b>{lifeCoverage.percentage}%</b>
-                      <span>Life Balance</span>
-                      <small>{lifeCoverage.count}/7 lanes</small>
-                      <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
-                    </div>
-                  </div>
+                  <PulseMetricRing tone="score" key={visualPulse} value={life.score} label="Life Score" progress={life.score}
+                    visible={coverageDonutVisible}
+                    caption={lastSeal ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}` : 'Starting baseline'}
+                    detail="Follow-through, not a grade of you" />
+                  <PulseMetricRing tone="balance" value={`${lifeCoverage.percentage}%`} label="Life Balance"
+                    progress={displayCoverageAngle / 3.6} visible={coverageDonutVisible}
+                    caption={`${lifeCoverage.count}/7 lanes`}
+                    detail={`${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in window`} />
                 </div>
                 <details className="first-use-meter-detail"><summary>What these rings measure</summary><div className="first-use-meter-explainers">
                   <div><b>LIFE SCORE</b><span>A starting measure of recorded follow-through. It moves when you complete or honestly resolve real actions and seal your day.</span></div>

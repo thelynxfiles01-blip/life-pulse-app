@@ -503,10 +503,13 @@ def main():
     check("scoreTrendPath" in APP and "balanceTrendPath" in APP
           and 'strokeDasharray="4 5"' in APP and 'strokeDasharray="3 5"' in APP,
           "Life Score and seven-day Balance show separate dotted history traces")
-    check("width: 7px" in EXPERIENCE_CSS and "donut-fluid" in EXPERIENCE_CSS
-          and "donut-fluid-orbit" in EXPERIENCE_CSS and "metric-rings-visible" in EXPERIENCE_CSS
-          and "setCoverageDonutVisible(Boolean(entries[0]?.isIntersecting))" in APP,
-          "donut endpoints are small and smooth, with fluid glow animated only while the measurement rings are in view")
+    check('function PulseMetricRing(' in APP and APP.count('<PulseMetricRing tone=') == 4
+          and 'strokeLinecap="round" pathLength="100"' in APP
+          and 'className="meter-caption"' in APP and 'opacity={percent > 0 ? 1 : 0}' in APP
+          and 'aspect-ratio: 1 / 1; padding: 0;' in EXPERIENCE_CSS
+          and 'position: absolute; inset: 14%; width: auto;' in EXPERIENCE_CSS
+          and 'setCoverageDonutVisible(Boolean(entries[0]?.isIntersecting))' in APP,
+          "day-one and returning meters have a fixed circular track, rounded measured arcs, external captions, and no phantom zero-percent fill")
     check("setFutureSelfIdealTarget" in APP
           and "describeFutureSelfTarget(row.idealTarget, attribute.id, row.idealVision)" in APP
           and "getFutureSelfAttributeProgress(futureSelf, futureSelfObservations)" in APP
