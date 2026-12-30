@@ -21,9 +21,10 @@ jobs:
           node -e 'for (const p of ["audit.json","runtime-audit.json"]){const a=require("./"+p); if(a.error) throw Error(JSON.stringify(a.error)); console.log(p, JSON.stringify(a.metadata)); for(const [name,v] of Object.entries(a.vulnerabilities||{})) console.log("ADVISORY",name,JSON.stringify(v));}'
       - name: Generate a non-forced candidate lockfile
         run: |
+          npm install firebase@13.5.1 --save-exact --package-lock-only --ignore-scripts
           npm audit fix --package-lock-only --ignore-scripts || true
           npm audit --json > candidate-audit.json || true
-          node -e 'const a=require("./candidate-audit.json"); if(a.error) throw Error(JSON.stringify(a.error)); console.log("CANDIDATE",JSON.stringify(a.metadata)); for(const [n,v] of Object.entries(a.vulnerabilities||{})) console.log("REMAINING",n,JSON.stringify(v)); const p=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<p.length;i+=4000) console.log("CANDIDATE_LOCK "+(i/4000)+" "+p.slice(i,i+4000));'
+          node -e 'const a=require("./candidate-audit.json"); if(a.error) throw Error(JSON.stringify(a.error)); console.log("CANDIDATE",JSON.stringify(a.metadata)); for(const [n,v] of Object.entries(a.vulnerabilities||{})) console.log("REMAINING",n,JSON.stringify(v)); console.log("CANDIDATE_PACKAGE "+JSON.stringify(require("./package.json"))); const p=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<p.length;i+=4000) console.log("CANDIDATE_LOCK "+(i/4000)+" "+p.slice(i,i+4000));'
       - uses: actions/upload-artifact@v4
         with:
           name: dependency-audit-candidate
