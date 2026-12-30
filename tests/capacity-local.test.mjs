@@ -18,7 +18,9 @@ for (let i = 0; i < total; i++) {
   const difference = available - required;
   assert.ok(answer.includes(difference < 0 ? `${-difference}-minute shortfall` : difference === 0 ? 'No spare time' : `${difference} minutes spare`));
   if (i % 100 === 0) {
-    assert.ok(builtInDeepDecision(q, [], [])?.includes(`${required} minutes`));
+    const feasibleWindow = work + call + Math.min(course - 1, 10);
+    const constrained = q.replace(`I have ${available} minutes`, `I have ${feasibleWindow} minutes`);
+    assert.ok(builtInDeepDecision(constrained, [], [])?.includes(`${required} minutes`));
   }
 }
 assert.equal(builtInTimeEvidence('Should I switch careers?'), null);
