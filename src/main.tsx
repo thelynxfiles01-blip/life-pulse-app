@@ -1,8 +1,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
 import LandingPage from './LandingPage';
-import MetricsDashboard from './MetricsDashboard';
+const App = React.lazy(() => import('./App'));
+const MetricsDashboard = React.lazy(() => import('./MetricsDashboard'));
 import './styles.css';
 import './experienceRefresh.css';
 
@@ -27,6 +27,8 @@ if (isAppRoute || isMetricsRoute) {
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    {isMetricsRoute ? <MetricsDashboard /> : isAppRoute ? <App /> : <LandingPage />}
+    <React.Suspense fallback={<div role="status" style={{ padding: '2rem', textAlign: 'center' }}>Opening Life Pulse…</div>}>
+      {isMetricsRoute ? <MetricsDashboard /> : isAppRoute ? <App /> : <LandingPage />}
+    </React.Suspense>
   </React.StrictMode>,
 );

@@ -50,6 +50,31 @@ import {
   X,
 } from 'lucide-react';
 
+// One shared, content-independent circular meter for day-one and returning users.
+function PulseMetricRing({ value, label, progress, tone, caption, detail, visible }: {
+  value: string | number; label: string; progress: number; tone: 'score' | 'balance';
+  caption: string; detail: string; visible: boolean;
+}) {
+  const percent = Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0));
+  return (
+    <div className="meter-unit">
+      <div className={`donut metric-ring ${tone === 'balance' ? 'coverage-donut balance-donut' : 'donut-score'} ${visible ? 'donut-in-view' : ''}`}>
+        <svg className="metric-ring-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+          <circle className="metric-ring-track" cx="50" cy="50" r="44" fill="none" strokeWidth="8" />
+          <circle className="metric-ring-progress" cx="50" cy="50" r="44" fill="none" strokeWidth="8"
+            strokeLinecap="round" pathLength="100" strokeDasharray={`${percent} 100`}
+            opacity={percent > 0 ? 1 : 0} transform="rotate(-90 50 50)" />
+        </svg>
+        <div className="donut-core">
+          <b>{value}</b>
+          <span>{label}</span>
+        </div>
+      </div>
+      <div className="meter-caption"><small>{caption}</small><small>{detail}</small></div>
+    </div>
+  );
+}
+
 // Provider headings and emphasis are displayed as safe React text, not literal Markdown or injected HTML.
 function ExpertAdvice({ content }: { content: string }) {
   return <div className="expert-answer-body">{content.split(/\n+/).filter(block => block.trim()).map((block, index) => <p key={index}>{block.split(/\*\*([^*\n]+)\*\*/g).map((part, innerIndex) => innerIndex % 2 === 1 ? <b key={innerIndex}>{part}</b> : part)}</p>)}</div>;
@@ -394,6 +419,10 @@ const localChallenges: Challenge[] = [
     developmentAttribute: 'socialAbility',
   },
 ];
+
+// Same daily seed and challenge IDs as the legacy API, but no request.
+const challengeForLocalDate = (date: string): Challenge =>
+  localChallenges[[...date].reduce((sum, char) => sum + char.charCodeAt(0), 0) % localChallenges.length];
 
 const weights = { low: 1, medium: 2, high: 3 };
 
@@ -1049,26 +1078,12 @@ const tomorrowPlan = (
 };
 
 export default function App() {
-  const premiumPricing = usePremiumPricing();
-  const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
-  const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
-  const unavailablePriceLabel = premiumPricing.status === 'loading'
-    ? 'Checking regional price…'
-    : 'Regional price unavailable';
-  const monthlyPrice = monthlyPricingReady
-    ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode)
-    : unavailablePriceLabel;
-  const annualPrice = annualPricingReady
-    ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode)
-    : unavailablePriceLabel;
   const initialHistory = getStoredHistory();
   const firstSealedDate = initialHistory
     .map(day => day.date)
     .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date))
     .sort()[0];
-  const initialChallengeIndex =
-    Math.abs(new Date().getDate() + new Date().getMonth()) % localChallenges.length;
-  const initialChallenge = localChallenges[initialChallengeIndex];
+  const initialChallenge = challengeForLocalDate(today());
   const initialChallengeProgress = read<ChallengeProgress | null>(
     KEY + '-challenge',
     null
@@ -1112,6 +1127,18 @@ export default function App() {
     const requestedTab = new URLSearchParams(window.location.search).get('tab');
     return requestedTab === 'premium' || requestedTab === 'journey' ? requestedTab : 'today';
   });
+  const premiumPricing = usePremiumPricing(tab === 'premium');
+  const monthlyPricingReady = isPremiumPriceReady(premiumPricing, 'monthly');
+  const annualPricingReady = isPremiumPriceReady(premiumPricing, 'annual');
+  const unavailablePriceLabel = premiumPricing.status === 'loading'
+    ? 'Checking regional price…'
+    : 'Regional price unavailable';
+  const monthlyPrice = monthlyPricingReady
+    ? formatPremiumPrice(premiumPricing.monthly, premiumPricing.countryCode)
+    : unavailablePriceLabel;
+  const annualPrice = annualPricingReady
+    ? formatPremiumPrice(premiumPricing.annual, premiumPricing.countryCode)
+    : unavailablePriceLabel;
   const [replayLaneFilter, setReplayLaneFilter] = useState<Area | 'all'>('all');
   const [replayOutcomeFilter, setReplayOutcomeFilter] = useState<ReplayOutcomeFilter>('all');
   const [replayDateFilter, setReplayDateFilter] = useState('');
@@ -1395,9 +1422,15 @@ export default function App() {
       setServerSealStatus(null);
       return;
     }
+    setServerSealStatus(null);
     let active = true;
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let lastCheck = 0;
+    let inFlight = false;
     const refresh = async () => {
+      if (document.visibilityState !== 'visible' || inFlight || Date.now() - lastCheck < 5 * 60_000) return;
+      lastCheck = Date.now();
+      inFlight = true;
       try {
         const token = await authTokenFor(authUser);
         const response = await api.get(`/api/seal/status?timezone=${encodeURIComponent(timezone)}`, token);
@@ -1411,16 +1444,20 @@ export default function App() {
           });
         }
       } catch {
-        if (active) setServerSealStatus(null);
-      }
+        // Preserve the last confirmed status. The seal endpoint is authoritative.
+      } finally { inFlight = false; }
     };
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 60_000);
+    const timer = window.setInterval(() => { void refresh(); }, 10 * 60_000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [authUser]);
+  }, [authUser, today()]);
 
   useEffect(() => {
     if (!authUser) {
@@ -1458,7 +1495,12 @@ export default function App() {
   useEffect(() => {
     if (!authUser) return;
     let alive = true;
+    let lastCheck = Date.now();
+    let inFlight = false;
     const refreshBillingState = async () => {
+      if (document.visibilityState !== 'visible' || inFlight || Date.now() - lastCheck < 120_000) return;
+      lastCheck = Date.now();
+      inFlight = true;
       try {
         const token = await authTokenFor(authUser);
         const response = await api.get('/api/premium/status', token);
@@ -1474,7 +1516,7 @@ export default function App() {
         });
       } catch {
         // Keep the last verified UI state; backend authorization still enforces expiry.
-      }
+      } finally { inFlight = false; }
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') void refreshBillingState();
@@ -1535,36 +1577,19 @@ export default function App() {
     };
   }, [authUser]);
 
+  const challengeDate = today();
   useEffect(() => {
-    void (async () => {
-      try {
-        const response = await api.get(
-          `/api/challenge/today?date=${encodeURIComponent(today())}`
-        );
-        const remote = response.data?.challenge as Challenge | undefined;
-        if (remote?.id && remote?.title) {
-          setChallenge(remote);
-          const remoteDate = remote.date || today();
-          const stored = read<ChallengeProgress | null>(
-            KEY + '-challenge',
-            null
-          );
-          const current =
-            stored?.date === remoteDate && stored.challengeId === remote.id
-              ? stored
-              : null;
-          setChallengeJoined(Boolean(current?.joined));
-          setChallengeDone(Boolean(current?.completed));
-          setChallengeProof(current?.proof || '');
-          setChallengeStart(current?.start ?? null);
-          localStorage.removeItem(KEY + '-challengeDone');
-          localStorage.removeItem(KEY + '-challengeStart');
-        }
-      } catch {
-        // Local deterministic challenge keeps the daily loop usable in preview.
-      }
-    })();
-  }, []);
+    const currentChallenge = challengeForLocalDate(challengeDate);
+    setChallenge(currentChallenge);
+    const stored = read<ChallengeProgress | null>(KEY + '-challenge', null);
+    const current = stored?.date === challengeDate && stored.challengeId === currentChallenge.id ? stored : null;
+    setChallengeJoined(Boolean(current?.joined));
+    setChallengeDone(Boolean(current?.completed));
+    setChallengeProof(current?.proof || '');
+    setChallengeStart(current?.start ?? null);
+    localStorage.removeItem(KEY + '-challengeDone');
+    localStorage.removeItem(KEY + '-challengeStart');
+  }, [challengeDate]);
 
   useEffect(() => {
     if (!challengeStart || challengeDone || !challenge.minutes) return;
@@ -1630,6 +1655,7 @@ export default function App() {
       setAiUsage(null);
       return;
     }
+    if (tab !== 'premium') return;
     let alive = true;
     void (async () => {
       try {
@@ -1641,39 +1667,38 @@ export default function App() {
       }
     })();
     return () => { alive = false; };
-  }, [authUser, premiumLevel]);
+  }, [authUser, premiumLevel, tab]);
 
+  // Optional inspiration is local-first. These prompts are not generated from
+  // private history and never spend an AI request or a D1 read.
   useEffect(() => {
-    if (tab !== 'today' || history.length === 0) return;
-    let alive = true;
-    void api.get('/api/pulse/feed')
-      .then(response => {
-        const data = response.data as Partial<SharedPulseFeed>;
-        if (!alive || !Array.isArray(data.cards)) return;
-        const cards = data.cards.filter((card): card is { title: string; text: string } =>
-          Boolean(card && typeof card.title === 'string' && typeof card.text === 'string')
-        ).slice(0, 3);
-        if (cards.length === 3) setSharedPulseFeed({
-          date: typeof data.date === 'string' ? data.date : today(),
-          cards,
-          source: typeof data.source === 'string' ? data.source : 'local',
-          generated: data.generated === true,
-        });
-      })
-      .catch(() => {
-        if (alive) setSharedPulseFeed({
-          date: today(),
-          source: 'local',
-          generated: false,
-          cards: [
-            { title: 'Find the next signal', text: 'Which small thing would make the next hour feel more deliberate?' },
-            { title: 'Keep it human-sized', text: 'A useful reset does not need to solve the whole week. Choose one move you can actually finish.' },
-            { title: 'Notice what changed', text: 'Look for one real thing that is different now, then decide what deserves your attention next.' },
-          ],
-        });
-      });
-    return () => { alive = false; };
-  }, [tab, history.length]);
+    if (history.length === 0 || tab !== 'today') return;
+    const date = today();
+    const dailyCards = [
+      [
+        { title: 'Find the next signal', text: 'Which small thing would make the next hour feel more deliberate?' },
+        { title: 'Keep it human-sized', text: 'A useful reset does not need to solve the whole week. Choose one move you can actually finish.' },
+        { title: 'Notice what changed', text: 'Look for one real thing that is different now, then decide what deserves your attention next.' },
+      ],
+      [
+        { title: 'Protect a little time', text: 'Choose one thing to finish before an interruption. Give it a small, realistic time block.' },
+        { title: 'Look back without judgment', text: 'Name one past move that helped. What part of it could you repeat today?' },
+        { title: 'Make tomorrow lighter', text: 'Put one useful item in place now so the next step takes less effort.' },
+      ],
+      [
+        { title: 'Shrink the starting line', text: 'If a move feels too big, identify the first two minutes of it and start there.' },
+        { title: 'Choose a real trade-off', text: 'What can wait today so something important gets your full attention?' },
+        { title: 'Notice an earned change', text: 'Check your recorded outcomes. Choose one completed action worth repeating.' },
+      ],
+      [
+        { title: 'A deliberate pause', text: 'Before choosing another move, ask what you need to make the next one sustainable.' },
+        { title: 'Keep a promise to yourself', text: 'Choose one specific action that can be finished and recorded today.' },
+        { title: 'Make the evidence useful', text: 'Compare a planned action with what actually happened. What would you change next time?' },
+      ],
+    ];
+    const dayNumber = Math.floor(Date.parse(date + 'T00:00:00Z') / 86400000);
+    setSharedPulseFeed({ date, cards: dailyCards[dayNumber % dailyCards.length], source: 'built-in', generated: false });
+  }, [tab, history.length, challengeDate]);
 
   const refreshAIUsage = async () => {
     if (!authUser) return;
@@ -2224,8 +2249,11 @@ export default function App() {
     setToast(premiumActive ? 'Deep Expert is comparing your decision and available evidence…' : 'Evidence Read is considering your decision…');
     if (scrollToExpert) document.querySelector('.expert-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
-      const requestToken = authUser ? await authTokenFor(authUser) : null;
-      const response = await api.post(depth === 'deep' ? '/api/expert/deep' : '/api/expert/pulse', {
+      const localEvidence = !premiumActive && expertTurns.length === 0 ? builtInTimeEvidence(asked) : null;
+      const requestToken = !localEvidence && authUser ? await authTokenFor(authUser) : null;
+      const response = localEvidence
+        ? { data: { advice: localEvidence + ' Before committing, mark which tasks have a non-negotiable deadline. If the time does not fit, shorten or defer a flexible task rather than quietly dropping a promise. Choose one first move.', source: 'built-in' }, status: 200 }
+        : await api.post(depth === 'deep' ? '/api/expert/deep' : '/api/expert/pulse', {
         question: asked,
         mode: sealedToday && history[0] ? history[0].mode : mode,
         mood: sealedToday && history[0] ? history[0].mood : mood,
@@ -2271,7 +2299,7 @@ export default function App() {
       setExpertTurns(current => [...current, { role: 'user' as const, content: asked }, { role: 'assistant' as const, content: finalAdvice }].slice(-12));
       setExpertDraft('');
       setDecisionRoomDraft('');
-      void refreshAIUsage();
+      if (!builtInRead) void refreshAIUsage();
       setToast(builtInRead ? 'Life Pulse resolved this using its built-in evidence check.' : premiumActive ? 'Pulse Expert found a deeper read from your evidence.' : 'Evidence Read updated from your live signal.');
     } catch (cause) {
       if (requestEpoch !== privateStateEpochRef.current) return;
@@ -3025,6 +3053,7 @@ export default function App() {
   useEffect(() => {
     if (!authUser || syncReadyUserId !== authUser.userId || syncBusy || signOutInProgressRef.current) return;
     const snapshot = buildCoreSnapshot();
+    setSyncStatus('syncing');
     const timer = window.setTimeout(() => {
       if (saveTimerRef.current === timer) saveTimerRef.current = null;
       const saving = (async () => {
@@ -3049,7 +3078,7 @@ export default function App() {
       void saving.finally(() => {
         if (autoSaveInFlightRef.current === saving) autoSaveInFlightRef.current = null;
       });
-    }, 700);
+    }, 3000);
     saveTimerRef.current = timer;
     return () => {
       window.clearTimeout(timer);
@@ -3616,50 +3645,18 @@ export default function App() {
               </div>
 
               <div ref={coverageDonutRef} className={`score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
-                <div
-                  key={`score-donut-${visualPulse}`}
-                  className={`donut donut-score ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                  style={
-                    {
-                      '--progress': `${life.score}%`,
-                      '--progress-angle': `${life.score * 3.6}deg`,
-                      '--cap-opacity': life.score > 0 ? 1 : 0,
-                    } as CSSProperties
-                  }
-                >
-                  <span className="donut-fluid" aria-hidden="true" />
-                  <div className="donut-core">
-                    <b>{life.score}</b>
-                    <span>Life Score</span>
-                    <small>
-                      {lastSeal
-                        ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}`
-                        : todayCompleted || todayMissed || challengeDone
-                          ? todayImpact === 0
-                            ? 'No projected movement'
-                            : `${todayImpact >= 0 ? '+' : ''}${todayImpact} projected on seal`
-                          : 'No score movement yet'}
-                    </small>
-                    <small className="score-meaning">Follow-through, not a grade of you</small>
-                  </div>
-                </div>
-                <div
-                  className={`donut coverage-donut balance-donut ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                  style={
-                    {
-                      '--coverage-angle': `${displayCoverageAngle}deg`,
-                      '--cap-opacity': lifeCoverage.count > 0 ? 1 : 0,
-                    } as CSSProperties
-                  }
-                >
-                  <span className="donut-fluid" aria-hidden="true" />
-                  <div className="donut-core">
-                    <b>{lifeCoverage.percentage}%</b>
-                    <span>Life Balance</span>
-                    <small>{lifeCoverage.count}/7 lanes</small>
-                    <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
-                  </div>
-                </div>
+                <PulseMetricRing tone="score" key={visualPulse} value={life.score} label="Life Score" progress={life.score}
+                  visible={coverageDonutVisible}
+                  caption={lastSeal
+                    ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}`
+                    : todayCompleted || todayMissed || challengeDone
+                      ? todayImpact === 0 ? 'No projected movement' : `${todayImpact >= 0 ? '+' : ''}${todayImpact} projected on seal`
+                      : 'No score movement yet'}
+                  detail="Follow-through, not a grade of you" />
+                <PulseMetricRing tone="balance" value={`${lifeCoverage.percentage}%`} label="Life Balance"
+                  progress={displayCoverageAngle / 3.6} visible={coverageDonutVisible}
+                  caption={`${lifeCoverage.count}/7 lanes`}
+                  detail={`${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in window`} />
               </div>
               <div className="return-status-line" aria-label="Your earned progress">
                 <span><Trophy size={16} aria-hidden="true" /><b>{xp.toLocaleString()} XP</b><small>Level {level}</small></span>
@@ -4151,9 +4148,9 @@ export default function App() {
                   <div>
                     <div className="eyebrow">SHARED PULSE FEED</div>
                     <h3>A fresh signal for today</h3>
-                    <p>{sharedPulseFeed.generated ? 'One shared feed, generated and cached for everyone today.' : 'Local prompts are available while shared generation is unavailable.'}</p>
+                    <p>Three optional reflection prompts from Life Pulse’s built-in daily engine.</p>
                   </div>
-                  <small>{sharedPulseFeed.generated ? `Generated · ${sharedPulseFeed.source}` : 'Local fallback'}</small>
+                  <small>Built-in · no AI allowance used</small>
                 </div>
                 <div className="shared-pulse-feed-grid">
                   {sharedPulseFeed.cards.map(card => (
@@ -4175,42 +4172,14 @@ export default function App() {
                   </div>
                 </div>
                 <div ref={coverageDonutRef} className={`score-stack first-use-score-stack ${coverageDonutVisible ? 'metric-rings-visible' : ''}`}>
-                  <div
-                    key={`first-use-score-donut-${visualPulse}`}
-                    className={`donut donut-score ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                    style={
-                      {
-                        '--progress': `${life.score}%`,
-                        '--progress-angle': `${life.score * 3.6}deg`,
-                        '--cap-opacity': life.score > 0 ? 1 : 0,
-                      } as CSSProperties
-                    }
-                  >
-                    <span className="donut-fluid" aria-hidden="true" />
-                    <div className="donut-core">
-                      <b>{life.score}</b>
-                      <span>Life Score</span>
-                      <small>{lastSeal ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}` : 'Starting baseline'}</small>
-                      <small className="score-meaning">Follow-through, not a grade of you</small>
-                    </div>
-                  </div>
-                  <div
-                    className={`donut coverage-donut balance-donut ${coverageDonutVisible ? 'donut-in-view' : ''}`}
-                    style={
-                      {
-                        '--coverage-angle': `${displayCoverageAngle}deg`,
-                        '--cap-opacity': lifeCoverage.count > 0 ? 1 : 0,
-                      } as CSSProperties
-                    }
-                  >
-                    <span className="donut-fluid" aria-hidden="true" />
-                    <div className="donut-core">
-                      <b>{lifeCoverage.percentage}%</b>
-                      <span>Life Balance</span>
-                      <small>{lifeCoverage.count}/7 lanes</small>
-                      <small className="donut-evidence-days">{lifeCoverage.evidenceDays} sealed day{lifeCoverage.evidenceDays === 1 ? '' : 's'} in window</small>
-                    </div>
-                  </div>
+                  <PulseMetricRing tone="score" key={visualPulse} value={life.score} label="Life Score" progress={life.score}
+                    visible={coverageDonutVisible}
+                    caption={lastSeal ? `Last seal ${lastSeal.scoreDelta >= 0 ? '+' : ''}${lastSeal.scoreDelta}` : 'Starting baseline'}
+                    detail="Follow-through, not a grade of you" />
+                  <PulseMetricRing tone="balance" value={`${lifeCoverage.percentage}%`} label="Life Balance"
+                    progress={displayCoverageAngle / 3.6} visible={coverageDonutVisible}
+                    caption={`${lifeCoverage.count}/7 lanes`}
+                    detail={`${lifeCoverage.evidenceDays} sealed day${lifeCoverage.evidenceDays === 1 ? '' : 's'} in window`} />
                 </div>
                 <details className="first-use-meter-detail"><summary>What these rings measure</summary><div className="first-use-meter-explainers">
                   <div><b>LIFE SCORE</b><span>A starting measure of recorded follow-through. It moves when you complete or honestly resolve real actions and seal your day.</span></div>

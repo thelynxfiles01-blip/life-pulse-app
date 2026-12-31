@@ -558,6 +558,30 @@ async function signedWebhook(rawBody, eventId, secret = 'life-pulse-test-webhook
   const missingAnnual = await r.json();
   check('missing annual configuration does not block a confirmed monthly quote', missingAnnual.monthly.currency === 'KES' && missingAnnual.annual.available === false);
 
+  // Edge-cache simulation: same-market repeats reuse complete public quotes;
+  // another country is independent, and a partial failure is never stored.
+  const priceCacheEntries = new Map();
+  globalThis.caches = { default: {
+    match: async req => priceCacheEntries.get(req.url)?.clone(),
+    put: async (req, res) => { priceCacheEntries.set(req.url, res.clone()); },
+  } };
+  try {
+    const firstCalls = previewCalls.length;
+    const firstNg = await (await invoke(requestFromCountry('NG', '/api/pricing'))).json();
+    const secondNg = await (await invoke(requestFromCountry('NG', '/api/pricing'))).json();
+    check('regional quote cache prevents repeated Dodo previews without changing a valid quote',
+      previewCalls.length === firstCalls + 2 && JSON.stringify(firstNg) === JSON.stringify(secondNg));
+    const differentMarket = await (await invoke(requestFromCountry('IN', '/api/pricing'))).json();
+    check('regional quote cache never leaks currency or amount across countries',
+      previewCalls.length === firstCalls + 4 && differentMarket.countryCode === 'IN' && differentMarket.monthly.currency === 'INR' && firstNg.monthly.currency === 'NGN');
+    failPreviewProduct = 'pdt_annual_test';
+    const partial = await (await invoke(requestFromCountry('GH', '/api/pricing'))).json();
+    failPreviewProduct = null;
+    const recovered = await (await invoke(requestFromCountry('GH', '/api/pricing'))).json();
+    check('unavailable regional quotes are not cached and recover on the next request',
+      partial.annual.available === false && recovered.annual.available !== false && recovered.annual.currency === 'GHS');
+  } finally { delete globalThis.caches; failPreviewProduct = null; }
+
   const previewWithoutDatabase = await onRequest({
     request: request('/api/pulse/feed'),
     env: { ...env, DB: undefined },

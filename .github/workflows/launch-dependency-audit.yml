@@ -1,0 +1,29 @@
+name: Launch dependency audit
+on:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: launch-dependencies-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - run: npm ci --no-audit --no-fund
+      - name: Audit committed dependency versions
+        run: npm audit --audit-level=high
+      - name: Validate committed dependencies and capacity
+        run: |
+          npm run typecheck
+          npm run typecheck:cloudflare
+          npm run test:release
+          node tests/capacity-local.test.mjs
+          npm run build
+          node scripts/check-landing-bundle.mjs

@@ -38,6 +38,27 @@ function localTimeDecision(question: string): string | null {
   const total = items.reduce((n, i) => n + i.duration, 0);
   const fixedTime = fixed.reduce((n, i) => n + i.duration, 0);
   const spare = available - fixedTime;
+  const taskList = items.map(i => '“' + i.label + '” (' + i.duration + ' min)').join('; ');
+  // Give a useful complete analysis when the exact time amounts already answer
+  // feasibility. Never invent a deadline, ranking, or a shorter duration.
+  if (total <= available) {
+    return [
+      'MY READ', 'The stated tasks fit your window if they need separate time: ' + taskList + '.',
+      'TRADE-OFF', 'All full tasks require ' + items.map(i => i.duration).join(' + ') + ' = ' + total + ' minutes. You have ' + available + ', leaving ' + (available - total) + ' minutes unused. That does not guarantee that interruptions will fit.',
+      'NEXT MOVE:', fixed.length ? 'Place the stated obligations first: ' + fixed.map(i => i.label).join('; ') + '. Then schedule the remaining stated tasks and preserve the unused time.' : 'Choose the task with the nearest actual deadline first, then block the remaining stated durations. If no deadline distinguishes them, choose a starting task rather than inventing a priority.',
+      'CHECKPOINT', 'Check the elapsed time after the first task. Recalculate if its actual duration differs from the estimate.',
+      'WHAT WOULD CHANGE IT', 'A new obligation, an interruption or a changed estimate can make the original schedule infeasible.',
+    ].join('\n\n');
+  }
+  if (fixed.length && spare < 0) {
+    return [
+      'MY READ', 'Your stated protected obligations alone require ' + fixedTime + ' minutes, but you have ' + available + '. They cannot all be completed in full as stated.',
+      'TRADE-OFF', 'All full tasks require ' + items.map(i => i.duration).join(' + ') + ' = ' + total + ' minutes. The protected obligations have a ' + (fixedTime - available) + '-minute shortfall even before any optional work. Deferring optional tasks is not enough.',
+      'NEXT MOVE:', 'Identify which protected deadline or promise can actually be renegotiated: ' + fixed.map(i => i.label).join('; ') + '. Contact the affected person where appropriate. Do not assume permission to drop an obligation or count overlapping time twice.',
+      'CHECKPOINT', 'Confirm a changed duration, deadline or longer time window before committing. Recalculate the full budget.',
+      'WHAT WOULD CHANGE IT', 'A confirmed shorter estimate, an agreed reschedule, or additional available time would change which plan fits. Without one, there is no feasible full schedule.',
+    ].join('\n\n');
+  }
   // Only resolve a conflict locally when expressed obligations fit and every
   // other action is explicitly flexible or streak-related. Otherwise let the
   // expert compare the trade-offs rather than inventing priorities.

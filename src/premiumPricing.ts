@@ -49,34 +49,40 @@ function parsePricing(value: unknown): PremiumPricing | null {
   return { countryCode, monthly: result.monthly, annual: result.annual, status: 'ready' };
 }
 
-export function usePremiumPricing(): PremiumPricing {
+// StrictMode can mount twice; share only an in-flight request, never a country
+// across new visits. The edge determines the country from the current request.
+let pendingPricing: Promise<PremiumPricing> | null = null;
+function requestPricing(): Promise<PremiumPricing> {
+  if (!pendingPricing) {
+    pendingPricing = fetch('/api/pricing', {
+      method: 'GET', headers: { Accept: 'application/json' },
+      cache: 'no-store', credentials: 'same-origin',
+    }).then(async response => {
+      if (!response.ok) throw new Error('Regional pricing is temporarily unavailable.');
+      const parsed = parsePricing(await response.json());
+      if (!parsed) throw new Error('Regional pricing response was not valid.');
+      return parsed;
+    }).finally(() => { pendingPricing = null; });
+  }
+  return pendingPricing;
+}
+
+export function usePremiumPricing(enabled = true): PremiumPricing {
   // Never render the USD base price while a visitor's edge country is still unknown.
   // The endpoint returns an explicit USD quote for countries outside the localized coverage.
   const [pricing, setPricing] = useState<PremiumPricing>(defaultPricing);
 
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
-    fetch('/api/pricing', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-      credentials: 'same-origin',
-    })
-      .then(response => {
-        if (!response.ok) throw new Error('Regional pricing is temporarily unavailable.');
-        return response.json() as Promise<unknown>;
-      })
-      .then(data => {
-        const parsed = parsePricing(data);
-        if (!parsed) throw new Error('Regional pricing response was not valid.');
-        if (active) setPricing(parsed);
-      })
+    setPricing(defaultPricing);
+    requestPricing()
+      .then(parsed => { if (active) setPricing(parsed); })
       .catch(() => {
-        // Fail closed: do not show USD to a visitor whose country could not be resolved.
         if (active) setPricing(current => ({ ...current, status: 'error' }));
       });
     return () => { active = false; };
-  }, []);
+  }, [enabled]);
 
   return pricing;
 }

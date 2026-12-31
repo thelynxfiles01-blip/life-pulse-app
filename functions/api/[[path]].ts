@@ -765,16 +765,34 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     const expectedCurrency = supportedPremiumPriceCurrencies[countryCode];
+    // Cache ONLY complete public Dodo quotes, isolated by trusted edge country,
+    // environment and actual product IDs. Never cache account data or failures.
+    // Browser responses remain no-store so a new visit rechecks its country.
+    const cacheUrl = new URL('/__internal-regional-quote/v1', request.url);
+    cacheUrl.searchParams.set('market', countryCode);
+    cacheUrl.searchParams.set('environment', dodoBase);
+    cacheUrl.searchParams.set('monthly', env.DODO_PREMIUM_PRODUCT_ID || '');
+    cacheUrl.searchParams.set('annual', env.DODO_ANNUAL_PRODUCT_ID || '');
+    const cacheKey = new Request(cacheUrl.toString());
+    // Cloudflare provides a nonstandard default cache in addition to the DOM CacheStorage API.
+    const priceCache = typeof caches !== 'undefined' ? (caches as CacheStorage & { readonly default?: Cache }).default : undefined;
+    if (priceCache && env.DODO_PREMIUM_PRODUCT_ID && env.DODO_ANNUAL_PRODUCT_ID) {
+      try {
+        const cached = await priceCache.match(cacheKey);
+        if (cached) return json(await cached.json(), 200, { 'Cache-Control': 'no-store' });
+      } catch { /* Price lookup must work even when edge cache is unavailable. */ }
+    }
     const [monthly, annual] = await Promise.all([
       env.DODO_PREMIUM_PRODUCT_ID ? previewDodoPlanPrice(env, env.DODO_PREMIUM_PRODUCT_ID, countryCode, expectedCurrency, dodoBase) : Promise.resolve(null),
       env.DODO_ANNUAL_PRODUCT_ID ? previewDodoPlanPrice(env, env.DODO_ANNUAL_PRODUCT_ID, countryCode, expectedCurrency, dodoBase) : Promise.resolve(null),
     ]);
 
-    return json({
-      countryCode,
-      monthly: monthly || unavailablePremiumQuote,
-      annual: annual || unavailablePremiumQuote,
-    }, 200, { 'Cache-Control': 'no-store' });
+    const quote = { countryCode, monthly: monthly || unavailablePremiumQuote, annual: annual || unavailablePremiumQuote };
+    if (priceCache && monthly && annual && monthly.available !== false && annual.available !== false) {
+      try { await priceCache.put(cacheKey, json(quote, 200, { 'Cache-Control': 'public, max-age=300' })); }
+      catch { /* A provider-confirmed quote is still valid without the cache. */ }
+    }
+    return json(quote, 200, { 'Cache-Control': 'no-store' });
   }
 
   if (path === '/api/metrics/event' && request.method === 'POST') {
@@ -1659,6 +1677,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const state = mergeCoreSnapshots(input, remoteState);
     delete state.userId;
     const encoded = JSON.stringify(state);
+    // A repeated, unchanged snapshot does not require a D1 write. Compare
+    // every persisted field except the server-managed timestamp.
+    if (existing && JSON.stringify({ ...remoteState, updatedAt: null }) === JSON.stringify({ ...state, updatedAt: null })) {
+      return json({ synced: true, updatedAt: existing.updated_at });
+    }
     if (encoded.length > 240_000) return error('Life Pulse memory is too large to sync. Keep task notes concise.', 413);
     const updatedAt = new Date().toISOString();
     try {

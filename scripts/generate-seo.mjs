@@ -3,12 +3,17 @@ import path from 'node:path';
 import { publicPages, renderPublicPage } from './public-pages.mjs';
 
 const outputDir = path.resolve(process.env.BUILD_OUT_DIR || 'dist');
-const inputOrigin = process.env.SITE_URL || process.env.VITE_SITE_URL || '';
-const explicitIndex = /^(0|false|no)$/i.test(process.env.NOINDEX || '');
-const operator = (process.env.PUBLIC_OPERATOR_NAME || '').trim();
-const supportEmail = (process.env.PUBLIC_SUPPORT_EMAIL || '').trim();
-const refundPolicy = (process.env.PUBLIC_REFUND_POLICY || '').trim();
-const legalReady = Boolean(operator && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(supportEmail) && refundPolicy && process.env.LEGAL_PAGES_APPROVED === 'true');
+// Public launch details supplied and approved by the operator on December 30, 2026.
+// Main-branch production defaults only; a custom domain or explicit environment
+// setting can override them. Preview and developer builds stay fail-closed.
+const launchProduction = process.env.CF_PAGES_BRANCH === 'main';
+const inputOrigin = process.env.SITE_URL ?? process.env.VITE_SITE_URL ?? (launchProduction ? 'https://life-pulse-app.pages.dev' : '');
+const explicitIndex = /^(0|false|no)$/i.test(process.env.NOINDEX ?? (launchProduction ? 'false' : 'true'));
+const operator = (process.env.PUBLIC_OPERATOR_NAME ?? (launchProduction ? 'Wealth sam' : '')).trim();
+const supportEmail = (process.env.PUBLIC_SUPPORT_EMAIL ?? (launchProduction ? 'hello.lifepulse@gmail.com' : '')).trim();
+const refundPolicy = (process.env.PUBLIC_REFUND_POLICY ?? (launchProduction ? "For your first paid monthly or annual Premium subscription, you may request a full refund within 14 calendar days of the initial purchase, without needing to explain why. Email hello.lifepulse@gmail.com with your account email and Dodo receipt or order reference; we will coordinate the refund with Dodo Payments, the merchant of record. Approved refunds are returned to the original payment method and paid access will end; bank processing times vary. Cancelling before renewal prevents future subscription charges but does not automatically refund an already completed renewal. Contact support promptly for accidental renewal, duplicate or unauthorized charges, or paid access that was not delivered; we will review these separately. We may decline discretionary requests involving documented fraud or repeated refund abuse. Nothing in this policy limits mandatory consumer protections, cancellation, withdrawal or refund rights under applicable law. Never send passwords or card details." : '')).trim();
+const legalApproved = process.env.LEGAL_PAGES_APPROVED ?? (launchProduction ? 'true' : 'false');
+const legalReady = Boolean(operator && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(supportEmail) && refundPolicy && legalApproved === 'true');
 const isPreview = Boolean(process.env.CF_PAGES_BRANCH && process.env.CF_PAGES_BRANCH !== 'main');
 let origin = '';
 

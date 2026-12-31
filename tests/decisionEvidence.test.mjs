@@ -48,3 +48,12 @@ assert.equal(passesExplicitArithmetic('40 h + 10 h = 30 h'), false);
 assert.equal(passesExplicitArithmetic('113 h ≈ 30 h weekly'), false);
 assert.equal(passesExplicitArithmetic('1 hour + 30 minutes = 90 minutes'), true, 'mixed units are out of scope');
 console.log('PASS grounded follow-ups, weekly commitment comparison and explicit arithmetic safety gate');
+
+const feasible = builtInDeepDecision('I have 150 minutes tonight. A work presentation due tomorrow needs 60 minutes. A certification course needs 45 minutes to keep my streak. I promised to call my sister for 15 minutes. What should I do?', [], []);
+assert.match(feasible, /120 minutes.*150.*30 minutes unused/);
+const impossible = builtInDeepDecision('I have 50 minutes tonight. A work presentation due tomorrow needs 60 minutes. A certification course needs 45 minutes to keep my streak. I promised to call my sister for 15 minutes. What should I do?', [], []);
+assert.match(impossible, /75 minutes, but you have 50/);
+assert.match(impossible, /25-minute shortfall/);
+assert.match(impossible, /Deferring optional tasks is not enough/);
+assert.match(impossible, /renegotiated/);
+console.log('PASS built-in Deep Expert covers feasible and impossible exact schedules without inventing commitments.');
